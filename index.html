@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Междупарье · Расписание</title>
-<link rel="stylesheet" href="./style.css">
+<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
 <main>
-<header><strong><i>✳</i> Междупарье</strong><button id="mode">Демо</button></header>
+<header><strong><img src="./avatar.png" width="38" height="38" alt=""> Междупарье</strong><button id="mode">Демо</button></header>
 <section id="welcome" hidden>
 <h1>Твоя группа</h1>
-<p>Создай группу для своего курса или введи одноразовый код старосты.</p>
+<p>Если староста прислал код, введи его ниже. Если ты староста, укажи название группы и нажми «Создать группу».</p>
 <form id="signup">
 <label>ФИО<input name="name" required maxlength="80" autocomplete="name"></label>
 <label>Название группы или код приглашения<input name="code" required maxlength="74"></label>
@@ -33,3 +33,4 @@
 <p id="status" role="status" hidden></p>
 <script type="module" src="./app.js"></script>
 </body></html>
+

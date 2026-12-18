@@ -28,6 +28,7 @@ function example() {
   return {code:'ИВТ-21',owner:true,items,requests:{},count:24}
 }
 const sample = example()
+const roleNames={student:'Студент',helper:'Помощник',deputy:'Заместитель'}
 
 function node(tag,text) {
   const element=document.createElement(tag)
@@ -66,9 +67,10 @@ function render() {
   el('board').hidden=!group
   el('info').textContent=demo ? 'Демогруппа · Можно менять пары и добавлять события. Обновление страницы сбросит изменения.' : ''
   if (!group) return
-  el('manage').hidden=!group.owner && !demo
-  el('add').hidden=!group.owner
-  el('group').textContent=group.code+' · '+(group.owner?'Староста':'Студент')
+  const editable=demo ? group.owner : group.canEdit
+  el('manage').hidden=!group.manager && !demo
+  el('add').hidden=!editable
+  el('group').textContent=group.code+' · '+(group.owner?'Староста':roleNames[group.role] || 'Студент')
   const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
   el('month').textContent=month[0].toUpperCase()+month.slice(1)
   el('week').replaceChildren()
@@ -88,12 +90,12 @@ function render() {
   const items=group.items.filter(item=>item.date===selected).sort((a,b)=>a.time.localeCompare(b.time))
   if (!items.length) list.append(node('p','На этот день записей пока нет.'))
   for (const item of items) {
-    const row=node(group.owner?'button':'article','')
+    const row=node(editable?'button':'article','')
     row.className='row '+(item.cancelled?'cancelled':item.kind)
     const details=node('span','')
     details.append(node('b',item.title),node('small',item.cancelled?'Отменено':item.room))
     row.append(node('time',item.time),details)
-    if (group.owner) {
+    if (editable) {
       row.append(node('span-icon','›'))
       row.onclick=()=>editor(item)
     }
@@ -148,6 +150,35 @@ function manage() {
     } catch(error) {notice(error.message)}
     finally {event.target.disabled=false}
   }))
+  if (group.owner && group.count > 1) {
+    content.append(node('small','Помощник редактирует пары и события. Зам также принимает заявки и выдаёт коды.'))
+    for (const [student,name] of Object.entries(group.members)) {
+      if (student === group.uid) continue
+      const label=node('label',name)
+      const select=node('select','')
+      for (const [key,title] of Object.entries(roleNames)) select.add(new Option(title,key))
+      const previous=group.roles[student] || 'student'
+      select.value=previous
+      select.onchange=async()=>{
+        if (select.value==='deputy' && Object.values(group.roles).includes('deputy') &&
+            !confirm('Предыдущий зам станет студентом. Назначить нового?')) {
+          select.value=previous
+          return
+        }
+        select.disabled=true
+        try {
+          group=await request('role',{student,role:select.value})
+          manage()
+        } catch(error) {
+          select.value=previous
+          select.disabled=false
+          notice(error.message)
+        }
+      }
+      label.append(select)
+      content.append(label)
+    }
+  }
   for (const [student,name] of Object.entries(group.requests)) {
     content.append(node('b',name))
     for (const [command,label] of [['approve','Принять'],['reject','Отклонить']]) {
@@ -188,3 +219,4 @@ el('mode').onclick=()=>{
   start()
 }
 start()
+
