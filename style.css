@@ -1,4 +1,10 @@
 * {box-sizing:border-box}
+#sections {display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+#sections [aria-pressed=true] {background:#394bd4;color:white}
+.news-card {display:block;cursor:default}
+.news-card p {margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.news-card small {display:block;margin-top:8px}
+textarea {width:100%;min-height:110px;padding:12px;background:#eff1f8;border:0;border-radius:13px;font:inherit;color:inherit}
 .support-link {color:#3646bb;text-underline-offset:3px}
 [hidden] {display:none!important}
 code,#group {overflow-wrap:anywhere}

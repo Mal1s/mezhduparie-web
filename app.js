@@ -13,6 +13,7 @@ let selected = today
 let demo = !tg?.initData
 let group
 let timer
+let view='schedule'
 tg?.ready()
 tg?.expand()
 el('create').elements.timeZone.value=deviceTimeZone
@@ -35,7 +36,8 @@ function example() {
     }
   }
   items.push({id:'due',date:today,time:'16:00',kind:'event',title:'Сдать лабораторную № 3',room:'Информатика · до 16:00'})
-  return {code:'ИВТ-21',owner:true,items,requests:{},count:24}
+  return {code:'ИВТ-21',owner:true,items,requests:{},count:24,
+    news:[{title:'Лабораторная № 3',text:'Загрузи работу в личный кабинет до 16:00.',urgent:false,eventId:'due'}]}
 }
 const sample = example()
 const roleNames={student:'Студент',helper:'Помощник',deputy:'Заместитель'}
@@ -87,10 +89,31 @@ function render() {
   el('info').textContent=demo ? 'Демогруппа · Можно менять пары и добавлять события. Обновление страницы сбросит изменения.' : ''
   if (!group) return
   const editable=demo ? group.owner : group.canEdit
+  for (const section of ['schedule','calendar','news'])
+    el(section+'Tab').setAttribute('aria-pressed',String(section===view))
   el('manage').hidden=!group.manager && !demo
   el('alerts').hidden=demo
-  el('add').hidden=!editable
+  el('alerts').textContent='Уведомления группы'
+  el('add').hidden=view==='news' ? !(demo ? group.owner : group.manager) : !editable
+  el('add').textContent={schedule:'＋ Добавить',calendar:'＋ Событие',news:'＋ Объявление'}[view]
+  el('weekHeader').hidden=el('week').hidden=view==='news'
   el('group').textContent=group.code+' · '+(group.owner?'Староста':roleNames[group.role] || 'Студент')
+  if (view==='news') {
+    el('heading').textContent='Объявления'
+    const list=el('items')
+    list.replaceChildren()
+    if (!group.news?.length) list.append(node('p','Объявлений пока нет.'))
+    for (const item of group.news || []) {
+      const card=node('article','')
+      card.className='row news-card'
+      card.append(node('b',(item.urgent?'Срочно · ':'')+item.title),node('p',item.text))
+      const event=group.items.find(event=>event.id===item.eventId)
+      const meta=[item.subgroup,event && (event.cancelled?'Дедлайн отменён':'Срок сдачи: '+event.date+' в '+event.time)].filter(Boolean)
+      if (meta.length) card.append(node('small',meta.join(' · ')))
+      list.append(card)
+    }
+    return
+  }
   const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
   if (group.institution) el('group').textContent=group.institution+' · '+el('group').textContent
   if (group.subgroup) el('group').textContent+=' · '+group.subgroup
@@ -101,7 +124,7 @@ function render() {
     const button=action(day,()=>{selected=date;render()})
     button.append(node('b',Number(date.slice(8))))
     const dot=node('em','')
-    dot.style.opacity=group.items.some(item=>item.date===date)?1:0
+    dot.style.opacity=group.items.some(item=>item.date===date && (view!=='calendar' || item.kind==='event'))?1:0
     button.append(dot)
     button.classList.toggle('selected',selected===date)
     el('week').append(button)
@@ -109,7 +132,8 @@ function render() {
   el('heading').textContent=selected===today ? 'Сегодня' : new Date(selected).toLocaleDateString('ru',{day:'numeric',month:'long',timeZone:'UTC'})
   const list=el('items')
   list.replaceChildren()
-  const items=group.items.filter(item=>item.date===selected).sort((a,b)=>a.time.localeCompare(b.time))
+  const items=group.items.filter(item=>item.date===selected && (view!=='calendar' || item.kind==='event'))
+    .sort((a,b)=>a.time.localeCompare(b.time))
   if (!items.length) list.append(node('p','На этот день записей пока нет.'))
   for (const item of items) {
     const row=node(editable?'button':'article','')
@@ -129,7 +153,7 @@ function editor(item={}) {
   const content=show(item.id?'Изменить запись':'Новая запись')
   content.innerHTML='<form><select name="kind" aria-label="Тип"><option value="lesson">Пара</option><option value="event">Событие</option></select><label>Название<input name="title" maxlength="80" required></label><label>Дата<input type="date" name="date" required></label><label>Начало<input type="time" name="time" required></label><label>Аудитория или детали<input name="room" required maxlength="100"></label><label><span><input name="cancelled" type="checkbox"> Отменено</span></label><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
-  for (const key of ['date','time','title','room','kind']) form.elements[key].value=item[key]??({date:selected,time:'08:30',kind:'lesson'}[key]||'')
+  for (const key of ['date','time','title','room','kind']) form.elements[key].value=item[key]??({date:selected,time:'08:30',kind:view==='calendar'?'event':'lesson'}[key]||'')
   form.elements.cancelled.checked=!!item.cancelled
   if (!demo) {
     const submit=form.querySelector('button')
@@ -219,11 +243,73 @@ function settings() {
     finally { event.submitter.disabled=false }
   }
 }
+function newsEditor() {
+  const content=show('Новое объявление')
+  content.innerHTML='<form><label>Заголовок<input name="title" maxlength="80" required></label><label>Сообщение<textarea name="text" maxlength="1000" required></textarea></label><label>Кому<select name="subgroup"><option value="">Вся группа</option></select></label><label>Срок сдачи<input name="deadline" type="date"></label><label>Время сдачи<input name="deadlineTime" type="time" value="18:00" required></label><small>Если указать дату, дедлайн появится в календаре.</small><label><span><input name="urgent" type="checkbox"> Срочно · уведомить подписчиков</span></label><label id="newsChat"><span><input name="postToChat" type="checkbox"> Опубликовать в общем чате</span></label><button class="primary">Опубликовать</button></form>'
+  const form=content.firstChild
+  for (const name of group.subgroups || []) form.elements.subgroup.add(new Option(name,name))
+  function updateAudience(){
+    const share=!!group.chatLinked && !form.elements.subgroup.value
+    content.querySelector('#newsChat').hidden=!share
+    if (!share) form.elements.postToChat.checked=false
+  }
+  form.elements.subgroup.onchange=updateAudience
+  updateAudience()
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    const value=Object.fromEntries(new FormData(form))
+    value.urgent=form.elements.urgent.checked
+    value.postToChat=form.elements.postToChat.checked
+    if (!value.title.trim() || !value.text.trim()) return notice('Введи заголовок и текст')
+    event.submitter.disabled=true
+    try {
+      if (demo) {
+        const eventId=value.deadline ? crypto.randomUUID() : null
+        if (eventId) group.items.push({id:eventId,date:value.deadline,time:value.deadlineTime,kind:'event',
+          title:value.title,room:'Срок сдачи'})
+        group.news.unshift({...value,eventId})
+      } else group=await request('publish_news',value)
+      el('modal').close()
+      render()
+      const result=group.newsDelivery
+      if (result) notice(['Опубликовано',value.urgent && 'личка '+result.sent+' из '+result.total,
+        result.chatRequested && (result.chat?'в общем чате':'общий чат недоступен')].filter(Boolean).join(' · '))
+    } catch (error) { notice(error.message) }
+    finally { event.submitter.disabled=false }
+  }
+}
+
+function chatSettings(){
+  const content=show('Общий чат Telegram')
+  content.append(node('p',group.chatLinked ? 'Отсюда можно отключить чат. Команды и публикации в чате остановятся.' :
+    'Добавь бота в чат группы. Затем отправь туда команду подключения от своего аккаунта администратора чата. Команда действует 10 минут. Чат сможет запрашивать общие записи расписания.'))
+  const label=group.chatLinked?'Отключить чат':'Получить команду'
+  content.append(action(label,async event=>{
+    event.target.disabled=true
+    try {
+      group=await request(group.chatLinked?'chat_disconnect':'chat_code')
+      if (!group.chatCommand) return chatSettings()
+      const field=node('input','')
+      field.readOnly=true
+      field.value=group.chatCommand
+      field.setAttribute('aria-label','Команда подключения')
+      content.append(field,action('Скопировать команду',async()=>{
+        try {await navigator.clipboard.writeText(field.value);notice('Команда скопирована')}
+        catch {field.select();notice('Скопируй выделенную команду')}
+      }),action('Проверить подключение',async()=>{
+        try {group=await request('load');chatSettings()} catch(error){notice(error.message)}
+      }))
+    } catch (error){notice(error.message)}
+    finally {event.target.disabled=false}
+  }))
+}
+
 function manage() {
   const content=show('Группа · '+group.code)
   content.append(node('p','Участников · '+group.count))
   if (group.owner) content.append(action('Настройки группы',settings))
   if (group.owner && !demo) content.append(action('Подгруппы и звонки',scheduleSettings))
+  if (group.owner && !demo) content.append(action('Общий чат Telegram',chatSettings))
   if (demo) {
     content.append(action(group.owner?'Посмотреть как студент':'Стать старостой',()=>{
       group.owner=!group.owner
@@ -332,8 +418,8 @@ el('signup').onsubmit=register
 el('create').onsubmit=register
 el('reload').onclick=start
 el('alerts').onclick=()=>{
-  const content=show('Уведомления о заменах')
-  content.append(node('p','Бот может сообщать в личку о переносах и отменах твоих пар. Для доставки сначала нажми «Старт» в чате бота.'))
+  const content=show('Уведомления группы')
+  content.append(node('p','Бот может сообщать в личку о заменах и срочных объявлениях твоей группы. Для доставки сначала нажми «Старт» в чате бота.'))
   content.append(action(group.alerts?'Отключить':'Включить',async event=>{
     event.target.disabled=true
     try {
@@ -348,7 +434,9 @@ el('prev').onclick=()=>{selected=offset(selected,-7);render()}
 el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}
 el('close').onclick=()=>el('modal').close()
-el('add').onclick=()=>editor()
+for (const section of ['schedule','calendar','news'])
+  el(section+'Tab').onclick=()=>{view=section;render()}
+el('add').onclick=()=>view==='news'?newsEditor():editor()
 el('manage').onclick=manage
 async function start() {
   try {group=demo?sample:await request('load')}
@@ -361,4 +449,3 @@ el('mode').onclick=()=>{
   start()
 }
 start()
-
