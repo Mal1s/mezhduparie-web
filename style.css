@@ -1,4 +1,5 @@
 * {box-sizing:border-box}
+.support-link {color:#3646bb;text-underline-offset:3px}
 [hidden] {display:none!important}
 code,#group {overflow-wrap:anywhere}
 code {font-size:13px}
