@@ -1,3 +1,5 @@
+import {openScheduleImport} from './import-ui.js'
+
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
 const api = 'https://ybnrwaftsqqybtbuysin.supabase.co/functions/v1/mezhduparie'
@@ -136,6 +138,7 @@ function render() {
   el('add').textContent={schedule:'＋ Добавить',calendar:'＋ Событие',news:'＋ Объявление'}[view]
   el('weekHeader').hidden=el('week').hidden=view==='news'
   el('upcoming').hidden=view!=='calendar'
+  el('importSchedule').hidden=view!=='schedule' || !editable
   el('group').textContent=[group.institution,group.code,
     group.owner?'Староста':roleNames[group.role] || 'Студент',group.subgroup].filter(Boolean).join(' · ')
   if (view==='news') {
@@ -558,6 +561,26 @@ el('close').onclick=()=>el('modal').close()
 for (const section of ['schedule','calendar','news'])
   el(section+'Tab').onclick=()=>{view=section;render()}
 el('add').onclick=()=>view==='news'?newsEditor():editor()
+el('importSchedule').onclick=()=>openScheduleImport({
+  content:show('Импорт расписания'),day:selected,subgroups:group.subgroups || [],
+  async commit(rows) {
+    if (demo) {
+      const items=[...group.items]
+      for (const [index,row] of rows.entries()) {
+        const conflict=items.some(item=>item.kind==='lesson' && item.date===row.date && !item.cancelled &&
+          (item.time===row.time || (item.time<row.time && item.endTime>row.time) ||
+            (row.time<item.time && row.endTime>item.time)))
+        if (conflict) throw new Error('Строка '+(index+1)+': пересечение с парой в деморасписании.')
+        items.push({...row,id:crypto.randomUUID(),kind:'lesson'})
+      }
+      group.items=items
+    } else group=await request('import_schedule',{rows})
+    selected=rows[0].date
+    el('modal').close()
+    render()
+    notice('Добавлено пар: '+rows.length)
+  }
+})
 el('manage').onclick=manage
 async function start() {
   const attempt=++loadAttempt

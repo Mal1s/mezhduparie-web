@@ -1,0 +1,90 @@
+const pdfBase='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/'
+const ocrBase='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/'
+
+async function createReader(progress) {
+  const {default:Tesseract}=await import(ocrBase+'tesseract.esm.min.js')
+  return Tesseract.createWorker('rus+eng',1,{
+    workerPath:ocrBase+'worker.min.js',
+    corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
+    langPath:'https://tessdata.projectnaptha.com/4.0.0',
+    logger:entry=>{
+      if (entry.status==='recognizing text') progress('Распознаём текст · '+Math.round(entry.progress*100)+'%')
+    }
+  })
+}
+
+function pdfLines(content) {
+  const rows=[]
+  let current
+  for (const token of content.items) {
+    if (!token.str?.trim() || !token.transform) continue
+    const [, , , , left,top]=token.transform
+    if (!current || Math.abs(current.top-top)>3) {
+      current={top,parts:[],right:left}
+      rows.push(current)
+    }
+    const gap=left-current.right
+    current.parts.push(current.parts.length && gap>18 ? '\t' : current.parts.length ? ' ' : '', token.str.trim())
+    current.right=left+token.width
+  }
+  return rows.map(row=>row.parts.join('')).join('\n')
+}
+
+async function extractPdf(file,progress) {
+  const pdfjs=await import(pdfBase+'pdf.mjs')
+  pdfjs.GlobalWorkerOptions.workerSrc=pdfBase+'pdf.worker.mjs'
+  const task=pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false})
+  let reader
+  try {
+    const doc=await task.promise
+    if (doc.numPages>8) throw new RangeError('Выбери PDF до 8 страниц или выдели нужные страницы отдельно.')
+    let scanned=0
+    const pages=[]
+    for(let i=1;i<=doc.numPages;i++){
+      progress('Читаем страницу '+i+' из '+doc.numPages)
+      const page=await doc.getPage(i)
+      const text=pdfLines(await page.getTextContent())
+      if (text.trim().length>=16) {
+        pages.push(text)
+        continue
+      }
+      if (++scanned>3) throw new RangeError('Для сканов выбери PDF до 3 страниц или загрузи одну страницу как фото.')
+      reader ??= await createReader(progress)
+      const base=page.getViewport({scale:1})
+      const viewport=page.getViewport({scale:Math.min(2,1800/Math.max(base.width,base.height))})
+      const canvas=document.createElement('canvas')
+      canvas.width=Math.ceil(viewport.width)
+      canvas.height=Math.ceil(viewport.height)
+      await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
+      pages.push((await reader.recognize(canvas)).data.text)
+    }
+    return pages.join('\n\n')
+  } finally {
+    try { if(reader) await reader.terminate() }
+    finally {await task.destroy()}
+  }
+}
+
+async function extractSheet(file) {
+  const {read,utils}=await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs')
+  const book=read(await file.arrayBuffer(),{sheetRows:250,sheets:0})
+  const sheet=book.Sheets[book.SheetNames[0]]
+  if (!sheet) return ''
+  return utils.sheet_to_json(sheet,{header:1,raw:false,defval:''}).map(row=>row.join('\t')).join('\n')
+}
+
+export async function extractFile(file,progress) {
+  if (file.size>10*1024*1024) throw new RangeError('Выбери файл размером до 10 МБ.')
+  const ext=file.name.toLowerCase().split('.').at(-1)
+  if (['csv','tsv','txt'].includes(ext)) return file.text()
+  if (ext==='pdf') return extractPdf(file,progress)
+  if (ext==='xlsx') return extractSheet(file)
+  if (!['png','jpg','jpeg','webp'].includes(ext)) throw new RangeError('Подойдут PDF, PNG, JPG, WEBP, XLSX, CSV или текст.')
+  progress('Загружаем распознавание фото')
+  const reader=await createReader(progress)
+  try {
+    return (await reader.recognize(file)).data.text
+  } finally {
+    await reader.terminate()
+  }
+}
