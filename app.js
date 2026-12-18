@@ -9,6 +9,7 @@ let today=localDate()
 const offset = (date,days) => new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10)
 const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
 const monday = date => offset(date,-((new Date(date).getUTCDay()+6)%7))
+const dateLabel = date => new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(date))
 let selected = today
 let demo = !tg?.initData
 let group
@@ -104,7 +105,9 @@ function render() {
   el('add').hidden=view==='news' ? !(demo ? group.owner : group.manager) : !editable
   el('add').textContent={schedule:'＋ Добавить',calendar:'＋ Событие',news:'＋ Объявление'}[view]
   el('weekHeader').hidden=el('week').hidden=view==='news'
-  el('group').textContent=group.code+' · '+(group.owner?'Староста':roleNames[group.role] || 'Студент')
+  el('upcoming').hidden=view!=='calendar'
+  el('group').textContent=[group.institution,group.code,
+    group.owner?'Староста':roleNames[group.role] || 'Студент',group.subgroup].filter(Boolean).join(' · ')
   if (view==='news') {
     el('heading').textContent='Объявления'
     const list=el('items')
@@ -115,15 +118,16 @@ function render() {
       card.className='row news-card'
       card.append(node('b',(item.urgent?'Срочно · ':'')+item.title),node('p',item.text))
       const event=group.items.find(event=>event.id===item.eventId)
-      const meta=[item.subgroup,event && (event.cancelled?'Дедлайн отменён':'Срок сдачи: '+event.date+' в '+event.time)].filter(Boolean)
-      if (meta.length) card.append(node('small',meta.join(' · ')))
+      if (item.subgroup) card.append(node('small',item.subgroup))
+      if (event) {
+        const label=event.cancelled?'Дедлайн отменён':'Срок сдачи · '+dateLabel(event.date)+' в '+event.time
+        card.append(action(label,()=>openCalendarDay(event.date)))
+      }
       list.append(card)
     }
     return
   }
   const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
-  if (group.institution) el('group').textContent=group.institution+' · '+el('group').textContent
-  if (group.subgroup) el('group').textContent+=' · '+group.subgroup
   el('month').textContent=month[0].toUpperCase()+month.slice(1)
   el('week').replaceChildren()
   weekdays.forEach((day,index)=>{
@@ -134,14 +138,15 @@ function render() {
     dot.style.opacity=group.items.some(item=>item.date===date && (view!=='calendar' || item.kind==='event'))?1:0
     button.append(dot)
     button.classList.toggle('selected',selected===date)
+    if (selected===date) button.setAttribute('aria-current','date')
     el('week').append(button)
   })
-  el('heading').textContent=selected===today ? 'Сегодня' : new Date(selected).toLocaleDateString('ru',{day:'numeric',month:'long',timeZone:'UTC'})
+  el('heading').textContent=selected===today ? 'Сегодня' : dateLabel(selected)
   const list=el('items')
   list.replaceChildren()
   const items=group.items.filter(item=>item.date===selected && (view!=='calendar' || item.kind==='event'))
     .sort((a,b)=>a.time.localeCompare(b.time))
-  if (!items.length) list.append(node('p','На этот день записей пока нет.'))
+  if (!items.length) list.append(node('p',view==='calendar'?'На этот день нет событий.':'На этот день нет записей в расписании.'))
   for (const item of items) {
     const row=node(editable?'button':'article','')
     row.className='row '+(item.cancelled?'cancelled':item.kind)
@@ -154,6 +159,26 @@ function render() {
       row.onclick=()=>editor(item)
     }
     list.append(row)
+  }
+}
+function openCalendarDay(date) {
+  if (el('modal').open) el('modal').close()
+  view='calendar'
+  selected=date
+  render()
+}
+
+el('upcoming').onclick=()=>{
+  const content=show('Ближайшие события')
+  const limit=offset(today,30)
+  const events=group.items.filter(item=>item.kind==='event' && !item.cancelled &&
+    item.date>=today && item.date<=limit).sort((a,b)=>
+      (a.date+a.time).localeCompare(b.date+b.time))
+  if (!events.length) content.append(node('p','На ближайшие 30 дней событий пока нет.'))
+  for (const item of events) {
+    const button=action(dateLabel(item.date)+' · '+item.time+' · '+item.title,()=>openCalendarDay(item.date))
+    button.className='upcoming-event'
+    content.append(button)
   }
 }
 function editor(item={}) {
@@ -414,11 +439,14 @@ async function register(event) {
     ;[values.groupId,values.code]=raw.split('.')
   }
   event.submitter.disabled=true
+  const attempt=loadAttempt
   try {
     const result=await request(command,values)
-    group=result
-    render()
-  } catch(error) {notice(error.message)}
+    if (attempt===loadAttempt) {
+      group=result
+      render()
+    }
+  } catch(error) {if (attempt===loadAttempt) notice(error.message)}
   finally {event.submitter.disabled=false}
 }
 el('signup').onsubmit=register
@@ -433,12 +461,13 @@ el('alerts').onclick=()=>{
   ]) {
     const text=()=>label+' · '+(group[setting]?'включено':'выключено')
     content.append(action(text(),async event=>{
-      event.target.disabled=true
+      const buttons=[...content.querySelectorAll('button')]
+      buttons.forEach(button=>button.disabled=true)
       try {
         group=await request(command,{enabled:!group[setting]})
         event.target.textContent=text()
       } catch(error) {notice(error.message)}
-      finally {event.target.disabled=false}
+      finally {buttons.forEach(button=>button.disabled=false)}
     }))
   }
 }
