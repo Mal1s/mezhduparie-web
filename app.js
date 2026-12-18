@@ -35,16 +35,22 @@ function example() {
     if (new Date(date).getUTCDay() === 0 && day !== 0) continue
     for (let index=0;index<3;index++) {
       items.push({id:date+index,date,kind:'lesson',time:['08:30','10:10','12:00'][index],
-        title:subjects[(day+10+index)%5],room:['Ауд. 312 · Лекция','Ауд. 204 · Практика','Корпус Б · 105'][index],
+        endTime:['10:00','11:40','13:30'][index],format:['lecture','practice','lab'][index],
+        title:subjects[(day+10+index)%5],room:['Ауд. 312','Ауд. 204','Корпус Б · 105'][index],
+        description:index===0?'Возьми конспект с прошлой пары.':'',
         cancelled:day===1 && index===1})
     }
   }
   items.push({id:'due',date:today,time:'16:00',kind:'event',title:'Сдать лабораторную № 3',room:'Информатика · до 16:00'})
   return {code:'ИВТ-21',owner:true,items,requests:{},count:24,
-    news:[{title:'Лабораторная № 3',text:'Загрузи работу в личный кабинет до 16:00.',urgent:false,eventId:'due'}]}
+    news:[{title:'Лабораторная № 3',type:'homework',text:'Загрузи работу в личный кабинет до 16:00.',
+      urgent:true,eventId:'due',lessonId:today+'2',lessonTitle:'Информатика'}]}
 }
 const sample = example()
 const roleNames={student:'Студент',helper:'Помощник',deputy:'Заместитель'}
+const newsTypes={notice:'Объявление',homework:'Домашнее задание',test:'Контрольная',project:'Проект',material:'Материалы'}
+const formats={lecture:'Лекция',practice:'Практика',lab:'Лабораторная',seminar:'Семинар',other:'Другое'}
+const period=item=>item.endTime ? item.time+'–'+item.endTime : item.time
 
 function node(tag,text) {
   const element=document.createElement(tag)
@@ -70,6 +76,29 @@ function action(label,handler) {
   const button=node('button',label)
   button.onclick=handler
   return button
+}
+function badge(text,style='') {
+  const element=node('span',text)
+  element.className='badge '+style
+  return element
+}
+function newsCard(item) {
+  const card=node('article','')
+  card.className='row news-card'+(item.urgent?' urgent-card':'')
+  const badges=node('div','')
+  badges.className='badges'
+  badges.append(badge(newsTypes[item.type] || 'Объявление'))
+  if (item.urgent) badges.append(badge('Срочно','urgent-badge'))
+  if (item.subgroup) badges.append(badge(item.subgroup))
+  card.append(badges,node('b',item.title))
+  if (item.lessonTitle) card.append(node('small',item.lessonTitle))
+  card.append(node('p',item.text))
+  const event=group.items.find(event=>event.id===item.eventId)
+  if (event) {
+    const label=event.cancelled?'Дедлайн отменён':'Сдать · '+dateLabel(event.date)+' в '+event.time
+    card.append(action(label,()=>openCalendarDay(event.date)))
+  }
+  return card
 }
 function show(title) {
   el('dialogTitle').textContent=title
@@ -97,12 +126,13 @@ function render() {
   el('info').textContent=demo ? 'Демогруппа · Можно менять пары и добавлять события. Обновление страницы сбросит изменения.' : ''
   if (!group || unavailable) return
   const editable=demo ? group.owner : group.canEdit
+  const canPublish=demo ? group.owner : group.manager
   for (const section of ['schedule','calendar','news'])
     el(section+'Tab').setAttribute('aria-pressed',String(section===view))
   el('manage').hidden=!group.manager && !demo
   el('alerts').hidden=demo
   el('alerts').textContent='Уведомления группы'
-  el('add').hidden=view==='news' ? !(demo ? group.owner : group.manager) : !editable
+  el('add').hidden=view==='news' ? !canPublish : !editable
   el('add').textContent={schedule:'＋ Добавить',calendar:'＋ Событие',news:'＋ Объявление'}[view]
   el('weekHeader').hidden=el('week').hidden=view==='news'
   el('upcoming').hidden=view!=='calendar'
@@ -113,18 +143,7 @@ function render() {
     const list=el('items')
     list.replaceChildren()
     if (!group.news?.length) list.append(node('p','Объявлений пока нет.'))
-    for (const item of group.news || []) {
-      const card=node('article','')
-      card.className='row news-card'
-      card.append(node('b',(item.urgent?'Срочно · ':'')+item.title),node('p',item.text))
-      const event=group.items.find(event=>event.id===item.eventId)
-      if (item.subgroup) card.append(node('small',item.subgroup))
-      if (event) {
-        const label=event.cancelled?'Дедлайн отменён':'Срок сдачи · '+dateLabel(event.date)+' в '+event.time
-        card.append(action(label,()=>openCalendarDay(event.date)))
-      }
-      list.append(card)
-    }
+    for (const item of group.news || []) list.append(newsCard(item))
     return
   }
   const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
@@ -148,18 +167,35 @@ function render() {
     .sort((a,b)=>a.time.localeCompare(b.time))
   if (!items.length) list.append(node('p',view==='calendar'?'На этот день нет событий.':'На этот день нет записей в расписании.'))
   for (const item of items) {
-    const row=node(editable?'button':'article','')
+    const row=node('button','')
     row.className='row '+(item.cancelled?'cancelled':item.kind)
     const details=node('span','')
-    const note=[item.cancelled?'Отменено':item.room,item.subgroup].filter(Boolean).join(' · ')
-    details.append(node('b',item.title),node('small',note))
-    row.append(node('time',item.time),details)
-    if (editable) {
-      row.append(node('span-icon','›'))
-      row.onclick=()=>editor(item)
+    const note=[item.cancelled?'Отменено':item.room || (item.kind==='lesson'?'Аудитория уточняется':''),item.subgroup].filter(Boolean).join(' · ')
+    const linked=(group.news || []).filter(news=>news.lessonId===item.id)
+    if (item.format || linked.length || item.newsType || item.urgent) {
+      const tags=node('div','')
+      tags.className='badges'
+      if (item.format) tags.append(badge(formats[item.format]))
+      if (item.newsType) tags.append(badge(newsTypes[item.newsType]))
+      if (linked.length) tags.append(badge(linked.some(news=>news.type==='homework')?'Домашнее задание':'Задания'))
+      if (item.urgent || linked.some(news=>news.urgent)) tags.append(badge('Срочно','urgent-badge'))
+      details.append(tags)
     }
+    details.append(node('b',item.title),node('small',note))
+    if (item.description) details.append(node('small',item.description))
+    row.append(node('time',period(item)),details,node('span-icon','›'))
+    row.onclick=()=>itemDetails(item,linked,editable,canPublish)
     list.append(row)
   }
+}
+function itemDetails(item,linked,editable,canPublish) {
+  const content=show(item.title)
+  content.append(node('p',dateLabel(item.date)+' · '+period(item)),
+    node('small',[formats[item.format],item.room,item.teacher,item.subgroup,item.cancelled && 'Отменено'].filter(Boolean).join(' · ')))
+  if (item.description) content.append(node('p',item.description))
+  if (editable) content.append(action('Изменить запись',()=>editor(item)))
+  if (item.kind==='lesson' && canPublish) content.append(action('Добавить задание',()=>newsEditor(item)))
+  for (const news of linked) content.append(newsCard(news))
 }
 function openCalendarDay(date) {
   if (el('modal').open) el('modal').close()
@@ -183,9 +219,20 @@ el('upcoming').onclick=()=>{
 }
 function editor(item={}) {
   const content=show(item.id?'Изменить запись':'Новая запись')
-  content.innerHTML='<form><select name="kind" aria-label="Тип"><option value="lesson">Пара</option><option value="event">Событие</option></select><label>Название<input name="title" maxlength="80" required></label><label>Дата<input type="date" name="date" required></label><label>Начало<input type="time" name="time" required></label><label>Аудитория или детали<input name="room" required maxlength="100"></label><label><span><input name="cancelled" type="checkbox"> Отменено</span></label><button class="primary">Сохранить</button></form>'
+  content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Тип записи<select name="kind"><option value="lesson">Пара</option><option value="event">Событие</option></select></label><label>Название *<input name="title" maxlength="80" required></label><label>Дата *<input type="date" name="date" required></label><div class="time-fields"><label>Начало *<input type="time" name="time" required></label><label><span id="end-label">Окончание *</span><input type="time" name="endTime"></label></div><details><summary>Дополнительно</summary><label>Аудитория или место<input name="room" maxlength="100"></label><label>Описание<textarea name="description" maxlength="1000" placeholder="Например, что взять с собой"></textarea></label><div id="lesson-fields"><label>Формат<select name="format"><option value="">Не указан</option><option value="lecture">Лекция</option><option value="practice">Практика</option><option value="lab">Лабораторная</option><option value="seminar">Семинар</option><option value="other">Другое</option></select></label><label>Преподаватель<input name="teacher" maxlength="80"></label></div></details><label><span><input name="cancelled" type="checkbox"> Отменено</span></label><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
-  for (const key of ['date','time','title','room','kind']) form.elements[key].value=item[key]??({date:selected,time:'08:30',kind:view==='calendar'?'event':'lesson'}[key]||'')
+  const defaults={date:selected,time:'08:30',kind:view==='calendar'?'event':'lesson'}
+  for (const key of ['date','time','title','room','kind','endTime','teacher','description','format'])
+    form.elements[key].value=item[key] ?? defaults[key] ?? ''
+  function updateFields() {
+    const lesson=form.elements.kind.value==='lesson'
+    form.elements.endTime.required=lesson
+    content.querySelector('#end-label').textContent=lesson?'Окончание *':'Окончание'
+    content.querySelector('#lesson-fields').hidden=!lesson
+    form.elements.teacher.disabled=form.elements.format.disabled=!lesson
+  }
+  form.elements.kind.onchange=updateFields
+  updateFields()
   form.elements.cancelled.checked=!!item.cancelled
   if (!demo) {
     const submit=form.querySelector('button')
@@ -222,9 +269,12 @@ function editor(item={}) {
       notify:form.elements.notify?.checked===true}
     event.submitter.disabled=true
     try {
-      if (!value.title.trim() || !value.room.trim()) throw new Error('Заполните название и детали')
+      if (!value.title.trim()) throw new Error('Введи название')
+      if (value.endTime && value.endTime<=value.time) throw new Error('Окончание должно быть позже начала')
       if (demo) {
-        if (group.items.some(other=>other.id!==value.id && other.date===value.date && other.time===value.time &&
+        if (group.items.some(other=>other.id!==value.id && other.date===value.date &&
+          (other.time===value.time || (other.time<value.time && other.endTime>value.time) ||
+            (value.time<other.time && value.endTime>other.time)) &&
           other.kind==='lesson' && value.kind==='lesson' && !other.cancelled && !value.cancelled)) throw new Error('На это время уже есть пара')
         if (item.id) Object.assign(item,value)
         else group.items.push({...value,id:crypto.randomUUID()})
@@ -275,30 +325,52 @@ function settings() {
     finally { event.submitter.disabled=false }
   }
 }
-function newsEditor() {
-  const content=show('Новое объявление')
-  content.innerHTML='<form><label>Заголовок<input name="title" maxlength="80" required></label><label>Сообщение<textarea name="text" maxlength="1000" required></textarea></label><label>Кому<select name="subgroup"><option value="">Вся группа</option></select></label><label>Срок сдачи<input name="deadline" type="date"></label><label>Время сдачи<input name="deadlineTime" type="time" value="18:00" required></label><small>Если указать дату, дедлайн появится в календаре.</small><label><span><input name="urgent" type="checkbox"> Срочно · уведомить подписчиков</span></label><label id="newsChat"><span><input name="postToChat" type="checkbox"> Опубликовать в общем чате</span></label><button class="primary">Опубликовать</button></form>'
+function newsEditor(lesson) {
+  const content=show(lesson?'Задание к паре':'Новое объявление')
+  content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Вид записи<select name="type"></select></label><label>Заголовок *<input name="title" maxlength="80" required></label><label>Что нужно сделать или знать *<textarea name="text" maxlength="1000" required></textarea></label><label>Кому<select name="subgroup"><option value="">Вся группа</option></select></label><div class="time-fields"><label><span id="deadline-label">Срок сдачи</span><input name="deadline" type="date"></label><label>Время сдачи<input name="deadlineTime" type="time" value="18:00"></label></div><small>С датой сдачи запись появится в календаре.</small><label>Важность<select name="priority"><option value="normal">Обычная · без личной рассылки</option><option value="urgent">Срочно · уведомить подписчиков</option></select></label><label id="newsChat"><span><input name="postToChat" type="checkbox"> Опубликовать в общем чате</span></label><button class="primary">Опубликовать</button></form>'
   const form=content.firstChild
+  for (const [type,label] of Object.entries(newsTypes)) {
+    if (!lesson || type!=='notice') form.elements.type.add(new Option(label,type))
+  }
   for (const name of group.subgroups || []) form.elements.subgroup.add(new Option(name,name))
+  if (lesson) {
+    form.prepend(node('strong',lesson.title+' · '+dateLabel(lesson.date)))
+    form.elements.subgroup.value=lesson.subgroup || ''
+    form.elements.subgroup.disabled=true
+  }
+  function updateDeadline() {
+    const required=form.elements.type.value==='homework'
+    form.elements.deadline.required=required
+    form.elements.deadlineTime.required=!!form.elements.deadline.value
+    content.querySelector('#deadline-label').textContent=required?'Срок сдачи *':'Срок сдачи'
+  }
   function updateAudience(){
     const share=!!group.chatLinked && !form.elements.subgroup.value
     content.querySelector('#newsChat').hidden=!share
     if (!share) form.elements.postToChat.checked=false
   }
   form.elements.subgroup.onchange=updateAudience
+  form.elements.type.onchange=updateDeadline
+  form.elements.deadline.onchange=updateDeadline
   updateAudience()
+  updateDeadline()
   form.onsubmit=async event=>{
     event.preventDefault()
     const value=Object.fromEntries(new FormData(form))
-    value.urgent=form.elements.urgent.checked
+    value.urgent=value.priority==='urgent'
     value.postToChat=form.elements.postToChat.checked
+    if (lesson) {
+      value.lessonId=lesson.id
+      value.lessonTitle=lesson.title
+      value.subgroup=lesson.subgroup || ''
+    }
     if (!value.title.trim() || !value.text.trim()) return notice('Введи заголовок и текст')
     event.submitter.disabled=true
     try {
       if (demo) {
         const eventId=value.deadline ? crypto.randomUUID() : null
         if (eventId) group.items.push({id:eventId,date:value.deadline,time:value.deadlineTime,kind:'event',
-          title:value.title,room:'Срок сдачи'})
+          title:value.title,room:'Срок сдачи',urgent:value.urgent,newsType:value.type})
         group.news.unshift({...value,eventId})
       } else group=await request('publish_news',value)
       el('modal').close()
