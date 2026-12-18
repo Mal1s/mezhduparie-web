@@ -11,6 +11,11 @@ let group
 let timer
 tg?.ready()
 tg?.expand()
+const inviteParam=tg?.initDataUnsafe?.start_param || ''
+if (/^join_[a-f0-9-]{36}_[a-f0-9-]{36}$/.test(inviteParam)) {
+  el('signup').elements.code.value=inviteParam.slice(5).replace('_','.')
+  el('signup').querySelector('[value=create]').hidden=true
+}
 
 function example() {
   const items = []
@@ -64,7 +69,13 @@ function show(title) {
 function render() {
   el('mode').textContent=demo ? (tg?.initData ? 'Выйти из демо' : 'Демо') : 'Демо'
   el('welcome').hidden=!!group
-  el('board').hidden=!group
+  el('board').hidden=!group || !!group.pending
+  el('pending').hidden=!group?.pending
+  if (group?.pending) {
+    el('waiting').textContent='Группа '+group.code+'. Староста или зам проверит заявку. После подтверждения здесь появится расписание.'
+    el('info').textContent=''
+    return
+  }
   el('info').textContent=demo ? 'Демогруппа · Можно менять пары и добавлять события. Обновление страницы сбросит изменения.' : ''
   if (!group) return
   const editable=demo ? group.owner : group.canEdit
@@ -72,6 +83,7 @@ function render() {
   el('add').hidden=!editable
   el('group').textContent=group.code+' · '+(group.owner?'Староста':roleNames[group.role] || 'Студент')
   const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
+  if (group.institution) el('group').textContent=group.institution+' · '+el('group').textContent
   el('month').textContent=month[0].toUpperCase()+month.slice(1)
   el('week').replaceChildren()
   weekdays.forEach((day,index)=>{
@@ -127,9 +139,31 @@ function editor(item={}) {
     finally { event.submitter.disabled=false }
   }
 }
+function settings() {
+  const content=show('Настройки группы')
+  content.innerHTML='<form><label>Группа<input required maxlength="32" name="code"></label><label>Вуз или колледж<input maxlength="80" name="institution"></label><label><span><input type="checkbox" name="open"> Принимать заявки</span></label><small>Если закрыть приём, выданные ссылки перестанут работать. Текущие заявки можно будет проверить.</small><button class="primary">Сохранить</button></form>'
+  const form=content.firstChild
+  form.elements.code.value=group.code
+  form.elements.institution.value=group.institution || ''
+  form.elements.open.checked=group.invitesOpen !== false
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    const values={code:form.elements.code.value.trim(),institution:form.elements.institution.value.trim(),
+      invitesOpen:form.elements.open.checked}
+    if (!values.code) return notice('Введи название группы')
+    event.submitter.disabled=true
+    try {
+      group=demo ? Object.assign(sample,values) : await request('settings',values)
+      render()
+      manage()
+    } catch (error) { notice(error.message) }
+    finally { event.submitter.disabled=false }
+  }
+}
 function manage() {
   const content=show('Группа · '+group.code)
   content.append(node('p','Участников · '+group.count))
+  if (group.owner) content.append(action('Настройки группы',settings))
   if (demo) {
     content.append(action(group.owner?'Посмотреть как студент':'Стать старостой',()=>{
       group.owner=!group.owner
@@ -138,14 +172,28 @@ function manage() {
     }))
     return
   }
-  content.append(action('Создать одноразовый код',async event=>{
+  content.append(action('Обновить заявки',async()=>{
+    try {
+      group=await request('load')
+      render()
+      if (group?.manager) manage()
+      else el('modal').close()
+    } catch(error) {notice(error.message)}
+  }))
+  if (!group.invitesOpen) content.append(node('p','Приём заявок закрыт'))
+  else content.append(action('Пригласить студента',async event=>{
     event.target.disabled=true
     try {
       group=await request('invite')
       const input=node('input','')
       input.readOnly=true
-      input.value=group.invite
-      content.append(node('small','На 24 часа · передай одному студенту в личке'),input)
+      const code=group.invite
+      input.value='https://t.me/mezhduparie_pmr_bot?startapp=join_'+code.replace('.','_')
+      content.append(node('small','На 24 часа · передай одному студенту в личке'),input,
+        action('Скопировать ссылку',async()=>{
+          try {await navigator.clipboard.writeText(input.value);notice('Ссылка скопирована')}
+          catch {input.select();notice('Скопируй выделенную ссылку')}
+        }),node('small','Код для ручного ввода'),node('code',code))
       input.select()
     } catch(error) {notice(error.message)}
     finally {event.target.disabled=false}
@@ -193,15 +241,20 @@ el('signup').onsubmit=async event=>{
   event.preventDefault()
   const values=Object.fromEntries(new FormData(event.target))
   const command=event.submitter.value
-  if (command==='join') [values.groupId,values.code]=values.code.trim().split('.')
+  if (command==='join') {
+    const raw=values.code.trim().replace(/^https:\/\/t\.me\/mezhduparie_pmr_bot\?startapp=join_/,'').replace('_','.')
+    if (!/^[a-f0-9-]{36}\.[a-f0-9-]{36}$/.test(raw)) return notice('Вставь код или ссылку от старосты целиком')
+    ;[values.groupId,values.code]=raw.split('.')
+  }
   event.submitter.disabled=true
   try {
     const result=await request(command,values)
-    if (result.pending) notice('Заявка отправлена. После подтверждения обнови страницу.')
-    else {group=result;render()}
+    group=result
+    render()
   } catch(error) {notice(error.message)}
   finally {event.submitter.disabled=false}
 }
+el('reload').onclick=start
 el('prev').onclick=()=>{selected=offset(selected,-7);render()}
 el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}

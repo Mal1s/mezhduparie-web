@@ -1,4 +1,7 @@
 * {box-sizing:border-box}
+[hidden] {display:none!important}
+code,#group {overflow-wrap:anywhere}
+code {font-size:13px}
 :root {font:16px/1.45 system-ui,sans-serif;color:#142340;background:#eef0f7}
 body {margin:0}
 main {max-width:680px;margin:auto;padding:20px clamp(14px,4vw,32px) 48px;min-height:100vh;background:#f9faff}

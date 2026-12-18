@@ -12,7 +12,7 @@
 <header><strong><img src="./avatar.png" width="38" height="38" alt=""> Междупарье</strong><button id="mode">Демо</button></header>
 <section id="welcome" hidden>
 <h1>Твоя группа</h1>
-<p>Если староста прислал код, введи его ниже. Если ты староста, укажи название группы и нажми «Создать группу».</p>
+<p>Введи код от старосты или перейди по приглашению. Если ты староста, создай свою группу.</p>
 <form id="signup">
 <label>ФИО<input name="name" required maxlength="80" autocomplete="name"></label>
 <label>Название группы или код приглашения<input name="code" required maxlength="74"></label>
@@ -20,7 +20,12 @@
 <button value="create">Создать группу</button>
 </form>
 </section>
-<section id="board">
+<section id="pending" hidden>
+<h1>Заявка отправлена</h1>
+<p id="waiting"></p>
+<button id="reload" class="primary">Проверить статус</button>
+</section>
+<section id="board" hidden>
 <div class="line"><small id="group"></small><button id="manage">Управление</button></div>
 <div class="line"><h1 id="month"></h1><div><button id="prev" aria-label="Предыдущая неделя">‹</button> <button id="today">Сегодня</button> <button id="next" aria-label="Следующая неделя">›</button></div></div>
 <nav id="week"></nav>
