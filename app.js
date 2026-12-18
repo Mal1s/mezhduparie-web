@@ -183,6 +183,14 @@ function render() {
     }
     details.append(node('b',item.title),node('small',note))
     if (item.description) details.append(node('small',item.description))
+    if (linked.length) {
+      const task=linked.find(news=>news.urgent) || linked[0]
+      const deadline=group.items.find(event=>event.id===task.eventId && !event.cancelled)
+      const preview=node('small',task.title+(deadline?' · сдать '+dateLabel(deadline.date)+' в '+deadline.time:'')+
+        (linked.length>1?' · ещё '+(linked.length-1):''))
+      preview.className='task-preview'
+      details.append(preview)
+    }
     row.append(node('time',period(item)),details,node('span-icon','›'))
     row.onclick=()=>itemDetails(item,linked,editable,canPublish)
     list.append(row)
