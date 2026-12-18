@@ -14,6 +14,9 @@ let demo = !tg?.initData
 let group
 let timer
 let view='schedule'
+let loadAttempt=0
+let loadIssue=''
+let loading=false
 tg?.ready()
 tg?.expand()
 el('create').elements.timeZone.value=deviceTimeZone
@@ -78,7 +81,11 @@ function render() {
   if (selected === today) selected=date
   today=date
   el('mode').textContent=demo ? (tg?.initData ? 'Выйти из демо' : 'Демо') : 'Демо'
-  el('welcome').hidden=!!group
+  const unavailable=!demo && (loading || !!loadIssue)
+  el('loadState').hidden=!unavailable
+  el('loadMessage').textContent=loading?'Загружаем группу…':loadIssue
+  el('retry').hidden=loading
+  el('welcome').hidden=!!group || unavailable
   el('board').hidden=!group || !!group.pending
   el('pending').hidden=!group?.pending
   if (group?.pending) {
@@ -87,7 +94,7 @@ function render() {
     return
   }
   el('info').textContent=demo ? 'Демогруппа · Можно менять пары и добавлять события. Обновление страницы сбросит изменения.' : ''
-  if (!group) return
+  if (!group || unavailable) return
   const editable=demo ? group.owner : group.canEdit
   for (const section of ['schedule','calendar','news'])
     el(section+'Tab').setAttribute('aria-pressed',String(section===view))
@@ -439,10 +446,29 @@ for (const section of ['schedule','calendar','news'])
 el('add').onclick=()=>view==='news'?newsEditor():editor()
 el('manage').onclick=manage
 async function start() {
-  try {group=demo?sample:await request('load')}
-  catch(error) {demo=true;group=sample;notice(error.message)}
+  const attempt=++loadAttempt
+  loadIssue=''
+  loading=!demo
+  if (demo) {
+    group=sample
+    render()
+    return
+  }
+  group=undefined
   render()
+  try {
+    const result=await request('load')
+    if (attempt===loadAttempt) group=result
+  } catch(error) {
+    if (attempt===loadAttempt) loadIssue=error.message || 'Не удалось загрузить группу'
+  } finally {
+    if (attempt===loadAttempt) {
+      loading=false
+      render()
+    }
+  }
 }
+el('retry').onclick=start
 el('mode').onclick=()=>{
   if (!tg?.initData) return manage()
   demo=!demo

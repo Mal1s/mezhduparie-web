@@ -11,6 +11,10 @@
 <body>
 <main>
 <header><strong><img src="./avatar.png" width="38" height="38" alt=""> Междупарье</strong><button id="mode">Демо</button></header>
+<section id="loadState" hidden aria-live="polite">
+<p id="loadMessage"></p>
+<button id="retry" hidden>Повторить</button>
+</section>
 <section id="welcome" hidden>
 <h1>Расписание твоей группы</h1>
 <p>Здесь можно проверить, когда следующая пара, куда идти и что сдавать на неделе.</p>
@@ -54,5 +58,5 @@
 </main>
 <dialog id="modal"><div class="line"><h2 id="dialogTitle"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
 <p id="status" role="status" hidden></p>
-<script type="module" src="./app.js?v=5"></script>
+<script type="module" src="./app.js?v=6"></script>
 </body></html>
