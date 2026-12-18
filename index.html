@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Междупарье · Расписание</title>
+<link rel="stylesheet" href="./style.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<main>
+<header><strong><i>✳</i> Междупарье</strong><button id="mode">Демо</button></header>
+<section id="welcome" hidden>
+<h1>Твоя группа</h1>
+<p>Создай группу для своего курса или введи одноразовый код старосты.</p>
+<form id="signup">
+<label>ФИО<input name="name" required maxlength="80" autocomplete="name"></label>
+<label>Название группы или код приглашения<input name="code" required maxlength="74"></label>
+<button class="primary" value="join">Вступить по коду</button>
+<button value="create">Создать группу</button>
+</form>
+</section>
+<section id="board">
+<div class="line"><small id="group"></small><button id="manage">Управление</button></div>
+<div class="line"><h1 id="month"></h1><div><button id="prev" aria-label="Предыдущая неделя">‹</button> <button id="today">Сегодня</button> <button id="next" aria-label="Следующая неделя">›</button></div></div>
+<nav id="week"></nav>
+<div class="line"><h2 id="heading"></h2><button class="primary" id="add">＋ Добавить</button></div>
+<div id="items"></div>
+</section>
+<footer id="info"></footer>
+</main>
+<dialog id="modal"><div class="line"><h2 id="dialogTitle"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
+<p id="status" role="status" hidden></p>
+<script type="module" src="./app.js"></script>
+</body></html>
