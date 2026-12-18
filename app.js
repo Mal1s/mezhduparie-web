@@ -68,7 +68,7 @@ function action(label,handler) {
 function show(title) {
   el('dialogTitle').textContent=title
   el('content').replaceChildren()
-  el('modal').showModal()
+  if (!el('modal').open) el('modal').showModal()
   return el('content')
 }
 function render() {
@@ -88,10 +88,12 @@ function render() {
   if (!group) return
   const editable=demo ? group.owner : group.canEdit
   el('manage').hidden=!group.manager && !demo
+  el('alerts').hidden=demo
   el('add').hidden=!editable
   el('group').textContent=group.code+' · '+(group.owner?'Староста':roleNames[group.role] || 'Студент')
   const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
   if (group.institution) el('group').textContent=group.institution+' · '+el('group').textContent
+  if (group.subgroup) el('group').textContent+=' · '+group.subgroup
   el('month').textContent=month[0].toUpperCase()+month.slice(1)
   el('week').replaceChildren()
   weekdays.forEach((day,index)=>{
@@ -113,7 +115,8 @@ function render() {
     const row=node(editable?'button':'article','')
     row.className='row '+(item.cancelled?'cancelled':item.kind)
     const details=node('span','')
-    details.append(node('b',item.title),node('small',item.cancelled?'Отменено':item.room))
+    const note=[item.cancelled?'Отменено':item.room,item.subgroup].filter(Boolean).join(' · ')
+    details.append(node('b',item.title),node('small',note))
     row.append(node('time',item.time),details)
     if (editable) {
       row.append(node('span-icon','›'))
@@ -128,9 +131,39 @@ function editor(item={}) {
   const form=content.firstChild
   for (const key of ['date','time','title','room','kind']) form.elements[key].value=item[key]??({date:selected,time:'08:30',kind:'lesson'}[key]||'')
   form.elements.cancelled.checked=!!item.cancelled
+  if (!demo) {
+    const submit=form.querySelector('button')
+    const options=node('select','')
+    options.name='subgroup'
+    options.add(new Option('Вся группа',''))
+    for (const name of group.subgroups) options.add(new Option(name,name))
+    options.value=item.subgroup || ''
+    const label=node('label','Подгруппа')
+    label.append(options)
+    submit.before(label)
+    if (group.bells.length) {
+      const slots=node('select','')
+      slots.add(new Option('Выбрать звонок…',''))
+      group.bells.forEach((time,i)=>slots.add(new Option((i+1)+'-я пара · '+time,time)))
+      slots.onchange=()=>{if(slots.value)form.elements.time.value=slots.value}
+      const slotLabel=node('label','Звонки группы')
+      slotLabel.append(slots)
+      form.elements.time.closest('label').before(slotLabel)
+    }
+    if (!item.id) {
+      const series=node('details','')
+      series.innerHTML='<summary>Добавить на несколько дат</summary><label>Другие даты через пробел (ГГГГ-ММ-ДД)<input name="dates" maxlength="352"></label><label>Повтор<select name="repeat"><option value="">Без повтора</option><option value="weekly">Каждую неделю</option><option value="odd">Нечётные недели</option><option value="even">Чётные недели</option></select></label><label>Повторять до<input name="until" type="date"></label><small>Пары добавятся в выбранный день недели. Первую нечётную неделю задаёт староста.</small>'
+      submit.before(series)
+    } else {
+      const alert=node('label','')
+      alert.innerHTML='<span><input type="checkbox" name="notify"> Сообщить подписанным студентам о замене</span>'
+      submit.before(alert)
+    }
+  }
   form.onsubmit=async event=>{
     event.preventDefault()
-    const value={...Object.fromEntries(new FormData(form)),id:item.id,cancelled:form.elements.cancelled.checked}
+    const value={...Object.fromEntries(new FormData(form)),id:item.id,cancelled:form.elements.cancelled.checked,
+      notify:form.elements.notify?.checked===true}
     event.submitter.disabled=true
     try {
       if (!value.title.trim() || !value.room.trim()) throw new Error('Заполните название и детали')
@@ -143,8 +176,24 @@ function editor(item={}) {
       selected=value.date
       el('modal').close()
       render()
+      if (group.delivery) notice('Сохранено. Telegram: '+group.delivery.delivered+' из '+group.delivery.total+' уведомлений')
     } catch (error) { notice(error.message) }
     finally { event.submitter.disabled=false }
+  }
+}
+function scheduleSettings() {
+  const content=show('Настройки расписания')
+  content.innerHTML='<form><label>Подгруппы через запятую<input name="subgroups" maxlength="400"></label><label>Время звонков через пробел<input name="bells" maxlength="100" placeholder="08:30 10:10 12:00"></label><label>Понедельник первой нечётной недели<input name="weekOne" type="date"></label><small>Эта дата нужна только для чётных и нечётных повторов.</small><button class="primary">Сохранить</button></form>'
+  const form=content.firstChild
+  form.elements.subgroups.value=group.subgroups.join(', ')
+  form.elements.bells.value=group.bells.join(' ')
+  form.elements.weekOne.value=group.weekOne
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    event.submitter.disabled=true
+    try {group=await request('schedule_settings',Object.fromEntries(new FormData(form)));render();manage()}
+    catch(error) {notice(error.message)}
+    finally {event.submitter.disabled=false}
   }
 }
 function settings() {
@@ -174,6 +223,7 @@ function manage() {
   const content=show('Группа · '+group.code)
   content.append(node('p','Участников · '+group.count))
   if (group.owner) content.append(action('Настройки группы',settings))
+  if (group.owner && !demo) content.append(action('Подгруппы и звонки',scheduleSettings))
   if (demo) {
     content.append(action(group.owner?'Посмотреть как студент':'Стать старостой',()=>{
       group.owner=!group.owner
@@ -235,6 +285,20 @@ function manage() {
       }
       label.append(select)
       content.append(label)
+      if (group.subgroups.length) {
+        const subgroup=node('select','')
+        subgroup.setAttribute('aria-label','Подгруппа · '+name)
+        subgroup.add(new Option('Без подгруппы',''))
+        for (const name of group.subgroups) subgroup.add(new Option(name,name))
+        subgroup.value=group.memberSubgroups[student] || ''
+        subgroup.onchange=async()=>{
+          subgroup.disabled=true
+          try {group=await request('member_subgroup',{student,subgroup:subgroup.value});manage()}
+          catch(error) {subgroup.value=group.memberSubgroups[student] || '';notice(error.message)}
+          finally {subgroup.disabled=false}
+        }
+        content.append(subgroup)
+      }
     }
   }
   for (const [student,name] of Object.entries(group.requests)) {
@@ -267,6 +331,19 @@ async function register(event) {
 el('signup').onsubmit=register
 el('create').onsubmit=register
 el('reload').onclick=start
+el('alerts').onclick=()=>{
+  const content=show('Уведомления о заменах')
+  content.append(node('p','Бот может сообщать в личку о переносах и отменах твоих пар. Для доставки сначала нажми «Старт» в чате бота.'))
+  content.append(action(group.alerts?'Отключить':'Включить',async event=>{
+    event.target.disabled=true
+    try {
+      group=await request('schedule_alerts',{enabled:!group.alerts})
+      el('modal').close()
+      notice(group.alerts?'Уведомления включены':'Уведомления отключены')
+    } catch(error) {notice(error.message)}
+    finally {event.target.disabled=false}
+  }))
+}
 el('prev').onclick=()=>{selected=offset(selected,-7);render()}
 el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}
