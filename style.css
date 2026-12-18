@@ -2,6 +2,8 @@
 [hidden] {display:none!important}
 code,#group {overflow-wrap:anywhere}
 code {font-size:13px}
+details {margin:14px 0;padding:16px;background:#fff;border:1px solid #e4e6f0;border-radius:16px}
+summary {font-weight:700;cursor:pointer}
 :root {font:16px/1.45 system-ui,sans-serif;color:#142340;background:#eef0f7}
 body {margin:0}
 main {max-width:680px;margin:auto;padding:20px clamp(14px,4vw,32px) 48px;min-height:100vh;background:#f9faff}

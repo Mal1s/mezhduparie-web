@@ -1,7 +1,11 @@
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
 const api = 'https://ybnrwaftsqqybtbuysin.supabase.co/functions/v1/mezhduparie'
-const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Chisinau'}).format(new Date())
+const deviceTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+function localDate(timeZone=deviceTimeZone) {
+  return new Intl.DateTimeFormat('sv-SE',{timeZone}).format(new Date())
+}
+let today=localDate()
 const offset = (date,days) => new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10)
 const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
 const monday = date => offset(date,-((new Date(date).getUTCDay()+6)%7))
@@ -11,10 +15,11 @@ let group
 let timer
 tg?.ready()
 tg?.expand()
+el('create').elements.timeZone.value=deviceTimeZone
 const inviteParam=tg?.initDataUnsafe?.start_param || ''
 if (/^join_[a-f0-9-]{36}_[a-f0-9-]{36}$/.test(inviteParam)) {
   el('signup').elements.code.value=inviteParam.slice(5).replace('_','.')
-  el('signup').querySelector('[value=create]').hidden=true
+  el('joinForm').open=true
 }
 
 function example() {
@@ -67,6 +72,9 @@ function show(title) {
   return el('content')
 }
 function render() {
+  const date=localDate(group?.timeZone || deviceTimeZone)
+  if (selected === today) selected=date
+  today=date
   el('mode').textContent=demo ? (tg?.initData ? 'Выйти из демо' : 'Демо') : 'Демо'
   el('welcome').hidden=!!group
   el('board').hidden=!group || !!group.pending
@@ -141,18 +149,20 @@ function editor(item={}) {
 }
 function settings() {
   const content=show('Настройки группы')
-  content.innerHTML='<form><label>Группа<input required maxlength="32" name="code"></label><label>Вуз или колледж<input maxlength="80" name="institution"></label><label><span><input type="checkbox" name="open"> Принимать заявки</span></label><small>Если закрыть приём, выданные ссылки перестанут работать. Текущие заявки можно будет проверить.</small><button class="primary">Сохранить</button></form>'
+  content.innerHTML='<form><label>Группа<input required maxlength="32" name="code"></label><label>Вуз или колледж<input maxlength="80" name="institution"></label><label>Часовой пояс<input required maxlength="80" name="timeZone" spellcheck="false"></label><label><span><input type="checkbox" name="open"> Принимать заявки</span></label><small>Если закрыть приём, выданные ссылки перестанут работать. Текущие заявки можно будет проверить.</small><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
   form.elements.code.value=group.code
   form.elements.institution.value=group.institution || ''
+  form.elements.timeZone.value=group.timeZone || deviceTimeZone
   form.elements.open.checked=group.invitesOpen !== false
   form.onsubmit=async event=>{
     event.preventDefault()
     const values={code:form.elements.code.value.trim(),institution:form.elements.institution.value.trim(),
-      invitesOpen:form.elements.open.checked}
+      timeZone:form.elements.timeZone.value.trim(), invitesOpen:form.elements.open.checked}
     if (!values.code) return notice('Введи название группы')
     event.submitter.disabled=true
     try {
+      localDate(values.timeZone)
       group=demo ? Object.assign(sample,values) : await request('settings',values)
       render()
       manage()
@@ -237,7 +247,7 @@ function manage() {
     }
   }
 }
-el('signup').onsubmit=async event=>{
+async function register(event) {
   event.preventDefault()
   const values=Object.fromEntries(new FormData(event.target))
   const command=event.submitter.value
@@ -254,6 +264,8 @@ el('signup').onsubmit=async event=>{
   } catch(error) {notice(error.message)}
   finally {event.submitter.disabled=false}
 }
+el('signup').onsubmit=register
+el('create').onsubmit=register
 el('reload').onclick=start
 el('prev').onclick=()=>{selected=offset(selected,-7);render()}
 el('next').onclick=()=>{selected=offset(selected,7);render()}

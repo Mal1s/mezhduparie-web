@@ -4,21 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Междупарье · Расписание</title>
-<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css">
+<meta name="description" content="Расписание пар, замены и дедлайны студенческой группы в Telegram.">
+<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css?v=2">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
 <main>
 <header><strong><img src="./avatar.png" width="38" height="38" alt=""> Междупарье</strong><button id="mode">Демо</button></header>
 <section id="welcome" hidden>
-<h1>Твоя группа</h1>
-<p>Введи код от старосты или перейди по приглашению. Если ты староста, создай свою группу.</p>
+<h1>Расписание твоей группы</h1>
+<p>Здесь можно проверить, когда следующая пара, куда идти и что сдавать на неделе.</p>
+<details id="joinForm">
+<summary>Вступить в группу</summary>
+<p>Введи код или вставь ссылку от старосты. Расписание откроется после подтверждения заявки.</p>
 <form id="signup">
-<label>ФИО<input name="name" required maxlength="80" autocomplete="name"></label>
-<label>Название группы или код приглашения<input name="code" required maxlength="74"></label>
+<label>Как тебя зовут?<input name="name" required maxlength="80" autocomplete="name"></label>
+<label>Код или ссылка<input name="code" required maxlength="200"></label>
 <button class="primary" value="join">Вступить по коду</button>
-<button value="create">Создать группу</button>
 </form>
+</details>
+<details id="createForm">
+<summary>Создать группу</summary>
+<p>Добавь расписание и отправь одногруппникам приглашения из раздела «Управление».</p>
+<form id="create">
+<label>Как тебя зовут?<input name="name" required maxlength="80" autocomplete="name"></label>
+<label>Название группы<input name="code" required maxlength="32"></label>
+<label>Вуз или колледж<input name="institution" maxlength="80"></label>
+<label>Часовой пояс<input name="timeZone" required maxlength="80" spellcheck="false"></label>
+<button class="primary" value="create">Создать группу</button>
+</form>
+</details>
 </section>
 <section id="pending" hidden>
 <h1>Заявка отправлена</h1>
@@ -36,6 +51,5 @@
 </main>
 <dialog id="modal"><div class="line"><h2 id="dialogTitle"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
 <p id="status" role="status" hidden></p>
-<script type="module" src="./app.js"></script>
+<script type="module" src="./app.js?v=2"></script>
 </body></html>
-
