@@ -426,16 +426,21 @@ el('create').onsubmit=register
 el('reload').onclick=start
 el('alerts').onclick=()=>{
   const content=show('Уведомления группы')
-  content.append(node('p','Бот может сообщать в личку о заменах и срочных объявлениях твоей группы. Для доставки сначала нажми «Старт» в чате бота.'))
-  content.append(action(group.alerts?'Отключить':'Включить',async event=>{
-    event.target.disabled=true
-    try {
-      group=await request('schedule_alerts',{enabled:!group.alerts})
-      el('modal').close()
-      notice(group.alerts?'Уведомления включены':'Уведомления отключены')
-    } catch(error) {notice(error.message)}
-    finally {event.target.disabled=false}
-  }))
+  content.append(node('p','Для доставки в личку сначала нажми «Старт» в чате бота.'))
+  for (const [label, setting, command] of [
+    ['Замены и срочные объявления группы','alerts','schedule_alerts'],
+    ['Обновления Междупарья','productUpdates','product_updates']
+  ]) {
+    const text=()=>label+' · '+(group[setting]?'включено':'выключено')
+    content.append(action(text(),async event=>{
+      event.target.disabled=true
+      try {
+        group=await request(command,{enabled:!group[setting]})
+        event.target.textContent=text()
+      } catch(error) {notice(error.message)}
+      finally {event.target.disabled=false}
+    }))
+  }
 }
 el('prev').onclick=()=>{selected=offset(selected,-7);render()}
 el('next').onclick=()=>{selected=offset(selected,7);render()}
