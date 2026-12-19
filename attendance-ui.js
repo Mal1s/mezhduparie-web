@@ -1,16 +1,18 @@
 const answerLabels={yes:'Буду',late:'Опоздаю',no:'Не буду'}
 const factLabels={present:'На паре',late:'Опоздал(а)',absent:'Отсутствовал(а)',excused:'Уважительная причина'}
+const reportLabels={present:'На паре',late:'Опоздания',absent:'Пропуски',excused:'Уважительная причина',unmarked:'Без отметки'}
+const offsets={0:'Выключен',15:'За 15 минут',30:'За 30 минут',60:'За час'}
 
 export function attendanceScreen({show,node,action,request,notice,dateLabel,mainMenu,demo}) {
   const dateOf=lesson=>dateLabel(lesson.date)+' · '+lesson.time
 
-  async function load(title,back,lessonId,draw) {
+  async function load(title,back,command,fields,draw) {
     const content=show(title,back)
     const pending=node('p','Загружаем…')
     pending.setAttribute('role','status')
     content.append(pending)
     try {
-      const {attendance}=await request('attendance_get',lessonId===undefined?{}:{lessonId})
+      const {attendance}=await request(command,fields)
       if (!pending.isConnected) return
       pending.remove()
       draw(content,attendance)
@@ -20,10 +22,12 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
   }
 
   function list() {
-    return load('Посещаемость',mainMenu,undefined,(content,value)=>{
+    return load('Посещаемость',mainMenu,'attendance_get',{},(content,value)=>{
       content.append(node('p',value.manager
         ? 'Открой пару, чтобы запустить опрос или заполнить журнал. Другую дату можно выбрать в расписании.'
         : 'Здесь видны твои ответы на опросы и отметки старосты после пары.'))
+      content.append(action('Сводка посещаемости',()=>report()))
+      if (value.automatic?.canEdit) content.append(action('Автозапуск · '+offsets[value.automatic.lead],()=>settings(value.automatic)))
       if (!value.lessons.length) content.append(node('small','Опросов и отметок пока нет.'))
       for (const lesson of value.lessons) {
         const status=lesson.open?'Опрос открыт':factLabels[lesson.fact] || answerLabels[lesson.answer]
@@ -32,8 +36,68 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
     })
   }
 
+  function settings(automatic) {
+    const content=show('Автозапуск опросов',list)
+    const label=node('label','Когда открыть опрос перед парой')
+    const select=node('select','')
+    for (const [lead,text] of Object.entries(offsets)) select.add(new Option(text,lead))
+    select.value=String(automatic.lead)
+    label.append(select)
+    const save=action('Сохранить',async()=>{
+      select.disabled=save.disabled=true
+      try {
+        const {attendance}=await request('attendance_auto_settings',{lead:Number(select.value)})
+        if (save.isConnected) {
+          settings(attendance.automatic)
+          notice('Настройка сохранена')
+        }
+      } catch(error) {notice(error.message)}
+      finally {select.disabled=save.disabled=false}
+    })
+    content.append(label,node('small',
+      'Проверка идёт каждые 5 минут по времени группы. В личку опрос приходит только подписчикам, которых касается пара.'),
+      save)
+  }
+
+  function report(period='week') {
+    return load('Сводка посещаемости',list,'attendance_report',{period},(content,value)=>{
+      const label=node('label','Период')
+      const select=node('select','')
+      for (const [id,text] of [['week','Эта неделя'],['lastWeek','Прошлая неделя'],
+        ...value.terms.map(term=>[term.id,term.name])]) select.add(new Option(text,id))
+      select.value=value.period
+      select.onchange=()=>report(select.value)
+      label.append(select)
+      content.append(label,node('p',dateLabel(value.from)+' — '+dateLabel(value.to)+' · Пар: '+value.lessons))
+      if (demo) content.append(node('small','Демо · Данные вымышлены.'))
+      if (value.manager) content.append(node('small','Итого по отметкам студентов.'))
+      const summary=node('dl','')
+      summary.className='attendance-totals'
+      for (const [status,text] of Object.entries(reportLabels)) {
+        const item=node('div','')
+        item.className=status
+        item.append(node('dt',text),node('dd',value.totals[status]))
+        summary.append(item)
+      }
+      content.append(summary)
+      if (value.totals.unmarked) content.append(node('small','«Без отметки» означает, что журнал по паре ещё не заполнен для студента.'))
+      if (value.rows.length) {
+        const details=node('details','')
+        details.append(node('summary','По студентам'))
+        for (const row of value.rows) {
+          const entry=node('div','')
+          entry.className='study-entry'
+          entry.append(node('strong',row.name),node('p',Object.entries(reportLabels)
+            .filter(([status])=>row[status]).map(([status,text])=>text+' '+row[status]).join(' · ')))
+          details.append(entry)
+        }
+        content.append(details)
+      }
+    })
+  }
+
   function pair(lesson,back) {
-    return load('Посещаемость',back,lesson.id,paint)
+    return load('Посещаемость',back,'attendance_get',{lessonId:lesson.id},paint)
     function paint(content,value) {
       const {lesson,open,answer,fact,manager,member,students=[]}=value
       content.replaceChildren(node('h3',lesson.title),node('p',dateOf(lesson)+(lesson.endTime?'–'+lesson.endTime:'')))
@@ -76,8 +140,8 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
               {comment:input.value,pollId:value.pollId})))
           }
         } else if (answer?.comment) content.append(node('small',answer.comment))
-        content.append(node('small','Отметка в журнале · '+(factLabels[fact] || 'Пока нет')))
       }
+      if (member || fact) content.append(node('small','Отметка в журнале · '+(factLabels[fact] || 'Пока нет')))
       if (!manager) return
       content.append(node('h3','Опрос группы'))
       if (open) content.append(action('Закрыть опрос',()=>execute('attendance_close',{pollId:value.pollId})))
@@ -141,7 +205,28 @@ export function demoAttendance(action,fields,group,today) {
   const examples=group.demoAttendance ??= {}
   const roster=[{id:'sample1',name:'Ты'},{id:'sample2',name:'Даша Орлова'},{id:'sample3',name:'Артём Ким'}]
   const now=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',hourCycle:'h23'}).format(new Date())
-  if (!fields.lessonId) return {attendance:{manager:group.owner,lessons:group.items
+  const automatic={canEdit:group.owner,lead:group.attendanceLead || 0}
+  if (action==='attendance_auto_settings') {
+    group.attendanceLead=fields.lead
+    return {attendance:{automatic:{...automatic,lead:fields.lead}}}
+  }
+  if (action==='attendance_report') {
+    const end=new Date(today)
+    const period=fields.period || 'week'
+    if (period==='lastWeek') end.setUTCDate(end.getUTCDate()-7)
+    const start=new Date(end)
+    start.setUTCDate(start.getUTCDate()-(period==='sample-term'?30:6))
+    const rows=[
+      {name:'Ты',present:6,late:1,absent:0,excused:1,unmarked:1},
+      {name:'Даша Орлова',present:7,late:1,absent:1,excused:0,unmarked:0},
+      {name:'Артём Ким',present:5,late:1,absent:2,excused:0,unmarked:1}
+    ]
+    const selected=group.owner?rows:[rows[0]]
+    const totals=Object.fromEntries(Object.keys(reportLabels).map(key=>[key,selected.reduce((sum,row)=>sum+row[key],0)]))
+    return {attendance:{from:start.toISOString().slice(0,10),to:end.toISOString().slice(0,10),period,lessons:9,
+      terms:[{id:'sample-term',name:'Прошлый семестр'}],totals,manager:group.owner,rows:group.owner?rows:[]}}
+  }
+  if (!fields.lessonId) return {attendance:{manager:group.owner,automatic,lessons:group.items
     .filter(item=>item.kind==='lesson' && item.date===today).map(item=>({...item,open:!!examples[item.id]?.open,
       fact:examples[item.id]?.facts.sample1,answer:examples[item.id]?.answer?.status}))}}
   const lesson=group.items.find(item=>item.id===fields.lessonId)

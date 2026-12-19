@@ -84,3 +84,10 @@ input[type=checkbox] {width:auto}
 .attendance-options {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .attendance-options button[aria-pressed=true] {background:#394bd4;color:white}
 .attendance-opt-in {display:flex;align-items:center;gap:8px}
+.attendance-totals {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
+.attendance-totals div {min-width:0;background:#eff1f8;padding:12px;border-radius:12px}
+.attendance-totals .present {background:#e2f5c5}
+.attendance-totals .late {background:#fff0d6}
+.attendance-totals .absent {background:#f9e6e3}
+.attendance-totals dt {font-size:13px;font-weight:650}
+.attendance-totals dd {font-size:26px;font-weight:750;margin:4px 0 0}
