@@ -1,7 +1,7 @@
 import {openScheduleImport} from './import-ui.js?v=14'
 import {showStudy} from './study-ui.js?v=20'
 import {freeDayState} from './free-day.js'
-import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=20'
+import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=21'
 import {showLeaderMail} from './leader-mail-ui.js'
 
 const el = id => document.getElementById(id)
@@ -176,7 +176,14 @@ function render() {
     dot.style.opacity=group.items.some(item=>item.date===date && (view!=='calendar' || item.kind==='event'))?1:0
     button.append(dot)
     button.classList.toggle('selected',selected===date)
-    if (selected===date) button.setAttribute('aria-current','date')
+    button.setAttribute('aria-pressed',String(selected===date))
+    if (today===date) {
+      button.classList.add('current-day')
+      button.setAttribute('aria-current','date')
+      const todayLabel=node('small','Сегодня')
+      todayLabel.className='current-day-label'
+      button.append(todayLabel)
+    }
     el('week').append(button)
   })
   el('heading').textContent=selected===today ? 'Сегодня' : dateLabel(selected)
