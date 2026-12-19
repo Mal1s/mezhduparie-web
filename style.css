@@ -18,6 +18,8 @@
 .import-row {min-width:0;margin:0;padding:12px;display:grid;gap:10px;border:1px solid #dfe3ef;border-radius:13px}
 .import-row legend {padding:0 6px;font-size:14px;font-weight:650}
 .import-original {overflow-wrap:anywhere;white-space:pre-wrap}
+.import-target,.import-values {display:grid;gap:10px}
+.import-comparison {background:#ecefff;border-radius:10px;padding:10px;white-space:pre-line;overflow-wrap:anywhere}
 .form-note {margin:0;color:#576786;font-size:14px}
 form details label {margin-top:12px}
 .row time {white-space:nowrap}

@@ -1,8 +1,8 @@
-import {parseSchedule} from './import-parser.js'
+import {parseSchedule,suggestOriginal} from './import-parser.js?v=13'
 import {extractFile} from './import-file.js'
 
-export function openScheduleImport({content,day,subgroups,commit}) {
-  content.innerHTML='<form class="import-source"><label>Фото, PDF или таблица<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><details><summary>Вставить или проверить текст</summary><label>Текст расписания<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label></details><button class="primary">Получить черновик</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
+export function openScheduleImport({content,day,subgroups,lessons,commit}) {
+  content.innerHTML='<form class="import-source"><label>Что в файле<select name="mode"><option value="add">Новое расписание</option><option value="changes">Замены и отмены</option></select></label><label>Фото, PDF или таблица<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><details><summary>Вставить или проверить текст</summary><label>Текст расписания<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label></details><button class="primary">Получить черновик</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
   const form=content.querySelector('form')
   const draft=content.querySelector('.import-draft')
   const message=form.querySelector('[role=status]')
@@ -17,6 +17,7 @@ export function openScheduleImport({content,day,subgroups,commit}) {
   }
   source.oninput=clearDraft
   form.elements.date.onchange=clearDraft
+  form.elements.mode.onchange=clearDraft
   form.onsubmit=async event=>{
     event.preventDefault()
     const submit=event.submitter
@@ -29,13 +30,15 @@ export function openScheduleImport({content,day,subgroups,commit}) {
       if (!source.value.trim() && file) source.value=await extractFile(file,text=>{message.textContent=text})
       if (!form.isConnected) return
       const rows=parseSchedule(source.value.slice(0,60000),form.elements.date.value)
-      if (!rows.length) {
+      const changes=form.elements.mode.value==='changes'
+      if (!rows.length && !changes) {
         source.closest('details').open=true
         message.textContent='Не удалось найти начало пар. Проверь распознанный текст или добавь строки в формате 08:30–10:00 Математика ауд. 101.'
         return
       }
       message.textContent=rows.length>64?'Показаны первые 64 строки. Для остальных сузь исходный текст.':''
-      review(rows.slice(0,64))
+      review(rows.length ? rows.slice(0,64) : [{date:form.elements.date.value,time:'',endTime:'',title:'',room:'',
+        source:'Время не распознано. Выбери пару вручную.'}],changes)
     } catch (error) {
       message.textContent=error instanceof RangeError?error.message:
         'Не удалось прочитать файл. Попробуй скриншот или вставь текст расписания.'
@@ -45,7 +48,7 @@ export function openScheduleImport({content,day,subgroups,commit}) {
     }
   }
 
-  function review(rows) {
+  function review(rows,changes) {
     draft.hidden=false
     const heading=document.createElement('h3')
     heading.textContent='Черновик расписания'
@@ -56,18 +59,20 @@ export function openScheduleImport({content,day,subgroups,commit}) {
     const editors=rows.map((row,index)=>{
       const fields=document.createElement('fieldset')
       fields.className='import-row'
-      fields.innerHTML='<legend></legend><label><span><input type="checkbox" name="take"> Добавить эту пару</span></label><small class="import-original"></small><label>Название<input name="title" maxlength="80"></label><label>Дата<input name="date" type="date"></label><div class="time-fields"><label>Начало<input name="time" type="time"></label><label>Окончание<input name="endTime" type="time"></label></div><label>Аудитория<input name="room" maxlength="100"></label><label>Подгруппа<select name="subgroup"><option value="">Вся группа</option></select></label>'
+      fields.innerHTML='<legend></legend><label><span><input type="checkbox" name="take"> Применить строку</span></label><small class="import-original"></small><div class="import-target" hidden><label>Действие<select name="operation"><option value="edit">Изменить пару</option><option value="cancel">Отменить пару</option><option value="add">Добавить новую</option></select></label><label>Дата исходной пары<input name="originalDate" type="date"></label><label>Исходная пара<select name="target"></select></label><p class="import-comparison" aria-live="polite"></p></div><div class="import-values"><label>Название<input name="title" maxlength="80"></label><label>Дата<input name="date" type="date"></label><div class="time-fields"><label>Начало<input name="time" type="time"></label><label>Окончание<input name="endTime" type="time"></label></div><label>Аудитория<input name="room" maxlength="100"></label><label>Подгруппа<select name="subgroup"><option value="">Вся группа</option></select></label></div>'
       fields.querySelector('legend').textContent='Строка '+(index+1)
       fields.querySelector('.import-original').textContent=row.source
       const input=name=>fields.querySelector('[name="'+name+'"]')
       for (const name of ['title','date','time','endTime','room']) input(name).value=row[name]
       for (const name of subgroups) input('subgroup').add(new Option(name,name))
+      input('operation').value=changes ? row.cancellation?'cancel':'edit' : 'add'
+      if (changes) prepareChange(fields,input,row)
       review.append(fields)
       return input
     })
     const publish=document.createElement('button')
     publish.className='primary'
-    publish.textContent='Сохранить выбранные пары'
+    publish.textContent=changes?'Применить выбранные замены':'Сохранить выбранные пары'
     const result=document.createElement('p')
     result.className='form-note'
     result.setAttribute('role','status')
@@ -77,12 +82,22 @@ export function openScheduleImport({content,day,subgroups,commit}) {
       const chosen=[]
       for (const [index,input] of editors.entries()) {
         if (!input('take').checked) continue
+        const operation=input('operation').value
+        const targetId=input('target').value
+        if (operation!=='add' && !targetId) {
+          result.textContent='Строка '+(index+1)+': выбери исходную пару.'
+          return
+        }
+        if (operation==='cancel') {
+          chosen.push({targetId,cancelled:true})
+          continue
+        }
         const row=Object.fromEntries(['title','date','time','endTime','room','subgroup'].map(name=>[name,input(name).value.trim()]))
         if (!row.title || !row.date || !row.time || !row.endTime || row.endTime<=row.time) {
           result.textContent='Строка '+(index+1)+': проверь название, дату, начало и окончание.'
           return
         }
-        chosen.push(row)
+        chosen.push({...row,targetId:operation==='edit' ? targetId : undefined})
       }
       if (!chosen.length || chosen.length>32) {
         result.textContent='Выбери от 1 до 32 пар.'
@@ -93,5 +108,46 @@ export function openScheduleImport({content,day,subgroups,commit}) {
       catch(error) {result.textContent=error.message}
       finally {publish.disabled=false}
     }
+  }
+
+  function prepareChange(fields,input,row) {
+    const comparison=fields.querySelector('.import-comparison')
+    fields.querySelector('.import-target').hidden=false
+    input('originalDate').value=row.date
+    const describe=item=>[item.date,item.time+(item.endTime?'–'+item.endTime:''),item.title,item.room,item.subgroup]
+      .filter(Boolean).join(' · ')
+    const target=()=>lessons.find(item=>item.id===input('target').value)
+    function preview() {
+      const operation=input('operation').value
+      const original=target()
+      input('originalDate').closest('label').hidden=input('target').closest('label').hidden=operation==='add'
+      fields.querySelector('.import-values').hidden=operation==='cancel'
+      if (operation==='add') { comparison.textContent='Будет добавлена новая пара.';return }
+      if (!original) { comparison.textContent='Выбери исходную пару.';return }
+      const next=Object.fromEntries(['date','time','endTime','title','room','subgroup'].map(name=>[name,input(name).value]))
+      comparison.textContent='Было · '+describe(original)+'\nСтанет · '+(operation==='cancel'?'Пара отменена':describe(next))
+    }
+    function fillOriginal() {
+      const original=target()
+      if (original) {
+        for (const name of ['title','date','time','endTime','room'])
+          input(name).value=row[name] || original[name] || ''
+        input('subgroup').value=original.subgroup || ''
+      }
+      preview()
+    }
+    function loadOptions(id='') {
+      input('target').replaceChildren(new Option('Выбери пару',''))
+      for (const item of lessons.filter(item=>item.date===input('originalDate').value))
+        input('target').add(new Option(describe(item),item.id))
+      input('target').value=id
+      fillOriginal()
+    }
+    input('originalDate').onchange=()=>loadOptions()
+    input('target').onchange=fillOriginal
+    input('operation').onchange=preview
+    fields.querySelector('.import-values').oninput=preview
+    fields.querySelector('.import-values').onchange=preview
+    loadOptions(suggestOriginal(row,lessons))
   }
 }

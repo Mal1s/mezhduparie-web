@@ -44,7 +44,11 @@ export function parseSchedule(text,fallbackDate) {
     if (foundDate) date=foundDate
     const withoutDate=source.replace(dateToken,'').replace(/"([^"]*)"/g,'$1').trim()
     const matches=[...withoutDate.matchAll(new RegExp(clock,'g'))]
-    if (!matches.length) continue
+    const cancellation=/\b(?:cancelled|canceled)\b|(?:^|[^а-яё])отмен(?:а|ено|ена|ены|яется)(?:$|[^а-яё])/i.test(source)
+    if (!matches.length) {
+      if (cancellation) rows.push({date,time:'',endTime:'',title:'',room:'',source,cancellation})
+      continue
+    }
     const first=matches[0]
     const second=matches[1]
     const hasEnd=second && /^[\s|;,\-–—−]+$/.test(withoutDate.slice(first.index+first[0].length,second.index))
@@ -54,7 +58,17 @@ export function parseSchedule(text,fallbackDate) {
     const parts=rest.split(/\t+|\s*[;,|]\s*/)
     const title=(roomMatch ? rest.slice(0,roomMatch.index) : parts[0]).trim().slice(0,80)
     const room=(roomMatch ? roomMatch[0].trim() : parts[1] || '').slice(0,100)
-    rows.push({date,time:normalizeTime(first[0]),endTime:hasEnd?normalizeTime(second[0]):'',title,room,source})
+    rows.push({date,time:normalizeTime(first[0]),endTime:hasEnd?normalizeTime(second[0]):'',title,room,source,
+      ...(cancellation ? {cancellation} : {})})
   }
   return rows
+}
+
+export function suggestOriginal(row,lessons) {
+  const day=lessons.filter(item=>item.date===row.date && !item.cancelled)
+  const exact=day.filter(item=>row.time && item.time===row.time)
+  if(exact.length===1) return exact[0].id
+  const name=row.title.trim().toLocaleLowerCase('ru')
+  const named=(exact.length?exact:day).filter(item=>name && item.title.trim().toLocaleLowerCase('ru')===name)
+  return named.length===1 ? named[0].id : ''
 }

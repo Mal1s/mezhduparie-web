@@ -1,4 +1,4 @@
-import {openScheduleImport} from './import-ui.js'
+import {openScheduleImport} from './import-ui.js?v=13'
 import {showStudy} from './study-ui.js'
 
 const el = id => document.getElementById(id)
@@ -539,12 +539,12 @@ function importHistory(){
   const info=group.importRecovery
   if (info.restoreUntil) {
     const until=new Date(info.restoreUntil).toLocaleString('ru')
-    content.append(node('p','Удалено пар: '+info.removed+'. Восстановление доступно до '+until+'.'),
+    content.append(node('p','Отменено изменений: '+info.removed+'. Вернуть пакет можно до '+until+'.'),
       action('Восстановить пакет',()=>run('restore_import')))
   }
-  if (info.last) content.append(node('p','Последний импорт: '+info.last+' пар.'),
+  if (info.last) content.append(node('p','Последний импорт: '+info.last+' строк.'),
     action('Сбросить последний импорт',()=>{
-      if(confirm('Убрать пары из последнего импорта? Восстановить их можно в течение 24 часов.'))
+      if(confirm('Отменить последний импорт? Прежние пары вернутся, добавленные исчезнут. Пакет можно вернуть в течение 24 часов.'))
         return run('discard_import')
     }))
   if (!info.last && !info.restoreUntil) content.append(node('p','Пакетов для сброса или восстановления пока нет.'))
@@ -608,22 +608,29 @@ for (const section of ['schedule','calendar','news'])
 el('add').onclick=()=>view==='news'?newsEditor():editor()
 el('importSchedule').onclick=()=>openScheduleImport({
   content:show('Импорт расписания'),day:selected,subgroups:group.subgroups || [],
+  lessons:group.items.filter(item=>item.kind==='lesson'),
   async commit(rows) {
+    const newDate=rows[0].date || group.items.find(item=>item.id===rows[0].targetId)?.date || selected
     if (demo) {
-      const items=[...group.items]
+      const ids=rows.map(row=>row.targetId).filter(Boolean)
+      if (new Set(ids).size!==ids.length) throw new Error('Одна пара выбрана несколько раз.')
+      const items=group.items.filter(item=>!ids.includes(item.id))
       for (const [index,row] of rows.entries()) {
-        const conflict=items.some(item=>item.kind==='lesson' && item.date===row.date && !item.cancelled &&
-          (item.time===row.time || (item.time<row.time && item.endTime>row.time) ||
-            (row.time<item.time && row.endTime>item.time)))
+        const previous=group.items.find(item=>item.id===row.targetId)
+        const next=row.cancelled ? {...previous,cancelled:true} :
+          {...previous,...row,id:previous?.id || crypto.randomUUID(),kind:'lesson',cancelled:false}
+        const conflict=!next.cancelled && items.some(item=>item.kind==='lesson' && item.date===next.date && !item.cancelled &&
+          (item.time===next.time || (item.time<next.time && item.endTime>next.time) ||
+            (next.time<item.time && next.endTime>item.time)))
         if (conflict) throw new Error('Строка '+(index+1)+': пересечение с парой в деморасписании.')
-        items.push({...row,id:crypto.randomUUID(),kind:'lesson'})
+        items.push(next)
       }
       group.items=items
     } else group=await request('import_schedule',{rows})
-    selected=rows[0].date
+    selected=newDate
     el('modal').close()
     render()
-    notice('Добавлено пар: '+rows.length)
+    notice('Применено строк: '+rows.length)
   }
 })
 el('manage').onclick=manage
