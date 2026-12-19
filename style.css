@@ -81,3 +81,6 @@ input[type=checkbox] {width:auto}
 #status {position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#142340;color:white;padding:14px;border-radius:18px;width:min(92%,460px);z-index:9}
 @media(max-width:370px){button {padding:8px;font-size:12px} strong{font-size:18px} .row {gap:10px;padding:15px 12px}}
 
+.attendance-options {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.attendance-options button[aria-pressed=true] {background:#394bd4;color:white}
+.attendance-opt-in {display:flex;align-items:center;gap:8px}

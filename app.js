@@ -1,5 +1,6 @@
 import {openScheduleImport} from './import-ui.js?v=14'
 import {showStudy} from './study-ui.js'
+import {attendanceScreen,demoAttendance} from './attendance-ui.js'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -214,6 +215,8 @@ function itemDetails(item,linked,editable,canPublish) {
   if (editable) content.append(action('Изменить запись',()=>editor(item,()=>itemDetails(item,linked,editable,canPublish))))
   if (item.kind==='lesson' && canPublish) content.append(action('Добавить задание',
     ()=>newsEditor(item,()=>itemDetails(item,linked,editable,canPublish))))
+  if (item.kind==='lesson' && (demo || group.manager || !item.subgroup || item.subgroup===group.subgroup))
+    content.append(action('Посещаемость',()=>openAttendance().pair(item,()=>itemDetails(item,linked,editable,canPublish))))
   for (const news of linked) content.append(newsCard(news))
 }
 function openCalendarDay(date) {
@@ -536,6 +539,7 @@ function mainMenu() {
   for (const [label,section] of [['Расписание','schedule'],['Календарь','calendar'],['Объявления','news']])
     content.append(action(label,()=>{view=section;el('modal').close();render()}))
   content.append(action('Уведомления',()=>notificationSettings(mainMenu)))
+  content.append(action('Посещаемость',()=>openAttendance().list()))
   content.append(action('Учёба и архив',()=>showStudy({show,node,action,group:()=>group,back:mainMenu,
     async save(command,fields) {group=await request(command,fields)}})))
   if (group.manager || demo) content.append(action('Управление группой',manage))
@@ -601,6 +605,7 @@ function notificationSettings(back) {
   for (const [label, setting, command] of [
     ['Замены и срочные объявления группы','alerts','schedule_alerts'],
     ['Напоминания о срочных дедлайнах','deadlineAlerts','deadline_alerts'],
+    ['Опросы перед парами','attendanceAlerts','attendance_alerts'],
     ['Обновления Междупарья','productUpdates','product_updates']
   ]) {
     const text=()=>label+' · '+(group[setting]?'включено':'выключено')
@@ -618,6 +623,20 @@ function notificationSettings(back) {
     button.setAttribute('aria-pressed',String(!!group[setting]))
     content.append(button)
   }
+}
+function openAttendance() {
+  return attendanceScreen({show,node,action,notice,dateLabel,mainMenu,demo,
+    async request(command,fields) {
+      if (demo) return demoAttendance(command,fields,group,today)
+      const result=await request(command,fields)
+      if (result.version>group.version) {
+        try {
+          const fresh=await request('load')
+          if (fresh?.id===group.id && fresh.version>group.version) group=fresh
+        } catch { /* The action succeeded. Keep the old snapshot until the next refresh. */ }
+      }
+      return result
+    }})
 }
 function deliveryStatus(text,delivery) {
   if (!delivery) return text
