@@ -1,6 +1,6 @@
 import {openScheduleImport} from './import-ui.js?v=14'
 import {showStudy} from './study-ui.js'
-import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=16'
+import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=17'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
