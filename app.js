@@ -1,4 +1,4 @@
-import {openScheduleImport} from './import-ui.js?v=13'
+import {openScheduleImport} from './import-ui.js?v=14'
 import {showStudy} from './study-ui.js'
 
 const el = id => document.getElementById(id)
@@ -348,6 +348,9 @@ function newsEditor(lesson,back) {
   const content=show(lesson?'Задание к паре':'Новое объявление',back)
   content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Вид записи<select name="type"></select></label><label>Заголовок *<input name="title" maxlength="80" required></label><label>Что нужно сделать или знать *<textarea name="text" maxlength="1000" required></textarea></label><label>Кому<select name="subgroup"><option value="">Вся группа</option></select></label><div class="time-fields"><label><span id="deadline-label">Срок сдачи</span><input name="deadline" type="date"></label><label>Время сдачи<input name="deadlineTime" type="time" value="18:00"></label></div><small>С датой сдачи запись появится в календаре.</small><label>Важность<select name="priority"><option value="normal">Обычная · без личной рассылки</option><option value="urgent">Срочно · уведомить подписчиков</option></select></label><label id="newsChat"><span><input name="postToChat" type="checkbox"> Опубликовать в общем чате</span></label><button class="primary">Опубликовать</button></form>'
   const form=content.firstChild
+  const reminder=node('label','')
+  reminder.innerHTML='<span><input type="checkbox" name="remind" checked> Напомнить подписчикам за 2 часа</span>'
+  form.querySelector('#newsChat').before(reminder)
   for (const [type,label] of Object.entries(newsTypes)) {
     if (!lesson || type!=='notice') form.elements.type.add(new Option(label,type))
   }
@@ -362,6 +365,7 @@ function newsEditor(lesson,back) {
     form.elements.deadline.required=required
     form.elements.deadlineTime.required=!!form.elements.deadline.value
     content.querySelector('#deadline-label').textContent=required?'Срок сдачи *':'Срок сдачи'
+    reminder.hidden=!(form.elements.deadline.value && form.elements.priority.value==='urgent')
   }
   function updateAudience(){
     const share=!!group.chatLinked && !form.elements.subgroup.value
@@ -371,12 +375,14 @@ function newsEditor(lesson,back) {
   form.elements.subgroup.onchange=updateAudience
   form.elements.type.onchange=updateDeadline
   form.elements.deadline.onchange=updateDeadline
+  form.elements.priority.onchange=updateDeadline
   updateAudience()
   updateDeadline()
   form.onsubmit=async event=>{
     event.preventDefault()
     const value=Object.fromEntries(new FormData(form))
     value.urgent=value.priority==='urgent'
+    value.remind=!reminder.hidden && form.elements.remind.checked
     value.postToChat=form.elements.postToChat.checked
     if (lesson) {
       value.lessonId=lesson.id
@@ -389,13 +395,14 @@ function newsEditor(lesson,back) {
       if (demo) {
         const eventId=value.deadline ? crypto.randomUUID() : null
         if (eventId) group.items.push({id:eventId,date:value.deadline,time:value.deadlineTime,kind:'event',
-          title:value.title,room:'Срок сдачи',urgent:value.urgent,newsType:value.type})
+          title:value.title,room:'Срок сдачи',urgent:value.urgent,remind:value.remind,newsType:value.type})
         group.news.unshift({...value,eventId})
       } else group=await request('publish_news',value)
       el('modal').close()
       render()
       const result=group.newsDelivery
       if (result) notice(['Опубликовано',value.urgent && 'личка '+result.sent+' из '+result.total,
+        value.remind && 'напоминание включено',
         result.chatRequested && (result.chat?'в общем чате':'общий чат недоступен')].filter(Boolean).join(' · '))
     } catch (error) { notice(error.message) }
     finally { event.submitter.disabled=false }
@@ -528,6 +535,7 @@ function mainMenu() {
   }
   for (const [label,section] of [['Расписание','schedule'],['Календарь','calendar'],['Объявления','news']])
     content.append(action(label,()=>{view=section;el('modal').close();render()}))
+  content.append(action('Уведомления',()=>notificationSettings(mainMenu)))
   content.append(action('Учёба и архив',()=>showStudy({show,node,action,group:()=>group,back:mainMenu,
     async save(command,fields) {group=await request(command,fields)}})))
   if (group.manager || demo) content.append(action('Управление группой',manage))
@@ -548,10 +556,17 @@ function importHistory(){
         return run('discard_import')
     }))
   if (!info.last && !info.restoreUntil) content.append(node('p','Пакетов для сброса или восстановления пока нет.'))
+  if (info.notifyLast || info.notifyRecovery) content.append(node('small',
+    'Если об импорте сообщали в личку, подписчики получат уведомление и при отмене или восстановлении.'))
   async function run(command){
     const buttons=[...content.querySelectorAll('button')]
     buttons.forEach(button=>button.disabled=true)
-    try {group=await request(command,{confirmed:true});render();importHistory()}
+    try {
+      group=await request(command,{confirmed:true})
+      render()
+      importHistory()
+      notice(deliveryStatus(command==='restore_import'?'Пакет восстановлен':'Импорт отменён',group.delivery))
+    }
     catch(error) {notice(error.message)}
     finally {buttons.forEach(button=>button.disabled=false)}
   }
@@ -579,25 +594,36 @@ async function register(event) {
 el('signup').onsubmit=register
 el('create').onsubmit=register
 el('reload').onclick=start
-el('alerts').onclick=()=>{
-  const content=show('Уведомления группы')
-  content.append(node('p','Для доставки в личку сначала нажми «Старт» в чате бота.'))
+function notificationSettings(back) {
+  const content=show('Уведомления',back)
+  content.append(node('p',demo?'В демо можно проверить настройки. Сообщения отправляются в учебной группе.':
+    'Чтобы получать сообщения, нажми «Старт» в личке бота.'))
   for (const [label, setting, command] of [
     ['Замены и срочные объявления группы','alerts','schedule_alerts'],
+    ['Напоминания о срочных дедлайнах','deadlineAlerts','deadline_alerts'],
     ['Обновления Междупарья','productUpdates','product_updates']
   ]) {
     const text=()=>label+' · '+(group[setting]?'включено':'выключено')
-    content.append(action(text(),async event=>{
+    const button=action(text(),async event=>{
       const buttons=[...content.querySelectorAll('button')]
       buttons.forEach(button=>button.disabled=true)
       try {
-        group=await request(command,{enabled:!group[setting]})
+        if (demo) group[setting]=!group[setting]
+        else group=await request(command,{enabled:!group[setting]})
         event.target.textContent=text()
+        event.target.setAttribute('aria-pressed',String(!!group[setting]))
       } catch(error) {notice(error.message)}
       finally {buttons.forEach(button=>button.disabled=false)}
-    }))
+    })
+    button.setAttribute('aria-pressed',String(!!group[setting]))
+    content.append(button)
   }
 }
+function deliveryStatus(text,delivery) {
+  if (!delivery) return text
+  return text+(delivery.total?' · Личка '+delivery.delivered+' из '+delivery.total:' · Нет подписчиков для этих изменений')
+}
+el('alerts').onclick=()=>notificationSettings()
 el('prev').onclick=()=>{selected=offset(selected,-7);render()}
 el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}
@@ -609,7 +635,7 @@ el('add').onclick=()=>view==='news'?newsEditor():editor()
 el('importSchedule').onclick=()=>openScheduleImport({
   content:show('Импорт расписания'),day:selected,subgroups:group.subgroups || [],
   lessons:group.items.filter(item=>item.kind==='lesson'),
-  async commit(rows) {
+  async commit(rows,notify) {
     const newDate=rows[0].date || group.items.find(item=>item.id===rows[0].targetId)?.date || selected
     if (demo) {
       const ids=rows.map(row=>row.targetId).filter(Boolean)
@@ -626,11 +652,11 @@ el('importSchedule').onclick=()=>openScheduleImport({
         items.push(next)
       }
       group.items=items
-    } else group=await request('import_schedule',{rows})
+    } else group=await request('import_schedule',{rows,notify})
     selected=newDate
     el('modal').close()
     render()
-    notice('Применено строк: '+rows.length)
+    notice(deliveryStatus('Применено строк: '+rows.length,demo ? null : group.delivery))
   }
 })
 el('manage').onclick=manage

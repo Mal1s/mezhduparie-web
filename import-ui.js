@@ -76,6 +76,12 @@ export function openScheduleImport({content,day,subgroups,lessons,commit}) {
     const result=document.createElement('p')
     result.className='form-note'
     result.setAttribute('role','status')
+    const notify=document.createElement('label')
+    notify.hidden=!changes
+    notify.innerHTML='<span><input type="checkbox" name="notify"> Сообщить подписчикам в личку бота</span>'
+    const notifyBox=notify.querySelector('input')
+    notifyBox.checked=changes
+    review.append(notify)
     review.append(publish,result)
     review.onsubmit=async event=>{
       event.preventDefault()
@@ -104,7 +110,7 @@ export function openScheduleImport({content,day,subgroups,lessons,commit}) {
         return
       }
       publish.disabled=true
-      try { await commit(chosen) }
+      try { await commit(chosen,notifyBox.checked) }
       catch(error) {result.textContent=error.message}
       finally {publish.disabled=false}
     }
