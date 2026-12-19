@@ -7,9 +7,11 @@ const reportDate=date=>date.split('-').reverse().join('.')
 export function attendanceCsv(report) {
   const marks=Object.keys(reportLabels)
   const people=report.manager ? report.rows : [{name:'Мои итоги',...report.totals}]
+  const filters=Object.entries({Предмет:report.subject,Подгруппа:report.subgroup}).filter(([,value])=>value)
   const rows=[
-    ['Студент','Период с','Период по',...Object.values(reportLabels)],
-    ...people.map(row=>[row.name,reportDate(report.from),reportDate(report.to),...marks.map(mark=>row[mark])])
+    ['Студент','Период с','Период по',...filters.map(([label])=>label),...Object.values(reportLabels)],
+    ...people.map(row=>[row.name,reportDate(report.from),reportDate(report.to),...filters.map(([,value])=>value),
+      ...marks.map(mark=>row[mark])])
   ]
   const cell=value=>{
     const text=String(value)
@@ -36,7 +38,7 @@ async function saveAttendanceReport(report) {
   setTimeout(()=>URL.revokeObjectURL(url),1500)
 }
 
-export function attendanceScreen({show,node,action,request,notice,dateLabel,mainMenu,demo}) {
+export function attendanceScreen({show,node,action,request,notice,dateLabel,mainMenu,demo,contact}) {
   const dateOf=lesson=>dateLabel(lesson.date)+' · '+lesson.time
 
   async function load(title,back,command,fields,draw) {
@@ -92,19 +94,24 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       save)
   }
 
-  function report(period='week') {
-    return load('Сводка посещаемости',list,'attendance_report',{period},(content,value)=>{
+  function report(period='week',subject='',subgroup='') {
+    return load('Сводка посещаемости',list,'attendance_report',{period,subject,subgroup},(content,value)=>{
       const label=node('label','Период')
       const select=node('select','')
-      for (const [id,text] of [['week','Эта неделя'],['lastWeek','Прошлая неделя'],
+      for (const [id,text] of [['week','Эта неделя'],['lastWeek','Прошлая неделя'],['month','Этот месяц'],['lastMonth','Прошлый месяц'],
         ...value.terms.map(term=>[term.id,term.name])]) select.add(new Option(text,id))
       select.value=value.period
-      select.onchange=()=>report(select.value)
+      select.onchange=()=>report(select.value,value.subject,value.subgroup)
       label.append(select)
-      content.append(label,node('p',reportDate(value.from)+' — '+reportDate(value.to)+' · Пар: '+value.lessons))
+      content.append(label)
+      if (value.subjects.length) content.append(filter('Предмет','Все предметы',value.subjects,value.subject,
+        selection=>report(value.period,selection,value.subgroup)))
+      if (value.subgroups.length) content.append(filter('Подгруппа','Вся группа',value.subgroups,value.subgroup,
+        selection=>report(value.period,value.subject,selection)))
+      content.append(node('p',reportDate(value.from)+' — '+reportDate(value.to)+' · Пар: '+value.lessons))
       if (demo) content.append(node('small','Демо · Данные вымышлены.'))
       if (!value.lessons) {
-        content.append(node('small','За этот период завершённых пар пока нет.'))
+        content.append(node('small','По выбранным условиям завершённых пар пока нет.'))
         return
       }
       if (value.manager) content.append(node('small','Итого по отметкам студентов.'))
@@ -136,6 +143,17 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       }),node('small',value.manager?'В файле будут итоги каждого студента за выбранный период.':
         'В файле будут твои итоги за выбранный период.'))
     })
+  }
+
+  function filter(label,all,options,value,selectValue) {
+    const field=node('label',label)
+    const select=node('select','')
+    select.add(new Option(all,''))
+    for (const item of options) select.add(new Option(item,item))
+    select.value=value
+    select.onchange=()=>selectValue(select.value)
+    field.append(select)
+    return field
   }
 
   function pair(lesson,back) {
@@ -185,6 +203,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
         if (!open && !lesson.cancelled) content.append(node('small',value.polled?'Опрос завершён.':'Опрос пока не открыт.'))
       }
       if (member || fact) content.append(node('small','Отметка в журнале · '+(factLabels[fact] || 'Пока нет')))
+      if (!manager && fact && contact) content.append(action('Задать вопрос об отметке',()=>contact('attendance',()=>pair(lesson,back))))
       if (!manager) return
       content.append(node('h3','Опрос группы'))
       if (open) content.append(action('Обновить ответы',()=>pair(lesson,back)),
@@ -259,6 +278,8 @@ export function demoAttendance(action,fields,group,today) {
     const end=new Date(today)
     const start=new Date(end)
     if (period==='sample-term') start.setUTCDate(start.getUTCDate()-30)
+    else if (period==='month') start.setUTCDate(1)
+    else if (period==='lastMonth') {end.setUTCDate(0);start.setTime(end.getTime());start.setUTCDate(1)}
     else {
       start.setUTCDate(start.getUTCDate()-((start.getUTCDay()+6)%7))
       if (period==='lastWeek') {
@@ -267,16 +288,20 @@ export function demoAttendance(action,fields,group,today) {
         start.setUTCDate(start.getUTCDate()-7)
       }
     }
-    const scale=period==='sample-term'?5:period==='lastWeek'?2:1
+    const scale=period==='sample-term'?5:['month','lastMonth'].includes(period)?4:period==='lastWeek'?2:1
     const rows=[
       {name:'Ты',present:6,late:1,absent:0,excused:1,unmarked:1},
       {name:'Даша Орлова',present:7,late:1,absent:1,excused:0,unmarked:0},
       {name:'Артём Ким',present:5,late:1,absent:2,excused:0,unmarked:1}
     ].map(({name,...counts})=>({name,...Object.fromEntries(Object.entries(counts).map(([mark,value])=>[mark,value*scale]))}))
     const selected=group.owner?rows:[rows[0]]
-    const totals=Object.fromEntries(Object.keys(reportLabels).map(key=>[key,selected.reduce((sum,row)=>sum+row[key],0)]))
-    return {attendance:{from:start.toISOString().slice(0,10),to:end.toISOString().slice(0,10),period,lessons:9*scale,
-      terms:[{id:'sample-term',name:'Прошлый семестр'}],totals,manager:group.owner,rows:group.owner?rows:[]}}
+    const people=fields.subgroup==='Подгруппа 1'?selected.slice(0,2):fields.subgroup==='Подгруппа 2'?selected.slice(-1):selected
+    const filtered=fields.subject?people.map(row=>({...row,late:0,absent:Math.min(row.absent,1),present:Math.min(row.present,3)})):people
+    const totals=Object.fromEntries(Object.keys(reportLabels).map(key=>[key,filtered.reduce((sum,row)=>sum+row[key],0)]))
+    return {attendance:{from:start.toISOString().slice(0,10),to:end.toISOString().slice(0,10),period,
+      lessons:fields.subject?3:9*scale,subjects:['Информатика','Математика'],subgroups:group.owner?['Подгруппа 1','Подгруппа 2']:[],
+      subject:fields.subject || '',subgroup:fields.subgroup || '',
+      terms:[{id:'sample-term',name:'Прошлый семестр'}],totals,manager:group.owner,rows:group.owner?filtered:[]}}
   }
   if (!fields.lessonId) return {attendance:{manager:group.owner,automatic,lessons:group.items
     .filter(item=>item.kind==='lesson' && item.date===today).map(item=>({...item,open:!!examples[item.id]?.open,

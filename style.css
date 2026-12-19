@@ -112,3 +112,6 @@ input[type=checkbox] {width:auto}
 .free-day h3 {margin:0 0 6px;font-size:18px;line-height:1.2}
 .free-day p {margin:0;color:#43594d;font-size:14px;line-height:1.4}
 .free-day img {display:block;width:100%;height:100%;min-height:130px;object-fit:cover;object-position:50% 43%}
+.leader-letter p {white-space:pre-wrap;overflow-wrap:anywhere}
+.leader-letter summary {font-weight:650;overflow-wrap:anywhere}
+.leader-letter form {margin-top:12px}

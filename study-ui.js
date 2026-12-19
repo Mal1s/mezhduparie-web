@@ -20,12 +20,12 @@ export function sameScaleAverage(entries) {
   return new Intl.NumberFormat('ru',{maximumFractionDigits:2}).format(average)+' из '+marks[0].scale
 }
 
-export function showStudy({show,node,action,group,back,save,preview,history,notice}) {
+export function showStudy({show,node,action,group,back,save,preview,history,notice,contact}) {
   const snapshot=group()
   const content=show('Учёба и архив',back)
   const terms=snapshot.study || []
   const active=terms.find(term=>!term.closedAt)
-  const goBack=()=>showStudy({show,node,action,group,back,save,preview,history,notice})
+  const goBack=()=>showStudy({show,node,action,group,back,save,preview,history,notice,contact})
   if (!terms.length) content.append(node('p','Записей об оценках пока нет.'))
   if (snapshot.owner && snapshot.id && !active) {
     content.append(action('Начать семестр',()=>form('Новый семестр',
@@ -130,6 +130,8 @@ export function showStudy({show,node,action,group,back,save,preview,history,noti
     }
     draw()
     panel.append(list)
+    if (!current.manager && term.grades.length && contact)
+      panel.append(action('Задать вопрос об оценках',()=>contact('grades',()=>viewTerm(id))))
     if (term.closedAt || !current.manager) return
     panel.prepend(action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,
       termId:id,back:()=>viewTerm(id)})),

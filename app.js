@@ -1,7 +1,8 @@
 import {openScheduleImport} from './import-ui.js?v=14'
-import {showStudy} from './study-ui.js?v=19'
+import {showStudy} from './study-ui.js?v=20'
 import {freeDayState} from './free-day.js'
-import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=17'
+import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=20'
+import {showLeaderMail} from './leader-mail-ui.js'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -572,12 +573,13 @@ function mainMenu() {
     content.append(action(label,()=>{view=section;el('modal').close();render()}))
   content.append(action('Уведомления',()=>notificationSettings(mainMenu)))
   content.append(action('Посещаемость',()=>openAttendance().list()))
+  content.append(action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
   content.append(action('Учёба и архив',openStudy))
   if (group.manager || demo) content.append(action('Управление группой',manage))
   if (group.manager && !demo) content.append(action('История импорта',importHistory))
 }
 function openStudy() {
-  showStudy({show,node,action,notice,back:mainMenu,
+  showStudy({show,node,action,notice,back:mainMenu,contact:openLeaderMail,
     group:()=>!demo ? group : {...group,manager:group.owner,studyMembers:group.owner?group.studyMembers:{},
       study:group.study.map(term=>({...term,grades:term.grades.filter(row=>group.owner || row.student===group.uid)
         .map(({history,...row})=>row)}))},
@@ -624,6 +626,30 @@ function openStudy() {
         }
       }
       return {gradeResult}
+    }})
+}
+async function privateGroupAction(command,fields) {
+  const result=await request(command,fields)
+  if (result.version>group.version) {
+    try {
+      const fresh=await request('load')
+      if (fresh?.id===group.id && fresh.version>group.version) group=fresh
+    } catch { /* The action succeeded. Keep the old snapshot until the next refresh. */ }
+  }
+  return result
+}
+function openLeaderMail(topic,back=mainMenu) {
+  return showLeaderMail({show,node,action,notice,back,topic,
+    async request(command,fields) {
+      if (!demo) return privateGroupAction(command,fields)
+      const items=group.demoMail ??= []
+      if (command==='leader_mail_send') items.unshift({id:fields.id,topic:fields.topic,
+        body:fields.message.trim(),at:Date.now(),name:'Демо-студент'})
+      if (command==='leader_mail_reply') {
+        const target=items.find(item=>item.id===fields.id)
+        if (target) target.reply={body:fields.message.trim(),at:Date.now()}
+      }
+      return {mail:{inbox:group.owner,items:items.map(item=>({...item,name:group.owner?item.name:undefined}))}}
     }})
 }
 
@@ -706,17 +732,10 @@ function notificationSettings(back) {
   }
 }
 function openAttendance() {
-  return attendanceScreen({show,node,action,notice,dateLabel,mainMenu,demo,
+  return attendanceScreen({show,node,action,notice,dateLabel,mainMenu,demo,contact:openLeaderMail,
     async request(command,fields) {
       if (demo) return demoAttendance(command,fields,group,today)
-      const result=await request(command,fields)
-      if (result.version>group.version) {
-        try {
-          const fresh=await request('load')
-          if (fresh?.id===group.id && fresh.version>group.version) group=fresh
-        } catch { /* The action succeeded. Keep the old snapshot until the next refresh. */ }
-      }
-      return result
+      return privateGroupAction(command,fields)
     }})
 }
 function deliveryStatus(text,delivery) {
