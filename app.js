@@ -1,5 +1,6 @@
 import {openScheduleImport} from './import-ui.js?v=14'
-import {showStudy} from './study-ui.js?v=18'
+import {showStudy} from './study-ui.js?v=19'
+import {freeDayState} from './free-day.js'
 import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=17'
 
 const el = id => document.getElementById(id)
@@ -53,7 +54,9 @@ function example() {
       {student:'sample1',subject:'Информатика',title:'Лабораторная № 3',value:'Зачёт',scale:'pass'}
     ]},{id:'sample-current',name:'Текущий семестр',grades:[
       {student:'sample2',subject:'Математика',title:'Контрольная № 1',value:'8',scale:'10'},
-      {student:'sample1',subject:'Математика',title:'Контрольная № 1',value:'9',scale:'10'}
+      {student:'sample1',subject:'Математика',title:'Контрольная № 1',value:'9',scale:'10'},
+      {student:'sample1',subject:'Математика',title:'Самостоятельная № 2',value:'8',scale:'10'},
+      {student:'sample2',subject:'Математика',title:'Итог по предмету',value:'9',scale:'10',kind:'result',basis:'automatic'}
     ]}],
     news:[{title:'Лабораторная № 3',type:'homework',text:'Загрузи работу в личный кабинет до 16:00.',
       urgent:true,eventId:'due',lessonId:today+'2',lessonTitle:'Информатика'}]}
@@ -180,7 +183,11 @@ function render() {
   list.replaceChildren()
   const items=group.items.filter(item=>item.date===selected && (view!=='calendar' || item.kind==='event'))
     .sort((a,b)=>a.time.localeCompare(b.time))
-  if (!items.length) list.append(node('p',view==='calendar'?'На этот день нет событий.':'На этот день нет записей в расписании.'))
+  if (view==='calendar' && !items.length) list.append(node('p','На этот день нет событий.'))
+  if (view==='schedule') {
+    const state=freeDayState({date:selected,today,items,hasSchedule:group.items.some(item=>item.kind==='lesson')})
+    if (state) list.append(freeDayCard(state))
+  }
   for (const item of items) {
     const row=node('button','')
     row.className='row '+(item.cancelled?'cancelled':item.kind)
@@ -210,6 +217,27 @@ function render() {
     row.onclick=()=>itemDetails(item,linked,editable,canPublish)
     list.append(row)
   }
+}
+function freeDayCard(state) {
+  const card=node('section','')
+  card.className='free-day'
+  const words=node('div','')
+  words.append(node('h3',state.title))
+  if (state.detail) words.append(node('p',state.detail))
+  card.append(words)
+  if (state.picture) {
+    const photo=node('img','')
+    photo.alt=''
+    photo.width=640
+    photo.height=426
+    photo.loading='lazy'
+    photo.decoding='async'
+    photo.onerror=()=>{photo.remove();card.classList.remove('has-photo')}
+    photo.src='./free-day-'+state.picture+'.jpg'
+    card.classList.add('has-photo')
+    card.append(photo)
+  }
+  return card
 }
 function itemDetails(item,linked,editable,canPublish) {
   const content=show(item.title)
@@ -551,16 +579,27 @@ function mainMenu() {
 function openStudy() {
   showStudy({show,node,action,notice,back:mainMenu,
     group:()=>!demo ? group : {...group,manager:group.owner,studyMembers:group.owner?group.studyMembers:{},
-      study:group.study.map(term=>({...term,grades:group.owner?term.grades:term.grades.filter(row=>row.student===group.uid)}))},
+      study:group.study.map(term=>({...term,grades:term.grades.filter(row=>group.owner || row.student===group.uid)
+        .map(({history,...row})=>row)}))},
+    async history(fields) {
+      if (!demo) return request('gradebook_history',fields)
+      if (!group.owner) throw new Error('История изменений доступна старосте')
+      const term=group.study.find(item=>item.id===fields.term)
+      return {history:term.grades.flatMap(row=>(row.history || []).map(event=>({...event,subject:row.subject,title:row.title,
+        student:group.studyMembers[row.student],actor:'Демо-староста'}))).sort((a,b)=>b.at-a.at)}
+    },
     async preview(fields){
       if (!demo) return request('gradebook_preview',fields)
       if (!group.owner) throw new Error('Ведомость доступна старосте')
       const term=group.study.find(item=>item.id===fields.term)
+      const result=fields.kind==='result'
+      const title=result?'Итог по предмету':fields.title
       const entries=fields.entries.map(entry=>{
-        const before=term.grades.find(row=>row.subject===fields.subject && row.title===fields.title && row.student===entry.student)
-        return {...entry,name:group.studyMembers[entry.student],previous:before?.value ?? null}
+        const before=term.grades.find(row=>row.subject===fields.subject && row.title===title &&
+          row.student===entry.student && (row.kind==='result')===result)
+        return {...entry,name:group.studyMembers[entry.student],previous:before?.value ?? null,previousBasis:before?.basis ?? null}
       })
-      return {preview:{...fields,entries}}
+      return {preview:{...fields,title,entries}}
     },
     async save(command,fields) {
       if (!demo) {
@@ -571,10 +610,16 @@ function openStudy() {
       const term=group.study.find(item=>item.id===fields.term)
       const gradeResult={added:0,replaced:0}
       for (const {student,value} of fields.entries) {
-        const current=term.grades.find(row=>row.subject===fields.subject && row.title===fields.title && row.student===student)
-        if (current) {current.value=value;gradeResult.replaced++}
+        const result=fields.kind==='result'
+        const current=term.grades.find(row=>row.subject===fields.subject && row.title===fields.title &&
+          row.student===student && (row.kind==='result')===result)
+        const event={at:Date.now(),from:current?.value ?? null,to:value,
+          fromBasis:current?.basis ?? null,toBasis:result?fields.basis:null}
+        const entry={student,value,subject:fields.subject,title:fields.title,scale:fields.scale,
+          ...(result?{kind:'result',basis:fields.basis}:{}),history:[...(current?.history || []),event]}
+        if (current) {Object.assign(current,entry);gradeResult.replaced++}
         else {
-          term.grades.push({student,value,subject:fields.subject,title:fields.title,scale:fields.scale})
+          term.grades.push(entry)
           gradeResult.added++
         }
       }

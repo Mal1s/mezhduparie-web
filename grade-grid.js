@@ -63,43 +63,51 @@ const rosterRows=members=>Object.entries(members).sort(([,a],[,b])=>a.localeComp
 const safeSpreadsheetName=name=>/^\s*[=+\-@]/u.test(name)?"'"+name:name
 const templateCell=name=>'"'+safeSpreadsheetName(name).replace(/[\t\r\n]/g,' ').replaceAll('"','""')+'"'
 
-export function openGradeGrid({show,node,action,group,save,preview:inspect,notice,termId,back}) {
+export function openGradeGrid({show,node,action,group,save,preview:inspect,notice,termId,back,kind='work'}) {
   const current=group()
   const term=current.study.find(item=>item.id===termId)
   const roster=rosterRows(current.studyMembers)
-  const works=[...new Map(term.grades.map(row=>[JSON.stringify([row.subject,row.title]),row])).values()]
+  const result=kind==='result'
+  const source=result?[...term.grades.filter(row=>row.kind!=='result'),...term.grades.filter(row=>row.kind==='result')]:
+    term.grades.filter(row=>row.kind!=='result')
+  const works=[...new Map(source.map(row=>[result?row.subject:JSON.stringify([row.subject,row.title]),row])).values()]
     .sort((a,b)=>(a.subject+a.title).localeCompare(b.subject+b.title,'ru'))
-  const draft={subject:'',title:'',scale:'any',values:new Map(),source:''}
+  const draft={subject:'',title:'',scale:'any',basis:'regular',values:new Map(),source:''}
   editor()
 
   function editor() {
-    const content=show('Внести оценки',back)
+    const content=show(result?'Итоги по предмету':'Внести оценки',back)
     if (!roster.length) {
       content.append(node('p','В ведомости пока нет студентов. Добавь участников в разделе «Управление группой».'))
       return
     }
     const form=node('form','')
     form.innerHTML='<label>Предмет *<input name="subject" maxlength="80" required placeholder="Например, математика"></label>'+
-      '<label>Работа или итог *<input name="title" maxlength="80" required placeholder="Например, контрольная № 1"></label>'+
+      (result?'<label>Как выставлен итог<select name="basis"><option value="regular">Обычный итог</option><option value="automatic">Автомат</option></select></label>':
+        '<label>Работа *<input name="title" maxlength="80" required placeholder="Например, контрольная № 1"></label>')+
       '<label>Шкала<select name="scale"></select></label>'
+    if (result) form.prepend(node('small','Введи утверждённые итоги. Пустые строки останутся без изменений.'))
     const fields=form.elements
     fields.subject.value=draft.subject
-    fields.title.value=draft.title
+    if (result) fields.basis.value=draft.basis
+    else fields.title.value=draft.title
     for (const scale of ['any','5','10','100','pass']) fields.scale.add(new Option(scaleLabels[scale],scale))
     fields.scale.value=draft.scale
     if (works.length) {
-      const label=node('label','Заполнить существующую работу')
+      const label=node('label',result?'Выбрать предмет из журнала':'Заполнить существующую работу')
       const select=node('select','')
-      select.add(new Option('Выбрать работу',''))
-      works.forEach((work,index)=>select.add(new Option(work.subject+' · '+work.title,String(index))))
+      select.add(new Option(result?'Выбрать предмет':'Выбрать работу',''))
+      works.forEach((work,index)=>select.add(new Option(result?work.subject:work.subject+' · '+work.title,String(index))))
       select.onchange=()=>{
         if (!select.value) return
-        if (hasValues() && !confirm('Выбрать другую работу и очистить оценки в черновике?')) {
+        if (hasValues() && !confirm('Очистить оценки в черновике и применить выбор?')) {
           select.value=''
           return
         }
         const work=works[Number(select.value)]
-        Object.assign(draft,{subject:work.subject,title:work.title,scale:work.scale || 'any',source:''})
+        Object.assign(draft,{subject:work.subject,title:result?'':work.title,
+          scale:!result || work.kind==='result'?work.scale || 'any':'any',
+          basis:work.basis || 'regular',source:''})
         draft.values.clear()
         editor()
       }
@@ -110,7 +118,8 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     entries.className='grade-grid'
     const inputs=new Map()
     const updatePlaceholders=()=>{
-      const grades=term.grades.filter(row=>row.subject===fields.subject.value.trim() && row.title===fields.title.value.trim())
+      const grades=term.grades.filter(row=>row.subject===fields.subject.value.trim() &&
+        (result?row.kind==='result':row.kind!=='result' && row.title===fields.title.value.trim()))
       const old=new Map(grades.map(row=>[row.student,row.value]))
       inputs.forEach((input,id)=>{input.placeholder=old.has(id)?'Сейчас '+old.get(id):'—'})
     }
@@ -131,7 +140,8 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       entries.append(label)
       inputs.set(id,input)
     })
-    fields.subject.oninput=fields.title.oninput=updatePlaceholders
+    fields.subject.oninput=updatePlaceholders
+    if (fields.title) fields.title.oninput=updatePlaceholders
     const setInputMode=()=>inputs.forEach(input=>{input.inputMode=['5','10','100'].includes(fields.scale.value)?'decimal':'text'})
     fields.scale.onchange=setInputMode
     setInputMode()
@@ -167,7 +177,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
           status.textContent='Заполнено строк: '+pasted.size+'. Проверь оценки перед сохранением.'
         } catch (error) {status.textContent=error.message}
       }))
-    const submit=node('button','Проверить оценки')
+    const submit=node('button',result?'Проверить итоги':'Проверить оценки')
     submit.type='submit'
     submit.className='primary'
     form.append(tray,status,node('small','Пустое поле оставляет прежнюю оценку. Enter переводит к следующему студенту.'),entries,submit)
@@ -175,9 +185,11 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     function hasValues(){return [...inputs.values()].some(input=>input.value.trim())}
     form.onsubmit=async event=>{
       event.preventDefault()
-      Object.assign(draft,{subject:fields.subject.value.trim(),title:fields.title.value.trim(),scale:fields.scale.value,
+      Object.assign(draft,{subject:fields.subject.value.trim(),title:fields.title?.value.trim() || '',
+        basis:fields.basis?.value || 'regular',scale:fields.scale.value,
         values:new Map([...inputs].map(([id,input])=>[id,input.value.trim()])),source:paste.value})
-      const payload={term:termId,subject:draft.subject,title:draft.title,scale:draft.scale,
+      const payload={term:termId,subject:draft.subject,title:draft.title,scale:draft.scale,kind,
+        ...(result?{basis:draft.basis}:{}),
         entries:[...draft.values].filter(([,value])=>value).map(([student,value])=>({student,value}))}
       if (!payload.entries.length) {status.textContent='Введи хотя бы одну оценку.';return}
       submit.disabled=true
@@ -190,16 +202,19 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
   }
 
   function review(preview,payload) {
-    const content=show('Проверка оценок',editor)
+    const content=show(result?'Проверка итогов':'Проверка оценок',editor)
     const adds=preview.entries.filter(row=>row.previous===null)
-    const replacements=preview.entries.filter(row=>row.previous!==null && row.previous!==row.value)
+    const replacements=preview.entries.filter(row=>row.previous!==null &&
+      (row.previous!==row.value || result && row.previousBasis!==preview.basis))
     const unchanged=preview.entries.length-adds.length-replacements.length
-    content.append(node('p',preview.subject+' · '+preview.title),
+    content.append(node('p',preview.subject+' · '+preview.title+(preview.basis==='automatic'?' · Автомат':'')),
       node('small','Новых: '+adds.length+' · Замен: '+replacements.length+' · Без изменений: '+unchanged))
     for (const row of [...adds,...replacements]) {
       const line=node('p','')
       line.className='study-entry grade-change'
-      line.append(node('strong',row.name),node('span',row.previous===null?row.value:row.previous+' → '+row.value))
+      const before=row.previous+(row.previousBasis==='automatic'?' · автомат':'')
+      const next=row.value+(preview.basis==='automatic'?' · автомат':'')
+      line.append(node('strong',row.name),node('span',row.previous===null?next:before+' → '+next))
       content.append(line)
     }
     const checkbox=node('input','')
@@ -214,7 +229,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
         const rows=checkbox.checked?[...adds,...replacements]:adds
         const result=await save('record_grades',{...payload,subject:preview.subject,title:preview.title,
           replaceExisting:checkbox.checked,
-          entries:rows.map(row=>({student:row.student,value:row.value,expected:row.previous}))})
+          entries:rows.map(row=>({student:row.student,value:row.value,expected:row.previous,expectedBasis:row.previousBasis}))})
         if (!confirmSave.isConnected || !content.closest('dialog')?.open) return
         back()
         notice('Сохранено · новых '+result.gradeResult.added+' · замен '+result.gradeResult.replaced)
@@ -238,11 +253,12 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       confirmSave.disabled=busy || adds.length===0 && !(checkbox.checked && replacements.length)
       checkbox.disabled=refresh.disabled=busy
       const count=adds.length+(checkbox.checked?replacements.length:0)
-      confirmSave.textContent=count?(replacements.length && !checkbox.checked?'Сохранить новые оценки · ':'Сохранить оценки · ')+count:
+      const label=result?'итоги':'оценки'
+      confirmSave.textContent=count?(replacements.length && !checkbox.checked?'Сохранить новые '+label+' · ':'Сохранить '+label+' · ')+count:
         'Подтверди замену для сохранения'
     }
     if (replacements.length) {
-      const label=node('label','Заменить существующие оценки · '+replacements.length)
+      const label=node('label',(result?'Заменить существующие итоги':'Заменить существующие оценки')+' · '+replacements.length)
       label.className='attendance-opt-in'
       label.prepend(checkbox)
       checkbox.onchange=sync

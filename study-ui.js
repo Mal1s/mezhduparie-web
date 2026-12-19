@@ -1,5 +1,5 @@
 import {downloadGradePdf} from './grade-pdf.js'
-import {openGradeGrid} from './grade-grid.js'
+import {openGradeGrid} from './grade-grid.js?v=19'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
 
@@ -12,12 +12,20 @@ function gradeTone(grade) {
   return ratio>=.8?'grade-positive':ratio>=.5?'grade-middle':'grade-negative'
 }
 
-export function showStudy({show,node,action,group,back,save,preview,notice}) {
+export function sameScaleAverage(entries) {
+  const marks=entries.filter(entry=>entry.kind!=='result')
+  if (marks.length<2 || !['5','10','100'].includes(marks[0].scale) ||
+      !marks.every(mark=>mark.scale===marks[0].scale && /^\d+(?:[.,]\d+)?$/.test(mark.value))) return null
+  const average=marks.reduce((total,row)=>total+Number(row.value.replace(',','.')),0)/marks.length
+  return new Intl.NumberFormat('ru',{maximumFractionDigits:2}).format(average)+' из '+marks[0].scale
+}
+
+export function showStudy({show,node,action,group,back,save,preview,history,notice}) {
   const snapshot=group()
   const content=show('Учёба и архив',back)
   const terms=snapshot.study || []
   const active=terms.find(term=>!term.closedAt)
-  const goBack=()=>showStudy({show,node,action,group,back,save,preview,notice})
+  const goBack=()=>showStudy({show,node,action,group,back,save,preview,history,notice})
   if (!terms.length) content.append(node('p','Записей об оценках пока нет.'))
   if (snapshot.owner && snapshot.id && !active) {
     content.append(action('Начать семестр',()=>form('Новый семестр',
@@ -38,14 +46,16 @@ export function showStudy({show,node,action,group,back,save,preview,notice}) {
       return
     }
     if (term.deleteAt) panel.append(node('p','Архив будет удалён '+date(term.deleteAt)+'. До этой даты его можно скачать.'))
+    if (current.manager) panel.append(action('История изменений',()=>showHistory(id)))
     if (term.grades.length) {
-      panel.append(action('Скачать PDF',async event=>{
+      panel.append(action('Скачать оценки семестра в PDF',async event=>{
         const button=event.currentTarget
         if (term.deleteAt && term.deleteAt<=Date.now()) return viewTerm(id)
         button.disabled=true
         try {
           await downloadGradePdf({group:current.code,term:term.name,
-            rows:term.grades.map(row=>({...row,person:current.studyMembers?.[row.student] || current.name}))})
+            rows:term.grades.map(row=>({...row,title:row.title+(row.basis==='automatic'?' · Автомат':''),
+              person:current.studyMembers?.[row.student] || current.name}))})
         } catch { panel.append(node('p','Не удалось сформировать PDF. Попробуй ещё раз.')) }
         finally {button.disabled=false}
       }))
@@ -54,7 +64,7 @@ export function showStudy({show,node,action,group,back,save,preview,notice}) {
     const list=node('div','')
     list.className='study-list'
     const subjects=[...new Set(term.grades.map(row=>row.subject))].sort((a,b)=>a.localeCompare(b,'ru'))
-    let subjectFilter,workFilter
+    let subjectFilter,workFilter,studentFilter
     if (current.manager && subjects.length) {
       const filters=node('div','')
       filters.className='grade-filters'
@@ -66,10 +76,17 @@ export function showStudy({show,node,action,group,back,save,preview,notice}) {
       const work=node('label','Работа')
       workFilter=node('select','')
       work.append(workFilter)
-      filters.append(subject,work)
+      const student=node('label','Студент')
+      studentFilter=node('select','')
+      studentFilter.add(new Option('Все студенты',''))
+      Object.entries(current.studyMembers).sort(([,a],[,b])=>a.localeCompare(b,'ru')).forEach(([id,name])=>
+        studentFilter.add(new Option(name,id)))
+      student.append(studentFilter)
+      filters.append(subject,work,student)
       panel.append(filters)
       subjectFilter.onchange=()=>{fillWorks();draw()}
       workFilter.onchange=draw
+      studentFilter.onchange=draw
       fillWorks()
     }
     function fillWorks(){
@@ -77,7 +94,7 @@ export function showStudy({show,node,action,group,back,save,preview,notice}) {
       workFilter.replaceChildren(new Option('Все работы',''))
       workFilter.disabled=!subject
       if (subject) {
-        const titles=[...new Set(term.grades.filter(row=>row.subject===subject).map(row=>row.title))]
+        const titles=[...new Set(term.grades.filter(row=>row.subject===subject && row.kind!=='result').map(row=>row.title))]
           .sort((a,b)=>a.localeCompare(b,'ru'))
         for (const title of titles) workFilter.add(new Option(title,title))
       }
@@ -89,26 +106,65 @@ export function showStudy({show,node,action,group,back,save,preview,notice}) {
         const section=node('section','')
         section.className='study-entry grade-subject'
         section.append(node('h3',subject))
-        const entries=term.grades.filter(entry=>entry.subject===subject && (!workFilter?.value || entry.title===workFilter.value))
+        const entries=term.grades.filter(entry=>entry.subject===subject && (!studentFilter?.value || entry.student===studentFilter.value) &&
+          (!workFilter?.value || entry.kind!=='result' && entry.title===workFilter.value))
           .sort((a,b)=>a.title.localeCompare(b.title,'ru') ||
             (current.studyMembers?.[a.student] || '').localeCompare(current.studyMembers?.[b.student] || '','ru'))
-        for (const entry of entries) {
+        if (!entries.length) continue
+        const average=!current.manager ? sameScaleAverage(entries) : null
+        if (average) section.append(node('small','Среднее по работам · '+average))
+        if (!current.manager && !entries.some(entry=>entry.kind==='result'))
+          section.append(node('small','Итог пока не выставлен.'))
+        for (const entry of [...entries.filter(row=>row.kind==='result'),...entries.filter(row=>row.kind!=='result')]) {
           const item=node('div','')
-          item.className='grade-line'
+          item.className='grade-line'+(entry.kind==='result'?' grade-final':'')
           const mark=node('strong',entry.value)
           mark.className='badge grade-value '+gradeTone(entry)
-          item.append(node('span',[entry.title,current.studyMembers?.[entry.student]].filter(Boolean).join(' · ')),mark)
+          item.append(node('span',[entry.title,entry.basis==='automatic'?'Автомат':'',
+            current.studyMembers?.[entry.student]].filter(Boolean).join(' · ')),mark)
           section.append(item)
         }
         list.append(section)
       }
+      if (subjects.length && !list.childElementCount) list.append(node('small','По этим фильтрам оценок пока нет.'))
     }
     draw()
     panel.append(list)
     if (term.closedAt || !current.manager) return
     panel.prepend(action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,
-      termId:id,back:()=>viewTerm(id)})))
+      termId:id,back:()=>viewTerm(id)})),
+      action('Выставить итоги',()=>openGradeGrid({show,node,action,group,save,preview,notice,
+        termId:id,kind:'result',back:()=>viewTerm(id)})))
     if (current.owner && current.id) panel.append(action('Завершить семестр',()=>closeForm(id)))
+  }
+
+  async function showHistory(id) {
+    const panel=show('История изменений',()=>viewTerm(id))
+    const status=node('p','Загружаем историю…')
+    status.setAttribute('role','status')
+    panel.append(status)
+    try {
+      const {history:entries}=await history({term:id})
+      if (!status.isConnected || !panel.closest('dialog')?.open) return
+      status.textContent=entries.length?'Последние изменения, записанные в журнале.':'Изменения пока не записаны.'
+      const dateTime=new Intl.DateTimeFormat('ru',{
+        dateStyle:'medium',timeStyle:'short',timeZone:group().timeZone || undefined
+      })
+      const list=node('div','')
+      list.className='study-list'
+      for (const entry of entries) {
+        const item=node('article','')
+        item.className='study-entry'
+        const before=(entry.from ?? 'Нет оценки')+(entry.fromBasis==='automatic'?' · автомат':'')
+        const after=entry.to+(entry.toBasis==='automatic'?' · автомат':'')
+        item.append(node('strong',entry.student),node('p',entry.subject+' · '+entry.title),
+          node('p',before+' → '+after),node('small',entry.actor+' · '+dateTime.format(entry.at)))
+        list.append(item)
+      }
+      panel.append(list)
+    } catch (error) {
+      if (status.isConnected) status.textContent=error.message
+    }
   }
 
   function closeForm(id){
