@@ -1,13 +1,23 @@
 import {downloadGradePdf} from './grade-pdf.js'
+import {openGradeGrid} from './grade-grid.js'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
 
-export function showStudy({show,node,action,group,back,save}) {
+function gradeTone(grade) {
+  const mark=grade.value.toLocaleLowerCase('ru').replaceAll('ё','е')
+  if (mark==='зачет') return 'grade-positive'
+  if (mark==='незачет') return 'grade-negative'
+  if (!['5','10','100'].includes(grade.scale)) return ''
+  const ratio=Number(mark.replace(',','.'))/Number(grade.scale)
+  return ratio>=.8?'grade-positive':ratio>=.5?'grade-middle':'grade-negative'
+}
+
+export function showStudy({show,node,action,group,back,save,preview,notice}) {
   const snapshot=group()
   const content=show('Учёба и архив',back)
   const terms=snapshot.study || []
   const active=terms.find(term=>!term.closedAt)
-  const goBack=()=>showStudy({show,node,action,group,back,save})
+  const goBack=()=>showStudy({show,node,action,group,back,save,preview,notice})
   if (!terms.length) content.append(node('p','Записей об оценках пока нет.'))
   if (snapshot.owner && snapshot.id && !active) {
     content.append(action('Начать семестр',()=>form('Новый семестр',
@@ -43,25 +53,62 @@ export function showStudy({show,node,action,group,back,save}) {
     if (!term.grades.length) panel.append(node('p','Оценок в этом семестре пока нет.'))
     const list=node('div','')
     list.className='study-list'
-    const entries=[...term.grades].sort((a,b)=>a.subject.localeCompare(b.subject,'ru'))
-    for(const entry of entries){
-      const item=node('div','')
-      item.className='study-entry'
-      item.append(node('b',entry.subject+' · '+entry.value),
-        node('p',[entry.title,current.studyMembers?.[entry.student]].filter(Boolean).join(' · ')))
-      list.append(item)
+    const subjects=[...new Set(term.grades.map(row=>row.subject))].sort((a,b)=>a.localeCompare(b,'ru'))
+    let subjectFilter,workFilter
+    if (current.manager && subjects.length) {
+      const filters=node('div','')
+      filters.className='grade-filters'
+      const subject=node('label','Предмет')
+      subjectFilter=node('select','')
+      subjectFilter.add(new Option('Все предметы',''))
+      for (const name of subjects) subjectFilter.add(new Option(name,name))
+      subject.append(subjectFilter)
+      const work=node('label','Работа')
+      workFilter=node('select','')
+      work.append(workFilter)
+      filters.append(subject,work)
+      panel.append(filters)
+      subjectFilter.onchange=()=>{fillWorks();draw()}
+      workFilter.onchange=draw
+      fillWorks()
     }
+    function fillWorks(){
+      const subject=subjectFilter.value
+      workFilter.replaceChildren(new Option('Все работы',''))
+      workFilter.disabled=!subject
+      if (subject) {
+        const titles=[...new Set(term.grades.filter(row=>row.subject===subject).map(row=>row.title))]
+          .sort((a,b)=>a.localeCompare(b,'ru'))
+        for (const title of titles) workFilter.add(new Option(title,title))
+      }
+    }
+    function draw() {
+      list.replaceChildren()
+      for (const subject of subjects) {
+        if (subjectFilter?.value && subjectFilter.value!==subject) continue
+        const section=node('section','')
+        section.className='study-entry grade-subject'
+        section.append(node('h3',subject))
+        const entries=term.grades.filter(entry=>entry.subject===subject && (!workFilter?.value || entry.title===workFilter.value))
+          .sort((a,b)=>a.title.localeCompare(b.title,'ru') ||
+            (current.studyMembers?.[a.student] || '').localeCompare(current.studyMembers?.[b.student] || '','ru'))
+        for (const entry of entries) {
+          const item=node('div','')
+          item.className='grade-line'
+          const mark=node('strong',entry.value)
+          mark.className='badge grade-value '+gradeTone(entry)
+          item.append(node('span',[entry.title,current.studyMembers?.[entry.student]].filter(Boolean).join(' · ')),mark)
+          section.append(item)
+        }
+        list.append(section)
+      }
+    }
+    draw()
     panel.append(list)
     if (term.closedAt || !current.manager) return
-    panel.prepend(action('Внести оценку',()=>gradeForm(id)))
-    if (current.owner) panel.append(action('Завершить семестр',()=>closeForm(id)))
-  }
-
-  function gradeForm(id){
-    const fields='<label>Студент<select name="student" required></select></label><label>Предмет<input name="subject" required maxlength="80"></label><label>Работа или итог<input name="title" required maxlength="80" placeholder="Например, контрольная № 1"></label><label>Оценка<input name="value" required maxlength="16" placeholder="Например, 8 или зачёт"></label><small>Та же работа по тому же предмету обновит оценку.</small>'
-    const editor=form('Оценка',fields,'Сохранить',values=>save('record_grade',{...values,term:id}),()=>viewTerm(id))
-    for (const [student,name] of Object.entries(group().studyMembers))
-      editor.elements.student.add(new Option(name,student))
+    panel.prepend(action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,
+      termId:id,back:()=>viewTerm(id)})))
+    if (current.owner && current.id) panel.append(action('Завершить семестр',()=>closeForm(id)))
   }
 
   function closeForm(id){

@@ -91,3 +91,16 @@ input[type=checkbox] {width:auto}
 .attendance-totals .absent {background:#f9e6e3}
 .attendance-totals dt {font-size:13px;font-weight:650}
 .attendance-totals dd {font-size:26px;font-weight:750;margin:4px 0 0}
+.grade-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.grade-subject h3 {margin:0 0 6px}
+.grade-line,.grade-change {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.grade-line {padding:8px 0;border-top:1px solid #e4e6f0}
+.grade-line span {overflow-wrap:anywhere}
+.grade-value {flex:none}
+.grade-value.grade-positive {background:#e2f5c5;color:#264822}
+.grade-value.grade-middle {background:#fff0d6;color:#633f00}
+.grade-value.grade-negative {background:#f9e6e3;color:#8a2929}
+.grade-grid {display:grid;gap:6px}
+.grade-grid label {grid-template-columns:minmax(0,1fr) min(8rem,38%);align-items:center}
+.grade-grid input {padding:8px}
+.grade-change {margin:0}

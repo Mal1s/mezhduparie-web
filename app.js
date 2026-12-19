@@ -1,5 +1,5 @@
 import {openScheduleImport} from './import-ui.js?v=14'
-import {showStudy} from './study-ui.js'
+import {showStudy} from './study-ui.js?v=18'
 import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=17'
 
 const el = id => document.getElementById(id)
@@ -47,9 +47,13 @@ function example() {
   }
   items.push({id:'due',date:today,time:'16:00',kind:'event',title:'Сдать лабораторную № 3',room:'Информатика · до 16:00'})
   return {code:'ИВТ-21',name:'Участник демогруппы',owner:true,items,requests:{},count:24,
+    uid:'sample1',studyMembers:{sample1:'Ты',sample2:'Даша Орлова',sample3:'Артём Ким'},
     study:[{id:'sample-term',name:'Прошлый семестр',closedAt:1,grades:[
-      {subject:'Математика',title:'Итог',value:'9'},
-      {subject:'Информатика',title:'Лабораторная № 3',value:'Зачёт'}
+      {student:'sample1',subject:'Математика',title:'Итог',value:'9',scale:'10'},
+      {student:'sample1',subject:'Информатика',title:'Лабораторная № 3',value:'Зачёт',scale:'pass'}
+    ]},{id:'sample-current',name:'Текущий семестр',grades:[
+      {student:'sample2',subject:'Математика',title:'Контрольная № 1',value:'8',scale:'10'},
+      {student:'sample1',subject:'Математика',title:'Контрольная № 1',value:'9',scale:'10'}
     ]}],
     news:[{title:'Лабораторная № 3',type:'homework',text:'Загрузи работу в личный кабинет до 16:00.',
       urgent:true,eventId:'due',lessonId:today+'2',lessonTitle:'Информатика'}]}
@@ -540,10 +544,42 @@ function mainMenu() {
     content.append(action(label,()=>{view=section;el('modal').close();render()}))
   content.append(action('Уведомления',()=>notificationSettings(mainMenu)))
   content.append(action('Посещаемость',()=>openAttendance().list()))
-  content.append(action('Учёба и архив',()=>showStudy({show,node,action,group:()=>group,back:mainMenu,
-    async save(command,fields) {group=await request(command,fields)}})))
+  content.append(action('Учёба и архив',openStudy))
   if (group.manager || demo) content.append(action('Управление группой',manage))
   if (group.manager && !demo) content.append(action('История импорта',importHistory))
+}
+function openStudy() {
+  showStudy({show,node,action,notice,back:mainMenu,
+    group:()=>!demo ? group : {...group,manager:group.owner,studyMembers:group.owner?group.studyMembers:{},
+      study:group.study.map(term=>({...term,grades:group.owner?term.grades:term.grades.filter(row=>row.student===group.uid)}))},
+    async preview(fields){
+      if (!demo) return request('gradebook_preview',fields)
+      if (!group.owner) throw new Error('Ведомость доступна старосте')
+      const term=group.study.find(item=>item.id===fields.term)
+      const entries=fields.entries.map(entry=>{
+        const before=term.grades.find(row=>row.subject===fields.subject && row.title===fields.title && row.student===entry.student)
+        return {...entry,name:group.studyMembers[entry.student],previous:before?.value ?? null}
+      })
+      return {preview:{...fields,entries}}
+    },
+    async save(command,fields) {
+      if (!demo) {
+        group=await request(command,fields)
+        return group
+      }
+      if (!group.owner || command!=='record_grades') throw new Error('Доступно старосте')
+      const term=group.study.find(item=>item.id===fields.term)
+      const gradeResult={added:0,replaced:0}
+      for (const {student,value} of fields.entries) {
+        const current=term.grades.find(row=>row.subject===fields.subject && row.title===fields.title && row.student===student)
+        if (current) {current.value=value;gradeResult.replaced++}
+        else {
+          term.grades.push({student,value,subject:fields.subject,title:fields.title,scale:fields.scale})
+          gradeResult.added++
+        }
+      }
+      return {gradeResult}
+    }})
 }
 
 function importHistory(){
