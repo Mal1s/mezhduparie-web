@@ -2,7 +2,7 @@ import {parseSchedule} from './import-parser.js'
 import {extractFile} from './import-file.js'
 
 export function openScheduleImport({content,day,subgroups,commit}) {
-  content.innerHTML='<form class="import-source"><p>Загрузи расписание или вставь текст. Файл обрабатывается на устройстве. После разбора отметь только нужные строки и проверь их перед сохранением.</p><label>Файл расписания<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><p class="form-note">В XLSX читается первый лист. Таблицу можно скопировать из Excel и вставить ниже.</p><label>Исходный или распознанный текст<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label><button class="primary">Разобрать строки</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
+  content.innerHTML='<form class="import-source"><label>Фото, PDF или таблица<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><details><summary>Вставить или проверить текст</summary><label>Текст расписания<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label></details><button class="primary">Получить черновик</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
   const form=content.querySelector('form')
   const draft=content.querySelector('.import-draft')
   const message=form.querySelector('[role=status]')
@@ -30,6 +30,7 @@ export function openScheduleImport({content,day,subgroups,commit}) {
       if (!form.isConnected) return
       const rows=parseSchedule(source.value.slice(0,60000),form.elements.date.value)
       if (!rows.length) {
+        source.closest('details').open=true
         message.textContent='Не удалось найти начало пар. Проверь распознанный текст или добавь строки в формате 08:30–10:00 Математика ауд. 101.'
         return
       }
@@ -49,7 +50,7 @@ export function openScheduleImport({content,day,subgroups,commit}) {
     const heading=document.createElement('h3')
     heading.textContent='Черновик расписания'
     const note=document.createElement('p')
-    note.textContent='Проверь дату, время, название и подгруппу каждой строки. Если в документе несколько групп, выбирай только свои пары.'
+    note.textContent='Отметь свои пары и проверь время. До сохранения расписание не меняется.'
     const review=document.createElement('form')
     draft.append(heading,note,review)
     const editors=rows.map((row,index)=>{

@@ -68,6 +68,10 @@ small,footer {color:#576786;font-weight:550;font-size:14px}
 footer {margin-top:24px;font-weight:400}
 dialog {width:min(440px,94%);border:none;border-radius:22px;color:inherit;padding:20px;max-height:92dvh}
 dialog::backdrop {background:#14234077}
+#dialogTitle {flex:1}
+#back {font-size:20px;line-height:1}
+.study-list {display:grid;gap:8px}
+.study-entry {padding:10px;border:1px solid #dfe3ef;border-radius:12px}
 form,label,#content {display:grid;gap:12px}
 label {font-size:14px;font-weight:600;gap:4px}
 input,select {background:#eff1f8;font-size:16px;width:100%;min-width:0}

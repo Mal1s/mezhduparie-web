@@ -1,4 +1,5 @@
 import {openScheduleImport} from './import-ui.js'
+import {showStudy} from './study-ui.js'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -44,7 +45,11 @@ function example() {
     }
   }
   items.push({id:'due',date:today,time:'16:00',kind:'event',title:'Сдать лабораторную № 3',room:'Информатика · до 16:00'})
-  return {code:'ИВТ-21',owner:true,items,requests:{},count:24,
+  return {code:'ИВТ-21',name:'Участник демогруппы',owner:true,items,requests:{},count:24,
+    study:[{id:'sample-term',name:'Прошлый семестр',closedAt:1,grades:[
+      {subject:'Математика',title:'Итог',value:'9'},
+      {subject:'Информатика',title:'Лабораторная № 3',value:'Зачёт'}
+    ]}],
     news:[{title:'Лабораторная № 3',type:'homework',text:'Загрузи работу в личный кабинет до 16:00.',
       urgent:true,eventId:'due',lessonId:today+'2',lessonTitle:'Информатика'}]}
 }
@@ -102,8 +107,10 @@ function newsCard(item) {
   }
   return card
 }
-function show(title) {
+function show(title,back) {
   el('dialogTitle').textContent=title
+  el('back').hidden=!back
+  el('back').onclick=back || null
   el('content').replaceChildren()
   if (!el('modal').open) el('modal').showModal()
   return el('content')
@@ -204,8 +211,9 @@ function itemDetails(item,linked,editable,canPublish) {
   content.append(node('p',dateLabel(item.date)+' · '+period(item)),
     node('small',[formats[item.format],item.room,item.teacher,item.subgroup,item.cancelled && 'Отменено'].filter(Boolean).join(' · ')))
   if (item.description) content.append(node('p',item.description))
-  if (editable) content.append(action('Изменить запись',()=>editor(item)))
-  if (item.kind==='lesson' && canPublish) content.append(action('Добавить задание',()=>newsEditor(item)))
+  if (editable) content.append(action('Изменить запись',()=>editor(item,()=>itemDetails(item,linked,editable,canPublish))))
+  if (item.kind==='lesson' && canPublish) content.append(action('Добавить задание',
+    ()=>newsEditor(item,()=>itemDetails(item,linked,editable,canPublish))))
   for (const news of linked) content.append(newsCard(news))
 }
 function openCalendarDay(date) {
@@ -228,8 +236,8 @@ el('upcoming').onclick=()=>{
     content.append(button)
   }
 }
-function editor(item={}) {
-  const content=show(item.id?'Изменить запись':'Новая запись')
+function editor(item={},back) {
+  const content=show(item.id?'Изменить запись':'Новая запись',back)
   content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Тип записи<select name="kind"><option value="lesson">Пара</option><option value="event">Событие</option></select></label><label>Название *<input name="title" maxlength="80" required></label><label>Дата *<input type="date" name="date" required></label><div class="time-fields"><label>Начало *<input type="time" name="time" required></label><label><span id="end-label">Окончание *</span><input type="time" name="endTime"></label></div><details><summary>Дополнительно</summary><label>Аудитория или место<input name="room" maxlength="100"></label><label>Описание<textarea name="description" maxlength="1000" placeholder="Например, что взять с собой"></textarea></label><div id="lesson-fields"><label>Формат<select name="format"><option value="">Не указан</option><option value="lecture">Лекция</option><option value="practice">Практика</option><option value="lab">Лабораторная</option><option value="seminar">Семинар</option><option value="other">Другое</option></select></label><label>Преподаватель<input name="teacher" maxlength="80"></label></div></details><label><span><input name="cancelled" type="checkbox"> Отменено</span></label><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
   const defaults={date:selected,time:'08:30',kind:view==='calendar'?'event':'lesson'}
@@ -266,7 +274,7 @@ function editor(item={}) {
     }
     if (!item.id) {
       const series=node('details','')
-      series.innerHTML='<summary>Добавить на несколько дат</summary><label>Другие даты через пробел (ГГГГ-ММ-ДД)<input name="dates" maxlength="352"></label><label>Повтор<select name="repeat"><option value="">Без повтора</option><option value="weekly">Каждую неделю</option><option value="odd">Нечётные недели</option><option value="even">Чётные недели</option></select></label><label>Повторять до<input name="until" type="date"></label><small>Пары добавятся в выбранный день недели. Первую нечётную неделю задаёт староста.</small>'
+      series.innerHTML='<summary>Даты и повторы</summary><label>Другие даты через пробел<input name="dates" maxlength="352" placeholder="ГГГГ-ММ-ДД"></label><label>Повтор<select name="repeat"><option value="">Без повтора</option><option value="weekly">Каждую неделю</option><option value="biweekly">Раз в две недели от даты</option><option value="monthly">Раз в месяц в это число</option><option value="odd">Числитель · нечётная неделя</option><option value="even">Знаменатель · чётная неделя</option></select></label><label>Повторять до<input name="until" type="date"></label><small>Если в месяце нет выбранного числа, этот месяц пропускается.</small>'
       submit.before(series)
     } else {
       const alert=node('label','')
@@ -299,7 +307,7 @@ function editor(item={}) {
   }
 }
 function scheduleSettings() {
-  const content=show('Настройки расписания')
+  const content=show('Настройки расписания',manage)
   content.innerHTML='<form><label>Подгруппы через запятую<input name="subgroups" maxlength="400"></label><label>Время звонков через пробел<input name="bells" maxlength="100" placeholder="08:30 10:10 12:00"></label><label>Понедельник первой нечётной недели<input name="weekOne" type="date"></label><small>Эта дата нужна только для чётных и нечётных повторов.</small><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
   form.elements.subgroups.value=group.subgroups.join(', ')
@@ -314,7 +322,7 @@ function scheduleSettings() {
   }
 }
 function settings() {
-  const content=show('Настройки группы')
+  const content=show('Настройки группы',manage)
   content.innerHTML='<form><label>Группа<input required maxlength="32" name="code"></label><label>Вуз или колледж<input maxlength="80" name="institution"></label><label>Часовой пояс<input required maxlength="80" name="timeZone" spellcheck="false"></label><label><span><input type="checkbox" name="open"> Принимать заявки</span></label><small>Если закрыть приём, выданные ссылки перестанут работать. Текущие заявки можно будет проверить.</small><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
   form.elements.code.value=group.code
@@ -336,8 +344,8 @@ function settings() {
     finally { event.submitter.disabled=false }
   }
 }
-function newsEditor(lesson) {
-  const content=show(lesson?'Задание к паре':'Новое объявление')
+function newsEditor(lesson,back) {
+  const content=show(lesson?'Задание к паре':'Новое объявление',back)
   content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Вид записи<select name="type"></select></label><label>Заголовок *<input name="title" maxlength="80" required></label><label>Что нужно сделать или знать *<textarea name="text" maxlength="1000" required></textarea></label><label>Кому<select name="subgroup"><option value="">Вся группа</option></select></label><div class="time-fields"><label><span id="deadline-label">Срок сдачи</span><input name="deadline" type="date"></label><label>Время сдачи<input name="deadlineTime" type="time" value="18:00"></label></div><small>С датой сдачи запись появится в календаре.</small><label>Важность<select name="priority"><option value="normal">Обычная · без личной рассылки</option><option value="urgent">Срочно · уведомить подписчиков</option></select></label><label id="newsChat"><span><input name="postToChat" type="checkbox"> Опубликовать в общем чате</span></label><button class="primary">Опубликовать</button></form>'
   const form=content.firstChild
   for (const [type,label] of Object.entries(newsTypes)) {
@@ -395,7 +403,7 @@ function newsEditor(lesson) {
 }
 
 function chatSettings(){
-  const content=show('Общий чат Telegram')
+  const content=show('Общий чат Telegram',manage)
   content.append(node('p',group.chatLinked ? 'Отсюда можно отключить чат. Команды и публикации в чате остановятся.' :
     'Добавь бота в чат группы. Затем отправь туда команду подключения от своего аккаунта администратора чата. Команда действует 10 минут. Чат сможет запрашивать общие записи расписания.'))
   const label=group.chatLinked?'Отключить чат':'Получить команду'
@@ -420,7 +428,7 @@ function chatSettings(){
 }
 
 function manage() {
-  const content=show('Группа · '+group.code)
+  const content=show('Группа · '+group.code,mainMenu)
   content.append(node('p','Участников · '+group.count))
   if (group.owner) content.append(action('Настройки группы',settings))
   if (group.owner && !demo) content.append(action('Подгруппы и звонки',scheduleSettings))
@@ -512,6 +520,42 @@ function manage() {
     }
   }
 }
+function mainMenu() {
+  const content=show('Меню')
+  if (!group || group.pending) {
+    content.append(action('Вернуться',()=>el('modal').close()))
+    return
+  }
+  for (const [label,section] of [['Расписание','schedule'],['Календарь','calendar'],['Объявления','news']])
+    content.append(action(label,()=>{view=section;el('modal').close();render()}))
+  content.append(action('Учёба и архив',()=>showStudy({show,node,action,group:()=>group,back:mainMenu,
+    async save(command,fields) {group=await request(command,fields)}})))
+  if (group.manager || demo) content.append(action('Управление группой',manage))
+  if (group.manager && !demo) content.append(action('История импорта',importHistory))
+}
+
+function importHistory(){
+  const content=show('История импорта',mainMenu)
+  const info=group.importRecovery
+  if (info.restoreUntil) {
+    const until=new Date(info.restoreUntil).toLocaleString('ru')
+    content.append(node('p','Удалено пар: '+info.removed+'. Восстановление доступно до '+until+'.'),
+      action('Восстановить пакет',()=>run('restore_import')))
+  }
+  if (info.last) content.append(node('p','Последний импорт: '+info.last+' пар.'),
+    action('Сбросить последний импорт',()=>{
+      if(confirm('Убрать пары из последнего импорта? Восстановить их можно в течение 24 часов.'))
+        return run('discard_import')
+    }))
+  if (!info.last && !info.restoreUntil) content.append(node('p','Пакетов для сброса или восстановления пока нет.'))
+  async function run(command){
+    const buttons=[...content.querySelectorAll('button')]
+    buttons.forEach(button=>button.disabled=true)
+    try {group=await request(command,{confirmed:true});render();importHistory()}
+    catch(error) {notice(error.message)}
+    finally {buttons.forEach(button=>button.disabled=false)}
+  }
+}
 async function register(event) {
   event.preventDefault()
   const values=Object.fromEntries(new FormData(event.target))
@@ -558,6 +602,7 @@ el('prev').onclick=()=>{selected=offset(selected,-7);render()}
 el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}
 el('close').onclick=()=>el('modal').close()
+el('menu').onclick=mainMenu
 for (const section of ['schedule','calendar','news'])
   el(section+'Tab').onclick=()=>{view=section;render()}
 el('add').onclick=()=>view==='news'?newsEditor():editor()
