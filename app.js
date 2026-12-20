@@ -1,7 +1,7 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
 import {openScheduleImport} from './import-ui.js?v=14'
-import {showStudy} from './study-ui.js?v=20'
+import {showStudy} from './study-ui.js?v=26'
 import {freeDayState} from './free-day.js'
 import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=21'
 import {showLeaderMail} from './leader-mail-ui.js'
@@ -58,7 +58,10 @@ function example() {
     study:[{id:'sample-term',name:'Прошлый семестр',closedAt:1,grades:[
       {student:'sample1',subject:'Математика',title:'Итог',value:'9',scale:'10'},
       {student:'sample1',subject:'Информатика',title:'Лабораторная № 3',value:'Зачёт',scale:'pass'}
-    ]},{id:'sample-current',name:'Текущий семестр',grades:[
+    ]},{id:'sample-current',name:'Текущий семестр',
+      automaticRules:[{id:'sample-rule',subject:'Математика',
+        criteria:'Сдать все самостоятельные работы и набрать не менее 8 из 10 за итоговую контрольную.',
+        source:'Преподаватель на первой паре (пример)'}],grades:[
       {student:'sample2',subject:'Математика',title:'Контрольная № 1',value:'8',scale:'10'},
       {student:'sample1',subject:'Математика',title:'Контрольная № 1',value:'9',scale:'10'},
       {student:'sample1',subject:'Математика',title:'Самостоятельная № 2',value:'8',scale:'10'},
@@ -743,8 +746,29 @@ function openStudy() {
         group=await request(command,fields)
         return group
       }
-      if (!group.owner || command!=='record_grades') throw new Error('Доступно старосте')
+      if (!group.owner) throw new Error('Доступно старосте')
       const term=group.study.find(item=>item.id===fields.term)
+      if (command==='automatic_rule_remove') {
+        term.automaticRules=term.automaticRules.filter(rule=>rule.id!==fields.id)
+        return group
+      }
+      if (command==='automatic_rule_save') {
+        const rules=term.automaticRules ??= []
+        const normalize=value=>value.trim().normalize('NFKC').replace(/\s+/gu,' ').toLocaleLowerCase('ru')
+        const subject=fields.subject.trim()
+        const criteria=fields.criteria.trim()
+        const source=fields.source.trim()
+        const url=fields.link?new URL(fields.link):null
+        if (!subject || !criteria || !source) throw new Error('Заполни предмет, условия и источник')
+        if (url && (url.protocol!=='https:' || url.username || url.password))
+          throw new Error('Ссылка на источник должна начинаться с https://')
+        if (rules.some(rule=>rule.id!==fields.id && normalize(rule.subject)===normalize(subject)))
+          throw new Error('Условия этого предмета уже добавлены. Открой их для редактирования.')
+        const entry={id:fields.id || crypto.randomUUID(),subject,criteria,source,link:url?.href || ''}
+        term.automaticRules=fields.id?rules.map(rule=>rule.id===fields.id?entry:rule):[...rules,entry]
+        return group
+      }
+      if (command!=='record_grades') throw new Error('Действие недоступно в демо')
       const gradeResult={added:0,replaced:0}
       for (const {student,value} of fields.entries) {
         const result=fields.kind==='result'

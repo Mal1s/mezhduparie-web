@@ -2,6 +2,7 @@ import {downloadGradePdf} from './grade-pdf.js'
 import {openGradeGrid} from './grade-grid.js?v=19'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
+const subjectKey=value=>value.normalize('NFKC').replace(/\s+/gu,' ').trim().toLocaleLowerCase('ru')
 
 function gradeTone(grade) {
   const mark=grade.value.toLocaleLowerCase('ru').replaceAll('ё','е')
@@ -63,15 +64,19 @@ export function showStudy({show,node,action,group,back,save,preview,history,noti
     if (!term.grades.length) panel.append(node('p','Оценок в этом семестре пока нет.'))
     const list=node('div','')
     list.className='study-list'
-    const subjects=[...new Set(term.grades.map(row=>row.subject))].sort((a,b)=>a.localeCompare(b,'ru'))
+    const subjects=new Set(term.grades.map(row=>row.subject))
+    const subjectsInGrades=new Set([...subjects].map(subjectKey))
+    const rules=new Map((term.automaticRules || []).map(rule=>[subjectKey(rule.subject),rule]))
+    for (const [key,rule] of rules) if (!subjectsInGrades.has(key)) subjects.add(rule.subject)
+    const sortedSubjects=[...subjects].sort((a,b)=>a.localeCompare(b,'ru'))
     let subjectFilter,workFilter,studentFilter
-    if (current.manager && subjects.length) {
+    if (current.manager && sortedSubjects.length) {
       const filters=node('div','')
       filters.className='grade-filters'
       const subject=node('label','Предмет')
       subjectFilter=node('select','')
       subjectFilter.add(new Option('Все предметы',''))
-      for (const name of subjects) subjectFilter.add(new Option(name,name))
+      for (const name of sortedSubjects) subjectFilter.add(new Option(name,name))
       subject.append(subjectFilter)
       const work=node('label','Работа')
       workFilter=node('select','')
@@ -101,7 +106,8 @@ export function showStudy({show,node,action,group,back,save,preview,history,noti
     }
     function draw() {
       list.replaceChildren()
-      for (const subject of subjects) {
+      const shownRules=new Set()
+      for (const subject of sortedSubjects) {
         if (subjectFilter?.value && subjectFilter.value!==subject) continue
         const section=node('section','')
         section.className='study-entry grade-subject'
@@ -110,34 +116,81 @@ export function showStudy({show,node,action,group,back,save,preview,history,noti
           (!workFilter?.value || entry.kind!=='result' && entry.title===workFilter.value))
           .sort((a,b)=>a.title.localeCompare(b.title,'ru') ||
             (current.studyMembers?.[a.student] || '').localeCompare(current.studyMembers?.[b.student] || '','ru'))
-        if (!entries.length) continue
+        const key=subjectKey(subject)
+        const rule=shownRules.has(key)?null:rules.get(key)
+        if (!entries.length && (!rule || studentFilter?.value || workFilter?.value)) continue
+        if (rule) shownRules.add(key)
         const average=!current.manager ? sameScaleAverage(entries) : null
         if (average) section.append(node('small','Среднее по работам · '+average))
         if (!current.manager && !entries.some(entry=>entry.kind==='result'))
           section.append(node('small','Итог пока не выставлен.'))
+        if (rule) section.append(ruleCard(term,rule,current.manager))
         for (const entry of [...entries.filter(row=>row.kind==='result'),...entries.filter(row=>row.kind!=='result')]) {
           const item=node('div','')
           item.className='grade-line'+(entry.kind==='result'?' grade-final':'')
           const mark=node('strong',entry.value)
           mark.className='badge grade-value '+gradeTone(entry)
-          item.append(node('span',[entry.title,entry.basis==='automatic'?'Автомат':'',
+          item.append(node('span',[entry.title,entry.basis==='automatic'?'Автомат подтверждён':'',
             current.studyMembers?.[entry.student]].filter(Boolean).join(' · ')),mark)
           section.append(item)
         }
         list.append(section)
       }
-      if (subjects.length && !list.childElementCount) list.append(node('small','По этим фильтрам оценок пока нет.'))
+      if (sortedSubjects.length && !list.childElementCount) list.append(node('small','По этим фильтрам оценок пока нет.'))
     }
     draw()
     panel.append(list)
-    if (!current.manager && term.grades.length && contact)
-      panel.append(action('Задать вопрос об оценках',()=>contact('grades',()=>viewTerm(id))))
+    if (!current.manager && sortedSubjects.length && contact)
+      panel.append(action('Задать вопрос об оценках или автомате',()=>contact('grades',()=>viewTerm(id))))
     if (term.closedAt || !current.manager) return
     panel.prepend(action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,
       termId:id,back:()=>viewTerm(id)})),
       action('Выставить итоги',()=>openGradeGrid({show,node,action,group,save,preview,notice,
-        termId:id,kind:'result',back:()=>viewTerm(id)})))
+        termId:id,kind:'result',back:()=>viewTerm(id)})),
+      action('Добавить условия автомата',()=>editRule(term)))
     if (current.owner && current.id) panel.append(action('Завершить семестр',()=>closeForm(id)))
+  }
+
+  function ruleCard(term,rule,manager) {
+    const card=node('details','')
+    card.className='automatic-rule'
+    card.append(node('summary','Условия автомата'))
+    const criteria=node('p',rule.criteria)
+    criteria.className='automatic-criteria'
+    card.append(criteria,node('small','Источник — '+rule.source))
+    if (rule.link) {
+      const link=node('a','Открыть источник')
+      link.href=rule.link
+      link.target='_blank'
+      link.rel='noopener noreferrer'
+      card.append(link)
+    }
+    if (manager && !term.closedAt)
+      card.append(action('Изменить условия',()=>editRule(term,rule)))
+    return card
+  }
+
+  function editRule(term,rule) {
+    const returnTo=()=>viewTerm(term.id)
+    const editor=form(rule?'Изменить условия автомата':'Условия автомата',
+      '<label>Предмет *<input name="subject" required maxlength="80" list="automaticSubjects"></label><datalist id="automaticSubjects"></datalist>'+
+      '<label>Условия *<textarea name="criteria" required maxlength="1600" placeholder="Например, сдать все работы до 20 мая"></textarea></label>'+
+      '<label>Источник *<input name="source" required maxlength="160" placeholder="Например, преподаватель на занятии 5 марта"></label>'+
+      '<label>Ссылка на источник<input name="link" type="url" maxlength="500" placeholder="https://"></label>'+
+      '<p class="form-note">Условия видит вся группа. Подтверждённый автомат выставляется через «Выставить итоги».</p>',
+      rule?'Сохранить изменения':'Опубликовать условия',
+      values=>save('automatic_rule_save',{...values,term:term.id,id:rule?.id}),returnTo)
+    const subjects=new Set([...term.grades.map(row=>row.subject),...(group().items || [])
+      .filter(item=>item.kind==='lesson').map(item=>item.title)])
+    for (const subject of subjects) editor.querySelector('datalist').append(new Option(subject))
+    for (const field of ['subject','criteria','source','link']) editor.elements[field].value=rule?.[field] || ''
+    if (rule) editor.after(action('Убрать условия',()=>{
+      const confirmation=form('Убрать условия автомата',
+        '<p>Условия исчезнут из карточки предмета. Опубликованные оценки и итоги сохранятся.</p>',
+        'Убрать условия',()=>save('automatic_rule_remove',{term:term.id,id:rule.id,confirmed:true}),returnTo,
+        ()=>editRule(term,rule))
+      confirmation.prepend(node('strong',rule.subject))
+    }))
   }
 
   async function showHistory(id) {
@@ -183,14 +236,17 @@ export function showStudy({show,node,action,group,back,save,preview,history,noti
     }))
   }
 
-  function form(title,fields,label,submit,returnTo=goBack){
-    const panel=show(title,returnTo)
+  function form(title,fields,label,submit,returnTo=goBack,navigateBack=returnTo){
+    const panel=show(title,navigateBack)
     panel.innerHTML='<form>'+fields+'<button class="primary">'+label+'</button><small role="status"></small></form>'
     const editor=panel.firstChild
     editor.onsubmit=async event=>{
       event.preventDefault()
       event.submitter.disabled=true
-      try {await submit(Object.fromEntries(new FormData(editor)));returnTo()}
+      try {
+        await submit(Object.fromEntries(new FormData(editor)))
+        if (editor.isConnected && editor.closest('dialog')?.open) returnTo()
+      }
       catch(error){editor.querySelector('[role=status]').textContent=error.message}
       finally {event.submitter.disabled=false}
     }
