@@ -1,9 +1,10 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
 import {openScheduleImport} from './import-ui.js?v=29'
-import {showStudy} from './study-ui.js?v=30'
+import {showStudy} from './study-ui.js?v=32'
+import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js'
-import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=27'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=32'
 import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -613,7 +614,8 @@ function groupSetup(back) {
   test.className='study-entry setup-step'
   test.append(node('strong','Проверь первое уведомление'),
     node('p','Проверь личку на своём телефоне. Затем попроси первого студента открыть «Уведомления → Проверить доставку». Когда оба получат пробное сообщение, проверьте замену и ответ на опрос.'),
-    action('Проверить мою доставку',()=>notificationTest(()=>groupSetup(back))))
+    action('Проверить мою доставку',()=>notificationTest(()=>groupSetup(back))),
+    action('Пробные файлы',()=>demoFiles(()=>groupSetup(back))))
   content.append(lessons,members,test)
 }
 
@@ -795,8 +797,9 @@ function openGuideBoard(section) {
 function mainMenu() {
   const content=show('Меню')
   const help=action('Как пользоваться',()=>openGuide(mainMenu))
+  const files=action('Пробные файлы',()=>demoFiles(mainMenu))
   if (!group || group.pending) {
-    content.append(help,supportLink())
+    content.append(help,files,supportLink())
     return
   }
   const study=node('div','')
@@ -814,7 +817,27 @@ function mainMenu() {
   const profile=node('div','')
   profile.className='menu-links'
   profile.append(action('Мой профиль',()=>openProfile(mainMenu)),help)
+  if (demo) profile.append(files)
   content.append(profile,node('h3','Учёба'),study,node('h3','Группа'),groupLinks,supportLink())
+}
+function demoFiles(back) {
+  const content=show('Пробные файлы',back)
+  content.append(node('p','Сохрани и открой оба файла на телефоне. В примерах только вымышленные оценки и посещаемость.'))
+  const csv=action('Сохранить пробный CSV',async()=>{
+    csv.disabled=true
+    try {
+      await saveAttendanceReport({from:'2026-09-01',to:'2026-09-07',manager:false,
+        totals:{present:3,late:1,absent:0,excused:1,unmarked:0}})
+    } catch { notice('Не удалось сохранить CSV. Попробуй ещё раз.') }
+    finally {csv.disabled=false}
+  })
+  const pdf=gradePdfControls({action,notice,label:'Подготовить пробный PDF',
+    input:()=>({group:'Демогруппа',term:'Пробный семестр',rows:[
+      {subject:'Математика',title:'Контрольная № 1',person:'Демо-студент',value:'9'},
+      {subject:'Информатика',title:'Лабораторная № 2',person:'Демо-студент',value:'Зачёт'}
+    ]})})
+  const guide=node('small','В CSV проверь заголовок «На паре», в PDF — строки «Математика» и «Информатика».')
+  content.append(csv,pdf,guide)
 }
 function openProfile(back) {
   const content=show('Мой профиль',back)

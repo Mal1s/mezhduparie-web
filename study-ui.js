@@ -1,4 +1,4 @@
-import {downloadGradePdf} from './grade-pdf.js'
+import {gradePdfControls} from './grade-pdf.js?v=32'
 import {openGradeGrid} from './grade-grid.js?v=19'
 import {gradeProgress} from './grade-progress.js?v=30'
 
@@ -65,17 +65,11 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     if (term.deleteAt) panel.append(node('p','Архив будет удалён '+date(term.deleteAt)+'. До этой даты его можно скачать.'))
     if (current.manager) panel.append(action('История изменений',()=>showHistory(id)))
     if (term.grades.length) {
-      panel.append(action('Скачать оценки семестра в PDF',async event=>{
-        const button=event.currentTarget
-        if (term.deleteAt && term.deleteAt<=Date.now()) return viewTerm(id,fromProfile)
-        button.disabled=true
-        try {
-          await downloadGradePdf({group:current.code,term:term.name,
-            rows:term.grades.map(row=>({...row,title:row.title+(row.basis==='automatic'?' · Автомат':''),
-              person:current.studyMembers?.[row.student] || current.name}))})
-        } catch { panel.append(node('p','Не удалось сформировать PDF. Попробуй ещё раз.')) }
-        finally {button.disabled=false}
-      }))
+      panel.append(gradePdfControls({action,notice,label:'Подготовить PDF с оценками',
+        isAvailable:()=>!term.deleteAt || term.deleteAt>Date.now(),
+        input:()=>({group:current.code,term:term.name,
+          rows:term.grades.map(row=>({...row,title:row.title+(row.basis==='automatic'?' · Автомат':''),
+            person:current.studyMembers?.[row.student] || current.name}))})}))
     }
     if (!term.grades.length) panel.append(node('p','Оценок в этом семестре пока нет.'))
     const list=node('div','')

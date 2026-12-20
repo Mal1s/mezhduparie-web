@@ -1,3 +1,5 @@
+import {downloadFile,saveFile} from './save-file.js?v=32'
+
 const encode = value=>new TextEncoder().encode(value)
 
 async function gradePages({group,term,rows}) {
@@ -51,7 +53,7 @@ async function gradePages({group,term,rows}) {
   return pages
 }
 
-export async function downloadGradePdf(input) {
+export async function gradePdfFile(input) {
   const pages=await gradePages(input)
   const parts=[]
   const offsets=[0]
@@ -80,12 +82,44 @@ export async function downloadGradePdf(input) {
   const xref=length
   push('xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(offset=>
     String(offset).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n')
-  const url=URL.createObjectURL(new Blob(parts,{type:'application/pdf'}))
-  const link=document.createElement('a')
-  link.href=url
-  link.download='Оценки — '+input.term+'.pdf'
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(()=>URL.revokeObjectURL(url),30_000)
+  return new File(parts,'Оценки — '+input.term+'.pdf',{type:'application/pdf'})
+}
+
+export function gradePdfControls({action,label,notice,input,isAvailable=()=>true}) {
+  const controls=document.createElement('div')
+  controls.className='plan-actions'
+  let file
+  async function save(share) {
+    if (!isAvailable()) {
+      file=undefined
+      button.textContent=label
+      shareButton.hidden=true
+      notice('Срок хранения оценок истёк.')
+      return
+    }
+    button.disabled=shareButton.disabled=true
+    try {
+      if (file) {
+        if (share) await saveFile(file,'Ведомость оценок')
+        else downloadFile(file)
+      }
+      else {
+        button.textContent='Готовим PDF…'
+        file=await gradePdfFile(input())
+        button.textContent='Сохранить PDF'
+        try {shareButton.hidden=!(navigator.share && navigator.canShare?.({files:[file]}))}
+        catch {shareButton.hidden=true}
+        if (button.isConnected && button.closest('dialog')?.open) notice('PDF готов. Нажми «Сохранить PDF».')
+      }
+    } catch (error) {
+      if (!file) button.textContent=label
+      if (button.isConnected && button.closest('dialog')?.open)
+        notice(file?'Не удалось сохранить PDF. Попробуй ещё раз.':'Не удалось сформировать PDF. Попробуй ещё раз.')
+    } finally {button.disabled=shareButton.disabled=false}
+  }
+  const button=action(label,()=>save(false))
+  const shareButton=action('Поделиться PDF',()=>save(true))
+  shareButton.hidden=true
+  controls.append(button,shareButton)
+  return controls
 }

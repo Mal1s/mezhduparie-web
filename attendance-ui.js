@@ -1,3 +1,5 @@
+import {saveFile} from './save-file.js?v=32'
+
 const answerLabels={yes:'Буду',late:'Опоздаю',no:'Не буду'}
 const factLabels={present:'На паре',late:'Опоздал(а)',absent:'Отсутствовал(а)',excused:'Уважительная причина'}
 const reportLabels={present:'На паре',late:'Опоздания',absent:'Пропуски',excused:'Уважительная причина',unmarked:'Без отметки'}
@@ -30,21 +32,10 @@ export function attendanceCsv(report) {
   return '\uFEFF'+rows.map(row=>row.map(cell).join(';')).join('\r\n')+'\r\n'
 }
 
-async function saveAttendanceReport(report) {
+export function saveAttendanceReport(report) {
   const name='Посещаемость '+report.from+' — '+report.to+'.csv'
   const file=new File([attendanceCsv(report)],name,{type:'text/csv;charset=utf-8'})
-  if (navigator.canShare?.({files:[file]})) {
-    try { await navigator.share({files:[file],title:'Сводка посещаемости'});return }
-    catch(error) { if (error.name==='AbortError') return }
-  }
-  const url=URL.createObjectURL(file)
-  const link=document.createElement('a')
-  link.download=name
-  link.href=url
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(()=>URL.revokeObjectURL(url),1500)
+  return saveFile(file,'Сводка посещаемости')
 }
 
 export function attendanceScreen({show,node,action,request,notice,dateLabel,mainMenu,demo,contact}) {
