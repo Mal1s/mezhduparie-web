@@ -7,6 +7,7 @@ import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=27'
 import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
+import {nextUp} from './next-up.js?v=28'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -29,6 +30,7 @@ let view='schedule'
 let loadAttempt=0
 let loadIssue=''
 let loading=false
+let nextUpKey=''
 tg?.ready()
 tg?.expand()
 el('create').elements.timeZone.value=deviceTimeZone
@@ -52,7 +54,8 @@ function example() {
         cancelled:day===1 && index===1})
     }
   }
-  items.push({id:'due',date:today,time:'16:00',kind:'event',title:'Сдать лабораторную № 3',room:'Информатика · до 16:00'})
+  items.push({id:'due',date:offset(today,1),time:'16:00',kind:'event',title:'Сдать лабораторную № 3',
+    room:'Информатика · до 16:00',urgent:true,newsType:'homework'})
   return {code:'ИВТ-21',name:'Участник демогруппы',owner:true,items,requests:{},count:24,
     uid:'sample1',studyMembers:{sample1:'Ты',sample2:'Даша Орлова',sample3:'Артём Ким'},
     study:[{id:'sample-term',name:'Прошлый семестр',closedAt:1,grades:[
@@ -171,6 +174,7 @@ function render() {
   el('importSchedule').hidden=view!=='schedule' || !editable
   el('group').textContent=[group.institution,group.code,
     groupRole(group),group.subgroup].filter(Boolean).join(' · ')
+  renderNextUp()
   if (view==='news') {
     el('heading').textContent='Объявления'
     const list=el('items')
@@ -220,7 +224,7 @@ function render() {
     row.className='row '+(item.cancelled?'cancelled':item.kind)
     const details=node('span','')
     const note=[item.cancelled?'Отменено':item.room || (item.kind==='lesson'?'Аудитория уточняется':''),item.subgroup].filter(Boolean).join(' · ')
-    const linked=(group.news || []).filter(news=>news.lessonId===item.id)
+    const linked=item.kind==='lesson'?linkedNews(item):[]
     if (item.format || linked.length || item.newsType || item.urgent) {
       const tags=node('div','')
       tags.className='badges'
@@ -254,9 +258,58 @@ function render() {
     arrow.className='row-arrow'
     arrow.setAttribute('aria-hidden','true')
     row.append(times,details,arrow)
-    row.onclick=()=>itemDetails(item,linked,editable,canPublish)
+    row.onclick=()=>openScheduleItem(item)
     list.append(row)
   }
+}
+function linkedNews(item) {
+  const field=item.kind==='event'?'eventId':'lessonId'
+  return (group.news || []).filter(news=>news[field]===item.id)
+}
+function openScheduleItem(item) {
+  itemDetails(item,linkedNews(item),demo ? group.owner : group.canEdit,demo ? group.owner : group.manager)
+}
+function renderNextUp() {
+  const section=el('nextUp')
+  if (!group || group.pending || view!=='schedule' || selected!==today) {
+    section.hidden=true
+    return
+  }
+  const {lesson,inProgress,deadline}=nextUp(group.items,group.news || [],{
+    timeZone:group.timeZone || deviceTimeZone,subgroup:group.subgroup})
+  const cards=el('nextUpItems')
+  section.hidden=!lesson && !deadline
+  const key=JSON.stringify([today,lesson,inProgress,deadline])
+  if (key===nextUpKey) return
+  nextUpKey=key
+  const focused=document.activeElement?.dataset.nextUp
+  cards.replaceChildren()
+  for (const [kind,item,label] of [['lesson',lesson,inProgress?'Пара идёт':'Следующая пара'],
+    ['deadline',deadline,'Ближайший дедлайн']]) {
+    if (!item) continue
+    const day=item.date===today?'Сегодня':item.date===offset(today,1)?'Завтра':dateLabel(item.date)
+    const button=action('',()=>openScheduleItem(item))
+    button.className='next-up-card '+kind
+    button.dataset.nextUp=kind
+    const title=node('b',item.title)
+    const tag=node('span',label)
+    tag.className='next-up-label'
+    if (kind==='deadline' && item.urgent) tag.append(node('span',' · Срочно'))
+    const room=kind==='lesson'?item.room || 'Аудитория уточняется':''
+    const meta=node('small',[day,period(item),room,item.subgroup].filter(Boolean).join(' · '))
+    const arrow=node('span','›')
+    arrow.className='next-up-arrow'
+    arrow.setAttribute('aria-hidden','true')
+    button.append(tag,title,meta,arrow)
+    cards.append(button)
+    if (focused===kind) button.focus({preventScroll:true})
+  }
+}
+function refreshNextUp() {
+  if (document.hidden || el('board').hidden) return
+  const date=localDate(group.timeZone || deviceTimeZone)
+  if (date!==today && !el('modal').open) render()
+  else renderNextUp()
 }
 function freeDayCard(state) {
   const card=node('section','')
@@ -1037,3 +1090,5 @@ el('mode').onclick=()=>{
   start()
 }
 start()
+document.addEventListener('visibilitychange',refreshNextUp)
+setInterval(refreshNextUp,30000)
