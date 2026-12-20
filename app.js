@@ -1,4 +1,5 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
+import {showStudyFollowups} from './study-followups.js'
 import {openScheduleImport} from './import-ui.js?v=14'
 import {showStudy} from './study-ui.js?v=20'
 import {freeDayState} from './free-day.js'
@@ -391,11 +392,27 @@ function settings() {
 }
 function newsEditor(lesson,back) {
   const content=show(lesson?'Задание к паре':'Новое объявление',back)
-  content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Вид записи<select name="type"></select></label><label>Заголовок *<input name="title" maxlength="80" required></label><label>Что нужно сделать или знать *<textarea name="text" maxlength="1000" required></textarea></label><label>Кому<select name="subgroup"><option value="">Вся группа</option></select></label><div class="time-fields"><label><span id="deadline-label">Срок сдачи</span><input name="deadline" type="date"></label><label>Время сдачи<input name="deadlineTime" type="time" value="18:00"></label></div><small>С датой сдачи запись появится в календаре.</small><label>Важность<select name="priority"><option value="normal">Обычная · без личной рассылки</option><option value="urgent">Срочно · уведомить подписчиков</option></select></label><label id="newsChat"><span><input name="postToChat" type="checkbox"> Опубликовать в общем чате</span></label><button class="primary">Опубликовать</button></form>'
+  content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Вид записи<select name="type"></select></label><label>Заголовок *<input name="title" maxlength="80" required></label><label>Что нужно сделать или знать *<textarea name="text" maxlength="1000" required></textarea></label><label>Кому<select name="subgroup"><option value="">Вся группа</option></select></label><div class="time-fields"><label><span id="deadline-label">Срок сдачи</span><input name="deadline" type="date"></label><label>Время сдачи<input name="deadlineTime" type="time" value="18:00"></label></div><small id="deadline-help">Задание появится в календаре в день сдачи.</small><label>Сообщить в личку сейчас<select name="priority"><option value="normal">Без рассылки сейчас</option><option value="urgent">Срочно · уведомить подписчиков сейчас</option></select></label><label id="newsChat"><span><input name="postToChat" type="checkbox"> Опубликовать в общем чате</span></label><button class="primary">Опубликовать</button></form>'
   const form=content.firstChild
   const reminder=node('label','')
-  reminder.innerHTML='<span><input type="checkbox" name="remind" checked> Напомнить подписчикам за 2 часа</span>'
+  reminder.innerHTML='<span><input type="checkbox" name="remind"> Напомнить подписчикам за 2 часа до сдачи</span>'
   form.querySelector('#newsChat').before(reminder)
+  const shortcuts=node('div','')
+  shortcuts.className='deadline-shortcuts'
+  const next=lesson && group.items.filter(item=>item.kind==='lesson' && !item.cancelled && item.id!==lesson.id &&
+    item.title===lesson.title && (!item.subgroup || item.subgroup===lesson.subgroup) && item.date>=today &&
+    item.date+item.time>lesson.date+lesson.time).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0]
+  for (const [label,date,time] of [['Сегодня',today],['Завтра',offset(today,1)],...(next?
+    [['К следующей паре',next.date,next.time]]:[])]) {
+    const button=action(label,()=>{
+      form.elements.deadline.value=date
+      if (time) form.elements.deadlineTime.value=time
+      updateDeadline()
+    })
+    button.type='button'
+    shortcuts.append(button)
+  }
+  form.querySelector('#deadline-help').before(shortcuts)
   for (const [type,label] of Object.entries(newsTypes)) {
     if (!lesson || type!=='notice') form.elements.type.add(new Option(label,type))
   }
@@ -404,13 +421,17 @@ function newsEditor(lesson,back) {
     form.prepend(node('strong',lesson.title+' · '+dateLabel(lesson.date)))
     form.elements.subgroup.value=lesson.subgroup || ''
     form.elements.subgroup.disabled=true
+    form.elements.type.value='homework'
   }
   function updateDeadline() {
     const required=form.elements.type.value==='homework'
     form.elements.deadline.required=required
     form.elements.deadlineTime.required=!!form.elements.deadline.value
     content.querySelector('#deadline-label').textContent=required?'Срок сдачи *':'Срок сдачи'
-    reminder.hidden=!(form.elements.deadline.value && form.elements.priority.value==='urgent')
+    reminder.hidden=!form.elements.deadline.value
+    content.querySelector('#deadline-help').textContent=form.elements.deadline.value?
+      'В календаре · '+dateLabel(form.elements.deadline.value)+' в '+(form.elements.deadlineTime.value || 'указанное время'):
+      'Задание появится в календаре в день сдачи.'
   }
   function updateAudience(){
     const share=!!group.chatLinked && !form.elements.subgroup.value
@@ -420,6 +441,7 @@ function newsEditor(lesson,back) {
   form.elements.subgroup.onchange=updateAudience
   form.elements.type.onchange=updateDeadline
   form.elements.deadline.onchange=updateDeadline
+  form.elements.deadlineTime.onchange=updateDeadline
   form.elements.priority.onchange=updateDeadline
   updateAudience()
   updateDeadline()
@@ -625,9 +647,24 @@ function mainMenu() {
   content.append(action('Посещаемость',()=>openAttendance().list()))
   content.append(action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
   content.append(action('Учёба и архив',openStudy))
+  if (group.owner) content.append(action('Учебные долги',openFollowups))
   if (group.manager || demo) content.append(action('Управление группой',manage))
   if (group.owner) content.append(action('Первый запуск группы',groupSetup))
   if (group.manager && !demo) content.append(action('История импорта',importHistory))
+}
+function openFollowups() {
+  return showStudyFollowups({show,node,action,notice,back:mainMenu,openStudy,
+    async request(command,fields) {
+      if (!demo) return privateGroupAction(command,fields)
+      const rows=group.demoFollowups ??= []
+      const suggestion={student:'sample3',name:'Артём Ким',subject:'Информатика',work:'Лабораторная № 2'}
+      if (command==='study_followup_add') rows.unshift({id:crypto.randomUUID(),student:fields.student,
+        name:group.studyMembers[fields.student],subject:fields.subject,work:fields.work,resolved:false})
+      if (command==='study_followup_status') rows.find(row=>row.id===fields.id).resolved=fields.resolved
+      return {followup:{term:{id:'sample-current',name:'Текущий семестр'},rows,
+        suggestions:rows.some(row=>row.student===suggestion.student && row.work===suggestion.work)?[]:[suggestion],
+        members:Object.entries(group.studyMembers).map(([id,name])=>({id,name}))}}
+    }})
 }
 function openStudy() {
   showStudy({show,node,action,notice,back:mainMenu,contact:openLeaderMail,
@@ -763,7 +800,7 @@ function notificationSettings(back) {
     'Чтобы получать сообщения, нажми «Старт» в личке бота.'))
   for (const [label, setting, command] of [
     ['Замены и срочные объявления группы','alerts','schedule_alerts'],
-    ['Напоминания о срочных дедлайнах','deadlineAlerts','deadline_alerts'],
+    ['Напоминания о сроках сдачи','deadlineAlerts','deadline_alerts'],
     ['Опросы перед парами','attendanceAlerts','attendance_alerts'],
     ['Обновления Междупарья','productUpdates','product_updates']
   ]) {

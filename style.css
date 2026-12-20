@@ -137,3 +137,6 @@ input[type=checkbox] {width:auto}
 .setup-step {display:grid;gap:8px}
 .setup-step p {margin:0}
 #content code {overflow-wrap:anywhere}
+.deadline-shortcuts {display:flex;flex-wrap:wrap;gap:6px}
+.followup-card p {margin:8px 0}
+.followup-open {border-left:4px solid #ca5c3c;background:#fff2eb}
