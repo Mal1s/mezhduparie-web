@@ -18,6 +18,7 @@ const offset = (date,days) => new Date(Date.parse(date)+days*86400000).toISOStri
 const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
 const monday = date => offset(date,-((new Date(date).getUTCDay()+6)%7))
 const dateLabel = date => new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(date))
+const fullDay = new Intl.DateTimeFormat('ru',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})
 let selected = today
 let demo = !tg?.initData
 let group
@@ -119,18 +120,23 @@ function newsCard(item) {
   return card
 }
 function show(title,back) {
-  el('dialogTitle').textContent=title
+  const heading=el('dialogTitle')
+  heading.textContent=title
   el('back').hidden=!back
   el('back').onclick=back || null
   el('content').replaceChildren()
   if (!el('modal').open) el('modal').showModal()
+  el('modal').scrollTop=0
+  heading.focus({preventScroll:true})
   return el('content')
 }
 function render() {
   const date=localDate(group?.timeZone || deviceTimeZone)
   if (selected === today) selected=date
   today=date
-  el('mode').textContent=demo ? (tg?.initData ? 'Выйти из демо' : 'Демо') : 'Демо'
+  el('mode').hidden=!tg?.initData
+  el('mode').textContent=demo ? 'Выйти из демо' : 'Открыть демо'
+  el('demoLabel').hidden=!!tg?.initData
   const unavailable=!demo && (loading || !!loadIssue)
   el('loadState').hidden=!unavailable
   el('loadMessage').textContent=loading?'Загружаем группу…':loadIssue
@@ -150,12 +156,11 @@ function render() {
   for (const section of ['schedule','calendar','news'])
     el(section+'Tab').setAttribute('aria-pressed',String(section===view))
   el('manage').hidden=!group.manager && !demo
+  el('manage').textContent=demo && !group.owner ? 'Роль в демо' : 'Управление'
   el('pilotSetup').hidden=demo || !group.owner || groupSetupState(group).complete
-  el('alerts').hidden=demo
-  el('alerts').textContent='Уведомления группы'
   el('add').hidden=view==='news' ? !canPublish : !editable
-  el('add').textContent={schedule:'＋ Добавить',calendar:'＋ Событие',news:'＋ Объявление'}[view]
-  el('weekHeader').hidden=el('week').hidden=view==='news'
+  el('add').textContent={schedule:'＋ Добавить пару',calendar:'＋ Событие',news:'＋ Объявление'}[view]
+  el('weekCard').hidden=view==='news'
   el('upcoming').hidden=view!=='calendar'
   el('importSchedule').hidden=view!=='schedule' || !editable
   el('group').textContent=[group.institution,group.code,
@@ -173,13 +178,18 @@ function render() {
   el('week').replaceChildren()
   weekdays.forEach((day,index)=>{
     const date=offset(monday(selected),index)
-    const button=action(day,()=>{selected=date;render()})
+    const button=action(day,()=>{
+      selected=date
+      render()
+      el('week').children[index].focus({preventScroll:true})
+    })
     button.append(node('b',Number(date.slice(8))))
     const dot=node('em','')
     dot.style.opacity=group.items.some(item=>item.date===date && (view!=='calendar' || item.kind==='event'))?1:0
     button.append(dot)
     button.classList.toggle('selected',selected===date)
     button.setAttribute('aria-pressed',String(selected===date))
+    button.setAttribute('aria-label',fullDay.format(new Date(date)))
     if (today===date) {
       button.classList.add('current-day')
       button.setAttribute('aria-current','date')
@@ -189,7 +199,7 @@ function render() {
     }
     el('week').append(button)
   })
-  el('heading').textContent=selected===today ? 'Сегодня' : dateLabel(selected)
+  el('heading').textContent=selected===today ? 'Сегодня, '+dateLabel(selected) : dateLabel(selected)
   const list=el('items')
   list.replaceChildren()
   const items=group.items.filter(item=>item.date===selected && (view!=='calendar' || item.kind==='event'))
@@ -224,7 +234,20 @@ function render() {
       preview.className='task-preview'
       details.append(preview)
     }
-    row.append(node('time',period(item)),details,node('span-icon','›'))
+    const times=node('div','')
+    times.className='lesson-times'
+    const start=node('time',item.time)
+    start.dateTime=item.time
+    times.append(start)
+    if (item.endTime) {
+      const end=node('time',item.endTime)
+      end.dateTime=item.endTime
+      times.append(end)
+    }
+    const arrow=node('span','›')
+    arrow.className='row-arrow'
+    arrow.setAttribute('aria-hidden','true')
+    row.append(times,details,arrow)
     row.onclick=()=>itemDetails(item,linked,editable,canPublish)
     list.append(row)
   }
@@ -637,20 +660,24 @@ function manage() {
 }
 function mainMenu() {
   const content=show('Меню')
+  const support=el('supportLink').cloneNode(true)
+  support.removeAttribute('id')
   if (!group || group.pending) {
-    content.append(action('Вернуться',()=>el('modal').close()))
+    content.append(support)
     return
   }
-  for (const [label,section] of [['Расписание','schedule'],['Календарь','calendar'],['Объявления','news']])
-    content.append(action(label,()=>{view=section;el('modal').close();render()}))
-  content.append(action('Уведомления',()=>notificationSettings(mainMenu)))
-  content.append(action('Посещаемость',()=>openAttendance().list()))
-  content.append(action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
-  content.append(action('Учёба и архив',openStudy))
-  if (group.owner) content.append(action('Учебные долги',openFollowups))
-  if (group.manager || demo) content.append(action('Управление группой',manage))
-  if (group.owner) content.append(action('Первый запуск группы',groupSetup))
-  if (group.manager && !demo) content.append(action('История импорта',importHistory))
+  const study=node('div','')
+  study.className='menu-links'
+  study.append(action('Оценки и архив',openStudy),action('Посещаемость',()=>openAttendance().list()))
+  if (group.owner) study.append(action('Учебные долги',openFollowups))
+  const groupLinks=node('div','')
+  groupLinks.className='menu-links'
+  groupLinks.append(action('Уведомления',()=>notificationSettings(mainMenu)),
+    action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
+  if (group.manager || (demo && group.owner)) groupLinks.append(action('Управление группой',manage))
+  if (group.owner) groupLinks.append(action('Первый запуск группы',groupSetup))
+  if (group.manager && !demo) groupLinks.append(action('История импорта',importHistory))
+  content.append(node('h3','Учёба'),study,node('h3','Группа'),groupLinks,support)
 }
 function openFollowups() {
   return showStudyFollowups({show,node,action,notice,back:mainMenu,openStudy,
@@ -831,7 +858,6 @@ function deliveryStatus(text,delivery) {
   if (!delivery) return text
   return text+(delivery.total?' · Личка '+delivery.delivered+' из '+delivery.total:' · Нет подписчиков для этих изменений')
 }
-el('alerts').onclick=()=>notificationSettings()
 el('prev').onclick=()=>{selected=offset(selected,-7);render()}
 el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}
@@ -894,7 +920,6 @@ async function start() {
 }
 el('retry').onclick=start
 el('mode').onclick=()=>{
-  if (!tg?.initData) return manage()
   demo=!demo
   start()
 }

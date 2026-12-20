@@ -5,12 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Междупарье · Расписание</title>
 <meta name="description" content="Расписание пар, замены и дедлайны студенческой группы в Telegram.">
-<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css?v=23">
+<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css?v=24">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
 <main>
-<header><strong><img src="./avatar.png" width="38" height="38" alt=""> Междупарье</strong><div><button id="mode">Демо</button> <button id="menu">Меню</button></div></header>
+<header class="masthead">
+<strong><img src="./avatar.png" width="40" height="40" alt=""> Междупарье</strong>
+<div class="header-actions"><small id="demoLabel" hidden>Демо</small><button id="mode" hidden>Открыть демо</button><button id="menu" aria-haspopup="dialog"><span class="menu-icon" aria-hidden="true"></span>Меню</button></div>
+</header>
 <section id="loadState" hidden aria-live="polite">
 <p id="loadMessage"></p>
 <button id="retry" hidden>Повторить</button>
@@ -45,21 +48,27 @@
 <button id="reload" class="primary">Проверить статус</button>
 </section>
 <section id="board" hidden>
-<div class="line"><small id="group"></small><button id="manage">Управление</button></div>
-<button id="pilotSetup" class="setup-start" hidden>Настроить группу</button>
-<button id="alerts" hidden>Уведомления о заменах</button>
+<div class="group-bar">
+<small id="group"></small>
+<div class="group-actions"><button id="pilotSetup" class="setup-start" hidden>Настроить группу</button><button id="manage" aria-haspopup="dialog">Управление</button></div>
+</div>
 <nav id="sections" aria-label="Разделы"><button id="scheduleTab">Расписание</button><button id="calendarTab">Календарь</button><button id="newsTab">Объявления</button></nav>
-<div class="line" id="weekHeader"><h1 id="month"></h1><div><button id="prev" aria-label="Предыдущая неделя">‹</button> <button id="today">Сегодня</button> <button id="next" aria-label="Следующая неделя">›</button></div></div>
-<nav id="week"></nav>
-<button id="upcoming" hidden>Ближайшие события</button>
-<button id="importSchedule" hidden>Импорт расписания</button>
-<div class="line"><h2 id="heading"></h2><button class="primary" id="add">＋ Добавить</button></div>
+<div class="week-card" id="weekCard">
+<div class="line" id="weekHeader"><p id="month"></p><div class="week-controls"><button id="prev" aria-label="Предыдущая неделя">‹</button><button id="today">Сегодня</button><button id="next" aria-label="Следующая неделя">›</button></div></div>
+<nav id="week" aria-label="Дни недели"></nav>
+</div>
+<section class="agenda" aria-labelledby="heading">
+<div class="agenda-header">
+<h1 id="heading" aria-live="polite"></h1>
+<div class="agenda-tools"><button class="primary" id="add">＋ Добавить пару</button><button id="upcoming" hidden>Ближайшие события</button><button id="importSchedule" hidden>Импорт расписания</button></div>
+</div>
 <div id="items"></div>
 </section>
+</section>
 <footer id="info"></footer>
-<footer><a class="support-link" href="https://t.me/mezhduparie_pmr_bot?start=support">Связаться с администратором</a></footer>
+<footer><a id="supportLink" class="support-link" href="https://t.me/mezhduparie_pmr_bot?start=support">Связаться с администратором</a></footer>
 </main>
-<dialog id="modal"><div class="line"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
+<dialog id="modal" aria-labelledby="dialogTitle"><div class="line dialog-header"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle" tabindex="-1"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
 <p id="status" role="status" hidden></p>
-<script type="module" src="./app.js?v=23"></script>
+<script type="module" src="./app.js?v=24"></script>
 </body></html>
