@@ -9,6 +9,7 @@ import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp} from './next-up.js?v=28'
+import {previewDayCopy} from './schedule-copy.js?v=33'
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=29'
 
 const el = id => document.getElementById(id)
@@ -180,6 +181,8 @@ function render() {
   el('weekCard').hidden=view==='news'
   el('upcoming').hidden=view!=='calendar'
   el('importSchedule').hidden=view!=='schedule' || !editable
+  el('copyDay').hidden=view!=='schedule' || !editable ||
+    !group.items.some(item=>item.date===selected && item.kind==='lesson' && !item.cancelled)
   el('group').textContent=[group.institution,group.code,
     groupRole(group),group.subgroup].filter(Boolean).join(' · ')
   renderNextUp()
@@ -1168,6 +1171,112 @@ for (const section of ['schedule','calendar','news'])
   el(section+'Tab').onclick=()=>{view=section;render()}
 el('add').onclick=()=>view==='news'?newsEditor():editor()
 el('importSchedule').onclick=()=>scheduleImport()
+el('copyDay').onclick=()=>openDayCopy()
+function openDayCopy() {
+  const from=selected
+  const content=show('Копировать день')
+  const form=node('form','')
+  const label=node('label','Дата копии')
+  const target=node('input','')
+  target.type='date'
+  target.required=true
+  target.value=from<today?today:offset(from,7)
+  label.append(target)
+  const review=node('button','Проверить дату')
+  review.type='submit'
+  const preview=node('section','')
+  preview.className='copy-preview'
+  const status=node('small','')
+  status.setAttribute('role','status')
+  form.append(label,review,status)
+  content.append(node('p','Исходный день — '+dateLabel(from)+'. В копиях сохранятся время, место, преподаватель и описание. Задания и посещаемость останутся в исходном дне.'),form,preview)
+  target.oninput=()=>{
+    status.textContent=''
+    preview.replaceChildren()
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    const to=target.value
+    status.textContent=''
+    preview.replaceChildren()
+    if (to===from) {
+      status.textContent='Выбери другую дату.'
+      return
+    }
+    if (!demo) {
+      target.disabled=review.disabled=true
+      status.textContent='Проверяем расписание…'
+      try {
+        const fresh=await request('load')
+        if (!form.isConnected || !el('modal').open) return
+        if (!fresh?.canEdit) throw new Error('Для копирования нужны права на редактирование расписания.')
+        group=fresh
+        status.textContent=''
+      } catch (error) {
+        status.textContent=error.message
+        return
+      } finally {target.disabled=review.disabled=false}
+    }
+    const version=group.version
+    const rows=previewDayCopy(group.items,from,to)
+    if (!rows.length) {
+      status.textContent='В исходный день нет пар для копирования.'
+      return
+    }
+    const heading=node('h3','Пары на '+dateLabel(to))
+    heading.tabIndex=-1
+    preview.append(heading)
+    const choices=[]
+    for (const {id,copy,problem} of rows) {
+      const row=node('label','')
+      row.className='copy-row'
+      const box=node('input','')
+      box.type='checkbox'
+      box.disabled=!!problem
+      box.checked=!problem
+      const detail=node('span','')
+      detail.append(node('strong',copy.title),
+        node('small',[period(copy),copy.room,copy.subgroup].filter(Boolean).join(' · ')))
+      if (problem) detail.append(node('small',problem))
+      row.append(box,detail)
+      preview.append(row)
+      if (!problem) choices.push({box,id,copy})
+    }
+    heading.focus({preventScroll:true})
+    if (!choices.length) {
+      preview.append(node('p','На эту дату ничего добавить нельзя. Выбери другой день.'))
+      return
+    }
+    const saveStatus=node('small','')
+    saveStatus.setAttribute('role','status')
+    const save=action('Скопировать выбранные пары',async()=>{
+      const chosen=choices.filter(choice=>choice.box.checked)
+      if (!chosen.length || chosen.length>32) {
+        saveStatus.textContent='Выбери от 1 до 32 пар.'
+        return
+      }
+      saveStatus.textContent=''
+      const controls=[save,target,review,...choices.map(choice=>choice.box)]
+      controls.forEach(control=>control.disabled=true)
+      try {
+        if (demo) {
+          const current=new Map(previewDayCopy(group.items,from,to).map(row=>[row.id,row]))
+          if (chosen.some(choice=>!current.has(choice.id) || current.get(choice.id).problem))
+            throw new Error('Расписание изменилось. Проверь дату заново.')
+          group.items.push(...chosen.map(choice=>({...current.get(choice.id).copy,id:crypto.randomUUID()})))
+        } else group=await request('copy_day',{from,to,ids:chosen.map(choice=>choice.id),previewVersion:version})
+        if (!save.isConnected || !el('modal').open) return
+        selected=to
+        el('modal').close()
+        render()
+        notice('Скопировано пар: '+chosen.length)
+      } catch (error) {saveStatus.textContent=error.message}
+      finally {controls.forEach(control=>control.disabled=false)}
+    })
+    save.className='primary'
+    preview.append(save,saveStatus)
+  }
+}
 function scheduleImport(back) { return openScheduleImport({
   content:show('Импорт расписания',back),day:selected,subgroups:group.subgroups || [],
   lessons:group.items.filter(item=>item.kind==='lesson'),
