@@ -222,6 +222,23 @@ input[type=checkbox] {width:auto}
 .plan-stats dd {margin:0;font-size:22px;font-weight:750}
 .plan-mark {text-align:left}
 .plan-mark.is-held {background:#e2f5e6;color:#18492f}
+.profile-identity {
+  display:flex;align-items:center;gap:12px;padding:12px;
+  background:var(--accent-soft);border-radius:16px;
+}
+.profile-identity h3 {margin:0;min-width:0;font-size:20px;line-height:1.2;overflow-wrap:anywhere}
+.profile-initials {
+  display:grid;place-items:center;flex:none;width:44px;height:44px;
+  border-radius:14px;background:var(--accent);color:white;font-weight:750;
+}
+.profile-facts {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0;
+}
+.profile-facts div {background:#f4f5fa;border-radius:10px;padding:8px 10px}
+.profile-facts dt {color:var(--muted);font-size:12px}
+.profile-facts dd {font-size:14px;font-weight:650;margin:2px 0 0;overflow-wrap:anywhere}
+.profile-error {color:#8f2032}
+.profile-error:empty {display:none}
 @media (max-width:380px) {
   .masthead {padding-inline:8px}
   .masthead strong {gap:5px;font-size:15px}

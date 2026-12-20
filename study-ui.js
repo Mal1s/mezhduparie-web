@@ -21,27 +21,42 @@ export function sameScaleAverage(entries) {
   return new Intl.NumberFormat('ru',{maximumFractionDigits:2}).format(average)+' из '+marks[0].scale
 }
 
-export function showStudy({show,node,action,group,back,save,preview,history,notice,contact}) {
+export function personalStudy(snapshot) {
+  return {...snapshot,owner:false,manager:false,studyMembers:{},
+    study:(snapshot.study || []).map(term=>({...term,grades:term.grades.filter(grade=>grade.student===snapshot.uid)}))}
+}
+
+export function showStudy({show,node,action,group:groupData,back,save,preview,history,notice,contact,personal=false}) {
+  const group=()=>personal?personalStudy(groupData()):groupData()
   const snapshot=group()
-  const content=show('Учёба и архив',back)
   const terms=snapshot.study || []
   const active=terms.find(term=>!term.closedAt)
-  const goBack=()=>showStudy({show,node,action,group,back,save,preview,history,notice,contact})
-  if (!terms.length) content.append(node('p','Записей об оценках пока нет.'))
-  if (snapshot.owner && snapshot.id && !active) {
-    content.append(action('Начать семестр',()=>form('Новый семестр',
-      '<label>Название<input name="name" required maxlength="60" placeholder="Например, осень 2026"></label>',
-      'Начать',values=>save('start_term',values))))
-  }
-  for(const term of [...terms].reverse()){
-    const state=term.deleted?'Оценки удалены':term.closedAt?'Архив':'Текущий'
-    content.append(action(term.name+' · '+state,()=>viewTerm(term.id)))
-  }
+  if (personal && active) viewTerm(active.id,true)
+  else goBack()
 
-  function viewTerm(id) {
+  function goBack() {
+    const snapshot=group()
+    const terms=snapshot.study || []
+    const content=show(personal?'Мои оценки':'Учёба и архив',back)
+    if (!terms.length) content.append(node('p','Семестров с оценками пока нет.'))
+    if (snapshot.owner && snapshot.id && !terms.some(term=>!term.closedAt)) {
+      content.append(action('Начать семестр',()=>form('Новый семестр',
+        '<label>Название<input name="name" required maxlength="60" placeholder="Например, осень 2026"></label>',
+        'Начать',values=>save('start_term',values))))
+    }
+    for (const term of [...terms].reverse()) {
+      const state=term.deleted?'Оценки удалены':term.closedAt?'Архив':'Текущий'
+      content.append(action(term.name+' · '+state,()=>viewTerm(term.id)))
+    }
+  }
+  function viewTerm(id,fromProfile=false) {
     const current=group()
     const term=current.study.find(term=>term.id===id)
-    const panel=show(term.name,goBack)
+    const panel=show(fromProfile?'Мои оценки':term.name,fromProfile?back:goBack)
+    if (fromProfile) {
+      panel.append(node('small',term.name))
+      if (current.study.length>1) panel.append(action('Все семестры',goBack))
+    }
     if (term.deleted || (term.deleteAt && term.deleteAt<=Date.now())) {
       panel.append(node('p','Срок хранения оценок истёк.'))
       return
@@ -51,7 +66,7 @@ export function showStudy({show,node,action,group,back,save,preview,history,noti
     if (term.grades.length) {
       panel.append(action('Скачать оценки семестра в PDF',async event=>{
         const button=event.currentTarget
-        if (term.deleteAt && term.deleteAt<=Date.now()) return viewTerm(id)
+        if (term.deleteAt && term.deleteAt<=Date.now()) return viewTerm(id,fromProfile)
         button.disabled=true
         try {
           await downloadGradePdf({group:current.code,term:term.name,
@@ -140,8 +155,8 @@ export function showStudy({show,node,action,group,back,save,preview,history,noti
     }
     draw()
     panel.append(list)
-    if (!current.manager && sortedSubjects.length && contact)
-      panel.append(action('Задать вопрос об оценках или автомате',()=>contact('grades',()=>viewTerm(id))))
+    if (!current.manager && sortedSubjects.length && contact && !groupData().owner)
+      panel.append(action('Задать вопрос об оценках или автомате',()=>contact('grades',()=>viewTerm(id,fromProfile))))
     if (term.closedAt || !current.manager) return
     panel.prepend(action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,
       termId:id,back:()=>viewTerm(id)})),

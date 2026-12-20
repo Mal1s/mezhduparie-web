@@ -1,9 +1,9 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
 import {openScheduleImport} from './import-ui.js?v=14'
-import {showStudy} from './study-ui.js?v=26'
+import {showStudy} from './study-ui.js?v=27'
 import {freeDayState} from './free-day.js'
-import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=21'
+import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=27'
 import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -72,6 +72,7 @@ function example() {
 }
 const sample = example()
 const roleNames={student:'Студент',helper:'Помощник',deputy:'Заместитель'}
+const groupRole=group=>group.owner?'Староста':roleNames[group.role] || 'Студент'
 const newsTypes={notice:'Объявление',homework:'Домашнее задание',test:'Контрольная',project:'Проект',material:'Материалы'}
 const formats={lecture:'Лекция',practice:'Практика',lab:'Лабораторная',seminar:'Семинар',other:'Другое'}
 const period=item=>item.endTime ? item.time+'–'+item.endTime : item.time
@@ -169,7 +170,7 @@ function render() {
   el('upcoming').hidden=view!=='calendar'
   el('importSchedule').hidden=view!=='schedule' || !editable
   el('group').textContent=[group.institution,group.code,
-    group.owner?'Староста':roleNames[group.role] || 'Студент',group.subgroup].filter(Boolean).join(' · ')
+    groupRole(group),group.subgroup].filter(Boolean).join(' · ')
   if (view==='news') {
     el('heading').textContent='Объявления'
     const list=el('items')
@@ -663,12 +664,15 @@ function manage() {
     }
   }
 }
-function mainMenu() {
-  const content=show('Меню')
+function supportLink() {
   const support=el('supportLink').cloneNode(true)
   support.removeAttribute('id')
+  return support
+}
+function mainMenu() {
+  const content=show('Меню')
   if (!group || group.pending) {
-    content.append(support)
+    content.append(supportLink())
     return
   }
   const study=node('div','')
@@ -683,7 +687,71 @@ function mainMenu() {
   if (group.manager || (demo && group.owner)) groupLinks.append(action('Управление группой',manage))
   if (group.owner) groupLinks.append(action('Первый запуск группы',groupSetup))
   if (group.manager && !demo) groupLinks.append(action('История импорта',importHistory))
-  content.append(node('h3','Учёба'),study,node('h3','Группа'),groupLinks,support)
+  const profile=node('div','')
+  profile.className='menu-links'
+  profile.append(action('Мой профиль',()=>openProfile(mainMenu)))
+  content.append(profile,node('h3','Учёба'),study,node('h3','Группа'),groupLinks,supportLink())
+}
+function openProfile(back) {
+  const content=show('Мой профиль',back)
+  const returnTo=()=>openProfile(back)
+  const identity=node('div','')
+  identity.className='profile-identity'
+  const initials=group.name.trim().split(/\s+/u).slice(0,2).map(part=>part.match(/\p{L}/u)?.[0] || '').join('')
+  const avatar=node('span',initials.toLocaleUpperCase('ru') || 'М')
+  avatar.className='profile-initials'
+  avatar.setAttribute('aria-hidden','true')
+  identity.append(avatar,node('h3',group.name))
+  const info=node('dl','')
+  info.className='profile-facts'
+  for (const [label,value] of [['Группа',group.code],['Роль',groupRole(group)],
+    ['Подгруппа',group.subgroup || 'Не назначена'],['Вуз или колледж',group.institution]]) {
+    if (!value) continue
+    const item=node('div','')
+    item.append(node('dt',label),node('dd',value))
+    info.append(item)
+  }
+  const links=node('div','')
+  links.className='menu-links'
+  links.append(action('Мои оценки',()=>openStudy({personal:true,back:returnTo})),
+    action('Моя посещаемость',()=>openAttendance().report({personal:true},returnTo)),
+    action('Мои уведомления',()=>notificationSettings(returnTo)))
+  content.append(identity,info,action('Изменить имя',()=>editProfileName(returnTo)),links,supportLink())
+}
+function editProfileName(back) {
+  const content=show('Изменить имя',back)
+  const form=node('form','')
+  form.innerHTML='<label>Имя в группе<input name="name" required maxlength="80" autocomplete="name"></label>'+
+    '<p class="form-note">Укажи фамилию и имя, чтобы тебя могли найти в ведомости.</p>'+
+    '<button class="primary">Сохранить</button><small class="profile-error" role="status"></small>'
+  form.elements.name.value=group.name
+  content.append(form)
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    const button=event.submitter
+    button.disabled=true
+    const status=form.querySelector('[role=status]')
+    status.textContent=''
+    try {
+      const name=form.elements.name.value.trim().replace(/\s+/gu,' ')
+      if (!/\p{L}/u.test(name) || /\p{Cc}/u.test(name)) throw new Error('Укажи имя обычным текстом')
+      if (demo) {
+        group.name=name
+        group.studyMembers[group.uid]=name
+      } else {
+        const previous=group
+        const saved=await request('profile_name',{name})
+        if (group?.id!==previous.id || demo) return
+        if (saved.version>=group.version) group=saved
+      }
+      if (form.isConnected && form.closest('dialog')?.open) {
+        back()
+        notice('Имя сохранено')
+      }
+    } catch (error) {
+      status.textContent=error.message
+    } finally {button.disabled=false}
+  }
 }
 function openLessonPlan() {
   return showLessonPlan({show,node,action,back:mainMenu,openStudy,group:()=>group,dateLabel,
@@ -716,8 +784,8 @@ function openFollowups() {
         members:Object.entries(group.studyMembers).map(([id,name])=>({id,name}))}}
     }})
 }
-function openStudy() {
-  showStudy({show,node,action,notice,back:mainMenu,contact:openLeaderMail,
+function openStudy({personal=false,back=mainMenu}={}) {
+  showStudy({show,node,action,notice,back,personal,contact:openLeaderMail,
     group:()=>!demo ? group : {...group,manager:group.owner,studyMembers:group.owner?group.studyMembers:{},
       study:group.study.map(term=>({...term,grades:term.grades.filter(row=>group.owner || row.student===group.uid)
         .map(({history,...row})=>row)}))},
@@ -907,6 +975,7 @@ el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}
 el('close').onclick=()=>el('modal').close()
 el('menu').onclick=mainMenu
+el('profileShortcut').onclick=()=>openProfile()
 for (const section of ['schedule','calendar','news'])
   el(section+'Tab').onclick=()=>{view=section;render()}
 el('add').onclick=()=>view==='news'?newsEditor():editor()

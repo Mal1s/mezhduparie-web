@@ -57,7 +57,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
     content.append(pending)
     try {
       const {attendance}=await request(command,fields)
-      if (!pending.isConnected) return
+      if (!pending.isConnected || !content.closest('dialog')?.open) return
       draw(content,attendance)
       pending.remove()
     } catch (error) {
@@ -104,10 +104,10 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       save)
   }
 
-  function report(fields={}) {
+  function report(fields={},back=list) {
     const {period='week',subject='',subgroup='',personal=false}=fields
-    const change=updates=>report({...fields,period,subject,subgroup,...updates})
-    return load(personal?'Моя посещаемость':'Сводка по группе',list,'attendance_report',
+    const change=updates=>report({...fields,period,subject,subgroup,...updates},back)
+    return load(personal?'Моя посещаемость':'Сводка по группе',back,'attendance_report',
       {...fields,period,subject,subgroup},(content,value)=>{
       const label=node('label','Период')
       const select=node('select','')
@@ -350,7 +350,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
     }
   }
 
-  return {list,pair}
+  return {list,pair,report}
 }
 
 export function demoAttendance(action,fields,group,today) {

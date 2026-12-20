@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Междупарье · Расписание</title>
 <meta name="description" content="Расписание пар, замены и дедлайны студенческой группы в Telegram.">
-<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css?v=26">
+<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css?v=27">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -50,7 +50,7 @@
 <section id="board" hidden>
 <div class="group-bar">
 <small id="group"></small>
-<div class="group-actions"><button id="pilotSetup" class="setup-start" hidden>Настроить группу</button><button id="manage" aria-haspopup="dialog">Управление</button></div>
+<div class="group-actions"><button id="profileShortcut" aria-haspopup="dialog">Профиль</button><button id="pilotSetup" class="setup-start" hidden>Настроить группу</button><button id="manage" aria-haspopup="dialog">Управление</button></div>
 </div>
 <nav id="sections" aria-label="Разделы"><button id="scheduleTab">Расписание</button><button id="calendarTab">Календарь</button><button id="newsTab">Объявления</button></nav>
 <div class="week-card" id="weekCard">
@@ -70,5 +70,5 @@
 </main>
 <dialog id="modal" aria-labelledby="dialogTitle"><div class="line dialog-header"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle" tabindex="-1"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
 <p id="status" role="status" hidden></p>
-<script type="module" src="./app.js?v=26"></script>
+<script type="module" src="./app.js?v=27"></script>
 </body></html>
