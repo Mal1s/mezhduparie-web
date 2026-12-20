@@ -207,6 +207,15 @@ input[type=checkbox] {width:auto}
 .deadline-shortcuts {display:flex;flex-wrap:wrap;gap:6px}
 .followup-card p {margin:8px 0}
 .followup-open {border-left:4px solid #ca5c3c;background:#fff2eb}
+.plan-card {display:grid;gap:8px;padding:12px}
+.plan-card h3,.plan-card p {margin:0}
+.plan-actions {display:flex;flex-wrap:wrap;gap:6px}
+.plan-stats {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0}
+.plan-stats div {background:var(--accent-soft);padding:8px 10px;border-radius:10px}
+.plan-stats dt {font-size:13px;font-weight:650;color:var(--muted)}
+.plan-stats dd {margin:0;font-size:22px;font-weight:750}
+.plan-mark {text-align:left}
+.plan-mark.is-held {background:#e2f5e6;color:#18492f}
 @media (max-width:380px) {
   .masthead {padding-inline:8px}
   .masthead strong {gap:5px;font-size:15px}

@@ -5,6 +5,8 @@ import {showStudy} from './study-ui.js?v=20'
 import {freeDayState} from './free-day.js'
 import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=21'
 import {showLeaderMail} from './leader-mail-ui.js'
+import {showLessonPlan} from './lesson-plan-ui.js?v=25'
+import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -668,7 +670,8 @@ function mainMenu() {
   }
   const study=node('div','')
   study.className='menu-links'
-  study.append(action('Оценки и архив',openStudy),action('Посещаемость',()=>openAttendance().list()))
+  study.append(action('Оценки и архив',openStudy),action('Посещаемость',()=>openAttendance().list()),
+    action('План занятий',openLessonPlan))
   if (group.owner) study.append(action('Учебные долги',openFollowups))
   const groupLinks=node('div','')
   groupLinks.className='menu-links'
@@ -678,6 +681,23 @@ function mainMenu() {
   if (group.owner) groupLinks.append(action('Первый запуск группы',groupSetup))
   if (group.manager && !demo) groupLinks.append(action('История импорта',importHistory))
   content.append(node('h3','Учёба'),study,node('h3','Группа'),groupLinks,support)
+}
+function openLessonPlan() {
+  return showLessonPlan({show,node,action,back:mainMenu,openStudy,group:()=>group,dateLabel,
+    async request(command,fields) {
+      if (!demo) return privateGroupAction(command,fields)
+      const term=group.study.find(term=>!term.closedAt)
+      const lesson=group.items.find(item=>item.kind==='lesson' && item.date<today && !item.cancelled)
+      term.lessonPlan ??= {
+        period:{from:offset(today,-30),to:offset(today,90)},
+        rows:lesson?[{id:'sample-plan',subject:lesson.title,format:lesson.format,subgroup:'',
+          unit:'hours',amount:32,hoursPerPair:2,source:'Пример учебного плана'}]:[]
+      }
+      const data={...group,terms:group.study,members:group.studyMembers,timeZone:deviceTimeZone}
+      const owner=group.owner?group.uid:'sample2'
+      if (command!=='lesson_plan_get') changeLessonPlan(data,{...fields,action:command},group.uid,owner)
+      return {plan:lessonPlan(data,group.uid,owner)}
+    }})
 }
 function openFollowups() {
   return showStudyFollowups({show,node,action,notice,back:mainMenu,openStudy,
