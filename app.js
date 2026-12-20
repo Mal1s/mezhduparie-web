@@ -612,7 +612,8 @@ function groupSetup(back) {
   const test=node('section','')
   test.className='study-entry setup-step'
   test.append(node('strong','Проверь первое уведомление'),
-    node('p','Попроси студента нажать «Старт» в личке бота и включить замены в меню «Уведомления». Затем измени аудиторию у тестовой пары и выбери отправку уведомления.'))
+    node('p','Проверь личку на своём телефоне. Затем попроси первого студента открыть «Уведомления → Проверить доставку». Когда оба получат пробное сообщение, проверьте замену и ответ на опрос.'),
+    action('Проверить мою доставку',()=>notificationTest(()=>groupSetup(back))))
   content.append(lessons,members,test)
 }
 
@@ -1083,6 +1084,42 @@ function notificationSettings(back) {
     button.setAttribute('aria-pressed',String(!!group[setting]))
     content.append(button)
   }
+  content.append(action('Проверить доставку',()=>notificationTest(()=>notificationSettings(back))))
+}
+function notificationTest(back) {
+  const content=show('Проверка доставки',back)
+  const detail=node('p','Отправь одно пробное сообщение себе. Подписки и расписание останутся прежними.')
+  const status=node('p','')
+  status.className='form-note'
+  status.setAttribute('role','status')
+  const openChat=node('a','Открыть личку бота')
+  openChat.className='support-link'
+  openChat.href='https://t.me/mezhduparie_pmr_bot'
+  openChat.target='_blank'
+  openChat.rel='noopener noreferrer'
+  const send=action('Отправить пробное сообщение',async()=>{
+    if (demo) {
+      status.textContent='Демо. В рабочей группе пробное сообщение пришло бы в твою личку.'
+      return
+    }
+    send.disabled=true
+    status.textContent='Отправляем пробное сообщение…'
+    try {
+      const result=await privateGroupAction('notification_test')
+      if (result.state==='cooldown') {
+        status.textContent='Следующая проверка доступна через '+result.retryAfter+' сек.'
+      } else {
+        status.textContent={
+          sent:'Telegram принял сообщение. Открой личку бота и проверь, что оно пришло.',
+          private_chat_unavailable:'Бот пока не может написать. Открой личку, нажми «Старт» или разблокируй бота и повтори проверку через минуту.',
+          temporary_error:'Не удалось подтвердить отправку. Проверь личку и попробуй снова через минуту.'
+        }[result.state] || 'Сервис временно недоступен. Попробуй позже.'
+      }
+    } catch (error) {status.textContent=error.message}
+    finally {send.disabled=false}
+  })
+  send.className='primary'
+  content.append(detail,send,openChat,status)
 }
 function openAttendance(back=mainMenu) {
   return attendanceScreen({show,node,action,notice,dateLabel,mainMenu:back,demo,contact:openLeaderMail,
