@@ -196,6 +196,18 @@ input[type=checkbox] {width:auto}
 .grade-change {margin:0}
 .grade-filters label:last-child {grid-column:1/-1}
 .grade-final {background:#f0f3ff;border-radius:10px;padding:8px;margin:6px 0;border-top:0;font-weight:650}
+.progress-link {margin-top:8px;background:var(--accent-soft);color:var(--accent)}
+.grade-progress {display:grid;gap:8px}
+.grade-progress p {margin:0;font-weight:650}
+.grade-plot {display:grid;gap:6px;list-style:none;padding:0;margin:0}
+.grade-plot li {
+  display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:3px 8px;
+  padding:10px;border-radius:12px;background:#f4f5fa;overflow-wrap:anywhere;
+}
+.grade-plot strong {color:var(--accent)}
+.grade-plot meter {display:block;width:100%;height:13px;grid-column:1/-1}
+.grade-plot meter::-webkit-meter-optimum-value {background:var(--accent)}
+.grade-plot meter::-moz-meter-bar {background:var(--accent)}
 .automatic-rule {background:var(--accent-soft);border-color:#e1ddfa;padding:10px 12px;margin:8px 0}
 .automatic-rule summary {color:var(--accent)}
 .automatic-rule .automatic-criteria {white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}

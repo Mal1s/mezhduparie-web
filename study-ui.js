@@ -1,5 +1,6 @@
 import {downloadGradePdf} from './grade-pdf.js'
 import {openGradeGrid} from './grade-grid.js?v=19'
+import {gradeProgress} from './grade-progress.js?v=30'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
 const subjectKey=value=>value.normalize('NFKC').replace(/\s+/gu,' ').trim().toLocaleLowerCase('ru')
@@ -149,6 +150,11 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
             current.studyMembers?.[entry.student]].filter(Boolean).join(' · ')),mark)
           section.append(item)
         }
+        if (!current.manager && gradeProgress(entries).byScale.length) {
+          const button=action('Динамика оценок',()=>showProgress(id,subject,fromProfile))
+          button.className='progress-link'
+          section.append(button)
+        }
         list.append(section)
       }
       if (sortedSubjects.length && !list.childElementCount) list.append(node('small','По этим фильтрам оценок пока нет.'))
@@ -164,6 +170,62 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         termId:id,kind:'result',back:()=>viewTerm(id)})),
       action('Добавить условия автомата',()=>editRule(term)))
     if (current.owner && current.id) panel.append(action('Завершить семестр',()=>closeForm(id)))
+  }
+
+  function showProgress(id,subject,fromProfile) {
+    const current=group()
+    const term=current.study.find(term=>term.id===id)
+    if (term.deleted || (term.deleteAt && term.deleteAt<=Date.now())) return viewTerm(id,fromProfile)
+    const entries=term.grades.filter(grade=>grade.student===current.uid && grade.subject===subject)
+    const {byScale,other}=gradeProgress(entries)
+    const initial=byScale.reduce((best,series)=>!best || series.dated.length>best.dated.length ||
+      series.dated.length===best.dated.length && series.total>best.total?series:best,null)
+    const panel=show('Динамика оценок',()=>viewTerm(id,fromProfile))
+    panel.append(node('h3',subject),node('small',term.name))
+    const section=node('section','')
+    section.className='grade-progress'
+    if (byScale.length>1) {
+      const label=node('label','Шкала')
+      const select=node('select','')
+      for (const {scale} of byScale) select.add(new Option('До '+scale+' баллов',scale))
+      select.value=initial.scale
+      select.onchange=()=>draw(byScale.find(series=>series.scale===select.value))
+      label.append(select)
+      panel.append(label)
+    }
+    panel.append(section)
+    if (other) panel.append(node('small','Зачёты и оценки без числовой шкалы доступны в карточке предмета.'))
+    draw(initial)
+
+    function draw(series) {
+      section.replaceChildren()
+      if (!series) {
+        section.append(node('p','За этот семестр пока нет числовых оценок по этому предмету.'))
+        return
+      }
+      const number=new Intl.NumberFormat('ru',{maximumFractionDigits:2})
+      const day=new Intl.DateTimeFormat('ru',{dateStyle:'medium',timeZone:current.timeZone || undefined})
+      section.append(node('p','Среднее · '+number.format(series.average)+' из '+series.scale+' · Работ: '+series.total))
+      if (!series.dated.length) section.append(node('small','У этих оценок нет даты записи.'))
+      else {
+        const chart=node('ol','')
+        chart.className='grade-plot'
+        chart.setAttribute('aria-label','Оценки по дате записи')
+        for (const mark of series.dated.slice(-8)) {
+          const row=node('li','')
+          const score=node('strong',number.format(mark.value)+' из '+series.scale)
+          const meter=node('meter','')
+          meter.min=0
+          meter.max=Number(series.scale)
+          meter.value=mark.value
+          meter.setAttribute('aria-hidden','true')
+          row.append(node('b',mark.title),score,node('small',day.format(mark.recordedAt)),meter)
+          chart.append(row)
+        }
+        section.append(node('small',series.dated.length>8?'Последние 8 работ по дате записи':'Работы по дате записи'),chart)
+        if (series.undated) section.append(node('small','Без даты записи: '+series.undated+'. Они учтены в среднем.'))
+      }
+    }
   }
 
   function ruleCard(term,rule,manager) {

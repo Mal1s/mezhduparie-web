@@ -1,7 +1,7 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
 import {openScheduleImport} from './import-ui.js?v=29'
-import {showStudy} from './study-ui.js?v=27'
+import {showStudy} from './study-ui.js?v=30'
 import {freeDayState} from './free-day.js'
 import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=27'
 import {showLeaderMail} from './leader-mail-ui.js'
@@ -68,8 +68,9 @@ function example() {
         criteria:'Сдать все самостоятельные работы и набрать не менее 8 из 10 за итоговую контрольную.',
         source:'Преподаватель на первой паре (пример)'}],grades:[
       {student:'sample2',subject:'Математика',title:'Контрольная № 1',value:'8',scale:'10'},
-      {student:'sample1',subject:'Математика',title:'Контрольная № 1',value:'9',scale:'10'},
-      {student:'sample1',subject:'Математика',title:'Самостоятельная № 2',value:'8',scale:'10'},
+      {student:'sample1',subject:'Математика',title:'Контрольная № 1',value:'9',scale:'10',recordedAt:Date.parse(offset(today,-6))},
+      {student:'sample1',subject:'Математика',title:'Самостоятельная № 2',value:'8',scale:'10',recordedAt:Date.parse(offset(today,-3))},
+      {student:'sample1',subject:'Математика',title:'Устный ответ',value:'5',scale:'5',recordedAt:Date.parse(offset(today,-1))},
       {student:'sample2',subject:'Математика',title:'Итог по предмету',value:'9',scale:'10',kind:'result',basis:'automatic'}
     ]}],
     news:[{title:'Лабораторная № 3',type:'homework',text:'Загрузи работу в личный кабинет до 16:00.',
@@ -967,6 +968,7 @@ function openStudy({personal=false,back=mainMenu}={}) {
         const event={at:Date.now(),from:current?.value ?? null,to:value,
           fromBasis:current?.basis ?? null,toBasis:result?fields.basis:null}
         const entry={student,value,subject:fields.subject,title:fields.title,scale:fields.scale,
+          recordedAt:current?current.recordedAt:event.at,
           ...(result?{kind:'result',basis:fields.basis}:{}),history:[...(current?.history || []),event]}
         if (current) {Object.assign(current,entry);gradeResult.replaced++}
         else {
