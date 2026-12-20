@@ -21,15 +21,20 @@ export function openScheduleImport({content,day,subgroups,lessons,commit}) {
   form.onsubmit=async event=>{
     event.preventDefault()
     const submit=event.submitter
-    submit.disabled=true
-    form.elements.file.disabled=true
+    const controls=[submit,form.elements.file,form.elements.date,form.elements.mode,source]
+    controls.forEach(control=>control.disabled=true)
     clearDraft()
     try {
       const file=form.elements.file.files[0]
       message.textContent=''
       if (!source.value.trim() && file) source.value=await extractFile(file,text=>{message.textContent=text})
-      if (!form.isConnected) return
-      const rows=parseSchedule(source.value.slice(0,60000),form.elements.date.value)
+      if (!form.isConnected || !form.closest('dialog')?.open) return
+      if (source.value.length>60000) {
+        source.closest('details').open=true
+        message.textContent='Текста слишком много. Оставь в поле только нужные страницы или загрузи файл по частям.'
+        return
+      }
+      const rows=parseSchedule(source.value,form.elements.date.value)
       const changes=form.elements.mode.value==='changes'
       if (!rows.length && !changes) {
         source.closest('details').open=true
@@ -43,8 +48,7 @@ export function openScheduleImport({content,day,subgroups,lessons,commit}) {
       message.textContent=error instanceof RangeError?error.message:
         'Не удалось прочитать файл. Попробуй скриншот или вставь текст расписания.'
     } finally {
-      submit.disabled=false
-      form.elements.file.disabled=false
+      controls.forEach(control=>control.disabled=false)
     }
   }
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Междупарье · Расписание</title>
 <meta name="description" content="Расписание пар, замены и дедлайны студенческой группы в Telegram.">
-<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css?v=28">
+<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css?v=29">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -21,6 +21,7 @@
 <section id="welcome" hidden>
 <h1>Расписание твоей группы</h1>
 <p>Здесь можно проверить, когда следующая пара, куда идти и что сдавать на неделе.</p>
+<button id="welcomeGuide" aria-haspopup="dialog">Как всё устроено</button>
 <details id="joinForm">
 <summary>Вступить в группу</summary>
 <p>Введи код или вставь ссылку от старосты. Расписание откроется после подтверждения заявки.</p>
@@ -52,6 +53,10 @@
 <small id="group"></small>
 <div class="group-actions"><button id="profileShortcut" aria-haspopup="dialog">Профиль</button><button id="pilotSetup" class="setup-start" hidden>Настроить группу</button><button id="manage" aria-haspopup="dialog">Управление</button></div>
 </div>
+<section class="guide-intro" id="guideIntro" aria-labelledby="guideIntroTitle" hidden>
+<div><h2 id="guideIntroTitle">Впервые здесь?</h2><p id="guideIntroText"></p></div>
+<div class="guide-actions"><button class="primary" id="startGuide" aria-haspopup="dialog">Показать</button><button id="skipGuide">Позже</button></div>
+</section>
 <nav id="sections" aria-label="Разделы"><button id="scheduleTab">Расписание</button><button id="calendarTab">Календарь</button><button id="newsTab">Объявления</button></nav>
 <div class="week-card" id="weekCard">
 <div class="line" id="weekHeader"><p id="month"></p><div class="week-controls"><button id="prev" aria-label="Предыдущая неделя">‹</button><button id="today">Сегодня</button><button id="next" aria-label="Следующая неделя">›</button></div></div>
@@ -74,5 +79,5 @@
 </main>
 <dialog id="modal" aria-labelledby="dialogTitle"><div class="line dialog-header"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle" tabindex="-1"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
 <p id="status" role="status" hidden></p>
-<script type="module" src="./app.js?v=28"></script>
+<script type="module" src="./app.js?v=29"></script>
 </body></html>

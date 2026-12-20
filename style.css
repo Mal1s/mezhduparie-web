@@ -56,6 +56,16 @@ main {
 .group-actions,.agenda-tools {flex-wrap:wrap}
 .group-actions:not(:has(> :not([hidden]))),.agenda-tools:not(:has(> :not([hidden]))) {display:none}
 .group-actions button,.agenda-tools button:not(.primary) {background:var(--surface);border-color:var(--border)}
+.guide-intro {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  margin-bottom:12px;padding:10px 12px;border:1px solid #e1ddfa;
+  border-radius:14px;background:var(--accent-soft);
+}
+.guide-intro h2,.guide-step h3 {margin:0;font-size:16px}
+.guide-intro p,.guide-step p {margin:4px 0 0;color:var(--muted);font-size:14px}
+.guide-actions {display:flex;flex-wrap:wrap;gap:6px}
+.guide-step {padding:12px;border:1px solid var(--border);border-radius:14px;background:#f4f5fa}
+.guide-step small {display:block;margin-bottom:5px;font-size:12px}
 .menu-icon {
   width:14px;height:12px;display:inline-block;vertical-align:-1px;margin-right:6px;
   border-block:2px solid currentColor;

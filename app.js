@@ -1,6 +1,6 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
-import {openScheduleImport} from './import-ui.js?v=14'
+import {openScheduleImport} from './import-ui.js?v=29'
 import {showStudy} from './study-ui.js?v=27'
 import {freeDayState} from './free-day.js'
 import {attendanceScreen,demoAttendance} from './attendance-ui.js?v=27'
@@ -8,6 +8,7 @@ import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp} from './next-up.js?v=28'
+import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=29'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -31,6 +32,7 @@ let loadAttempt=0
 let loadIssue=''
 let loading=false
 let nextUpKey=''
+const dismissedGuides=new Set()
 tg?.ready()
 tg?.expand()
 el('create').elements.timeZone.value=deviceTimeZone
@@ -94,9 +96,13 @@ function notice(text) {
   timer=setTimeout(()=>status.hidden=true,4500)
 }
 async function request(action,fields={}) {
-  const response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({action,...fields,group:fields.groupId || group?.id,version:group?.version,initData:tg.initData})})
-  const result=await response.json()
+  let response,result
+  try {
+    response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action,...fields,group:fields.groupId || group?.id,version:group?.version,initData:tg.initData})})
+  } catch {throw new Error('Не удалось связаться с сервером. Проверь интернет и попробуй ещё раз.')}
+  try {result=await response.json()}
+  catch {throw new Error('Сервис временно недоступен. Попробуй ещё раз.')}
   if (!response.ok) throw new Error(result.error || 'Сервис временно недоступен')
   return result
 }
@@ -166,7 +172,7 @@ function render() {
     el(section+'Tab').setAttribute('aria-pressed',String(section===view))
   el('manage').hidden=!group.manager && !demo
   el('manage').textContent=demo && !group.owner ? 'Роль в демо' : 'Управление'
-  el('pilotSetup').hidden=demo || !group.owner || groupSetupState(group).complete
+  renderGuideIntro()
   el('add').hidden=view==='news' ? !canPublish : !editable
   el('add').textContent={schedule:'＋ Добавить пару',calendar:'＋ Событие',news:'＋ Объявление'}[view]
   el('weekCard').hidden=view==='news'
@@ -583,8 +589,8 @@ function chatSettings(){
   }))
 }
 
-function groupSetup() {
-  const content=show('Первый запуск группы',mainMenu)
+function groupSetup(back) {
+  const content=show('Первый запуск группы',typeof back==='function'?back:mainMenu)
   const state=groupSetupState(group)
   const lessons=node('section','')
   lessons.className='study-entry setup-step'
@@ -640,8 +646,8 @@ function invitation(back) {
     generate,status)
 }
 
-function manage() {
-  const content=show('Группа · '+group.code,mainMenu)
+function manage(back) {
+  const content=show('Группа · '+group.code,typeof back==='function'?back:mainMenu)
   content.append(node('p','Участников · '+group.count))
   if (group.owner) content.append(action('Настройки группы',settings))
   if (group.owner && !demo) content.append(action('Подгруппы и звонки',scheduleSettings))
@@ -722,10 +728,73 @@ function supportLink() {
   support.removeAttribute('id')
   return support
 }
+function guideSeen(key) {
+  if (dismissedGuides.has(key)) return true
+  try {return localStorage.getItem(key)==='seen'}
+  catch {return false}
+}
+function renderGuideIntro() {
+  const visible=!guideSeen(welcomeGuideKey(group,demo))
+  el('guideIntro').hidden=!visible
+  el('guideIntroText').textContent=group.owner?
+    'Покажем, как добавить расписание, пригласить группу и распределить роли.':
+    'Покажем, где расписание, дедлайны и личные настройки.'
+  el('pilotSetup').hidden=visible || demo || !group.owner || groupSetupState(group).complete
+}
+function dismissGuide() {
+  const key=welcomeGuideKey(group,demo)
+  dismissedGuides.add(key)
+  try {localStorage.setItem(key,'seen')} catch { /* The guide can still be dismissed for this session. */ }
+  if (el('guideIntro').contains(document.activeElement)) el('menu').focus()
+  renderGuideIntro()
+}
+function openGuide(back,role=guideRole(group),index=0) {
+  const steps=guideSteps(role)
+  const step=steps[index]
+  const content=show('Как пользоваться',index>0?()=>openGuide(back,role,index-1):back)
+  const select=node('select','')
+  for (const [value,title] of Object.entries(guideRoles)) select.add(new Option(title,value))
+  select.value=role
+  select.onchange=()=>openGuide(back,select.value)
+  const label=node('label','Инструкция для роли')
+  label.append(select)
+  const card=node('article','')
+  card.className='guide-step'
+  card.append(node('small','Шаг '+(index+1)+' из '+steps.length),node('h3',step.title),node('p',step.text))
+  const controls=node('div','')
+  controls.className='guide-actions'
+  const next=action(index===steps.length-1?'Готово':'Дальше',()=>{
+    if (index===steps.length-1) {
+      if (back) back()
+      else el('modal').close()
+    } else openGuide(back,role,index+1)
+  })
+  next.className='primary'
+  controls.append(next)
+  if (group && !group.pending && role===guideRole(group)) {
+    const returnTo=()=>openGuide(back,role,index)
+    const routes={
+      schedule:()=>openGuideBoard('schedule'),calendar:()=>openGuideBoard('calendar'),
+      profile:()=>openProfile(returnTo),notifications:()=>notificationSettings(returnTo),
+      import:()=>scheduleImport(returnTo),manage:()=>manage(returnTo),
+      attendance:()=>openAttendance(returnTo).list(),study:()=>openStudy({back:returnTo}),setup:()=>groupSetup(returnTo)
+    }
+    controls.append(action(step.label,routes[step.target]))
+  }
+  content.append(label,card,controls)
+}
+function openGuideBoard(section) {
+  el('modal').close()
+  view=section
+  selected=today
+  render()
+  el(section+'Tab').focus()
+}
 function mainMenu() {
   const content=show('Меню')
+  const help=action('Как пользоваться',()=>openGuide(mainMenu))
   if (!group || group.pending) {
-    content.append(supportLink())
+    content.append(help,supportLink())
     return
   }
   const study=node('div','')
@@ -742,7 +811,7 @@ function mainMenu() {
   if (group.manager && !demo) groupLinks.append(action('История импорта',importHistory))
   const profile=node('div','')
   profile.className='menu-links'
-  profile.append(action('Мой профиль',()=>openProfile(mainMenu)))
+  profile.append(action('Мой профиль',()=>openProfile(mainMenu)),help)
   content.append(profile,node('h3','Учёба'),study,node('h3','Группа'),groupLinks,supportLink())
 }
 function openProfile(back) {
@@ -909,11 +978,12 @@ function openStudy({personal=false,back=mainMenu}={}) {
     }})
 }
 async function privateGroupAction(command,fields) {
+  const id=group.id
   const result=await request(command,fields)
-  if (result.version>group.version) {
+  if (!demo && group?.id===id && result.version>group.version) {
     try {
       const fresh=await request('load')
-      if (fresh?.id===group.id && fresh.version>group.version) group=fresh
+      if (!demo && group?.id===id && fresh?.id===id && fresh.version>group.version) group=fresh
     } catch { /* The action succeeded. Keep the old snapshot until the next refresh. */ }
   }
   return result
@@ -1012,8 +1082,8 @@ function notificationSettings(back) {
     content.append(button)
   }
 }
-function openAttendance() {
-  return attendanceScreen({show,node,action,notice,dateLabel,mainMenu,demo,contact:openLeaderMail,
+function openAttendance(back=mainMenu) {
+  return attendanceScreen({show,node,action,notice,dateLabel,mainMenu:back,demo,contact:openLeaderMail,
     async request(command,fields) {
       if (demo) return demoAttendance(command,fields,group,today)
       return privateGroupAction(command,fields)
@@ -1028,6 +1098,9 @@ el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}
 el('close').onclick=()=>el('modal').close()
 el('menu').onclick=mainMenu
+el('welcomeGuide').onclick=()=>openGuide()
+el('startGuide').onclick=()=>{dismissGuide();openGuide()}
+el('skipGuide').onclick=dismissGuide
 el('profileShortcut').onclick=()=>openProfile()
 for (const section of ['schedule','calendar','news'])
   el(section+'Tab').onclick=()=>{view=section;render()}
