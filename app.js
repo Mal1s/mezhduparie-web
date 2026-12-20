@@ -1,3 +1,4 @@
+import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {openScheduleImport} from './import-ui.js?v=14'
 import {showStudy} from './study-ui.js?v=20'
 import {freeDayState} from './free-day.js'
@@ -148,6 +149,7 @@ function render() {
   for (const section of ['schedule','calendar','news'])
     el(section+'Tab').setAttribute('aria-pressed',String(section===view))
   el('manage').hidden=!group.manager && !demo
+  el('pilotSetup').hidden=demo || !group.owner || groupSetupState(group).complete
   el('alerts').hidden=demo
   el('alerts').textContent='Уведомления группы'
   el('add').hidden=view==='news' ? !canPublish : !editable
@@ -477,6 +479,63 @@ function chatSettings(){
   }))
 }
 
+function groupSetup() {
+  const content=show('Первый запуск группы',mainMenu)
+  const state=groupSetupState(group)
+  const lessons=node('section','')
+  lessons.className='study-entry setup-step'
+  lessons.append(node('strong',state.schedule?'✓ Расписание добавлено':'1. Добавь расписание'))
+  if (!state.schedule) lessons.append(node('p','Для начала хватит одной пары. Готовый PDF, фото или таблицу можно импортировать.'),
+    action('Добавить пару вручную',()=>{view='schedule';editor({},groupSetup)}),
+    action('Импортировать расписание',()=>{view='schedule';scheduleImport(groupSetup)}))
+  const members=node('section','')
+  members.className='study-entry setup-step'
+  members.append(node('strong',state.joined?'✓ Первый студент принят':'2. Пригласи и прими студента'))
+  if (!state.joined || state.pending) {
+    members.append(node('p',state.pending?'Новые заявки · '+state.pending:
+      'Передай одноразовую ссылку одному студенту. Когда он отправит заявку, подтверди её в управлении группой.'))
+    if (state.pending) members.append(action('Открыть заявки',manage))
+    else if (!demo && group.invitesOpen) members.append(action('Пригласить студента',()=>invitation(groupSetup)))
+    else if (!demo) members.append(action('Открыть приём заявок в настройках',settings))
+  }
+  const test=node('section','')
+  test.className='study-entry setup-step'
+  test.append(node('strong','Проверь первое уведомление'),
+    node('p','Попроси студента нажать «Старт» в личке бота и включить замены в меню «Уведомления». Затем измени аудиторию у тестовой пары и выбери отправку уведомления.'))
+  content.append(lessons,members,test)
+}
+
+function invitation(back) {
+  const content=show('Приглашение студента',back)
+  const status=node('small','')
+  status.setAttribute('role','status')
+  let link
+  const generate=action('Создать одноразовую ссылку',async()=>{
+    generate.disabled=true
+    status.textContent=''
+    try {
+      group=await request('invite')
+      if (!generate.isConnected || !el('modal').open) return
+      link=groupInvitationLink(group.invite)
+      const field=node('label','Ссылка для студента')
+      const input=node('input','')
+      input.readOnly=true
+      input.value=link
+      field.append(input)
+      const copy=action('Скопировать ссылку',async()=>{
+        try {await navigator.clipboard.writeText(link);notice('Ссылка скопирована')}
+        catch {input.focus();input.select();notice('Скопируй выделенную ссылку')}
+      })
+      const code=node('details','')
+      code.append(node('summary','Показать код для ручного ввода'),node('code',group.invite))
+      generate.replaceWith(field,copy,code)
+    } catch (error) {status.textContent=error.message}
+    finally {generate.disabled=false}
+  })
+  content.append(node('p','Ссылка действует 24 часа и подходит для одной заявки. Передай её в личке. Доступ появится после одобрения заявки.'),
+    generate,status)
+}
+
 function manage() {
   const content=show('Группа · '+group.code,mainMenu)
   content.append(node('p','Участников · '+group.count))
@@ -500,23 +559,7 @@ function manage() {
     } catch(error) {notice(error.message)}
   }))
   if (!group.invitesOpen) content.append(node('p','Приём заявок закрыт'))
-  else content.append(action('Пригласить студента',async event=>{
-    event.target.disabled=true
-    try {
-      group=await request('invite')
-      const input=node('input','')
-      input.readOnly=true
-      const code=group.invite
-      input.value='https://t.me/mezhduparie_pmr_bot?startapp=join_'+code.replace('.','_')
-      content.append(node('small','На 24 часа · передай одному студенту в личке'),input,
-        action('Скопировать ссылку',async()=>{
-          try {await navigator.clipboard.writeText(input.value);notice('Ссылка скопирована')}
-          catch {input.select();notice('Скопируй выделенную ссылку')}
-        }),node('small','Код для ручного ввода'),node('code',code))
-      input.select()
-    } catch(error) {notice(error.message)}
-    finally {event.target.disabled=false}
-  }))
+  else content.append(action('Пригласить студента',()=>invitation(manage)))
   if (group.owner && group.count > 1) {
     content.append(node('small','Помощник редактирует пары и события. Зам также принимает заявки и выдаёт коды.'))
     for (const [student,name] of Object.entries(group.members)) {
@@ -583,6 +626,7 @@ function mainMenu() {
   content.append(action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
   content.append(action('Учёба и архив',openStudy))
   if (group.manager || demo) content.append(action('Управление группой',manage))
+  if (group.owner) content.append(action('Первый запуск группы',groupSetup))
   if (group.manager && !demo) content.append(action('История импорта',importHistory))
 }
 function openStudy() {
@@ -712,6 +756,7 @@ async function register(event) {
 el('signup').onsubmit=register
 el('create').onsubmit=register
 el('reload').onclick=start
+el('pilotSetup').onclick=groupSetup
 function notificationSettings(back) {
   const content=show('Уведомления',back)
   content.append(node('p',demo?'В демо можно проверить настройки. Сообщения отправляются в учебной группе.':
@@ -758,8 +803,9 @@ el('menu').onclick=mainMenu
 for (const section of ['schedule','calendar','news'])
   el(section+'Tab').onclick=()=>{view=section;render()}
 el('add').onclick=()=>view==='news'?newsEditor():editor()
-el('importSchedule').onclick=()=>openScheduleImport({
-  content:show('Импорт расписания'),day:selected,subgroups:group.subgroups || [],
+el('importSchedule').onclick=()=>scheduleImport()
+function scheduleImport(back) { return openScheduleImport({
+  content:show('Импорт расписания',back),day:selected,subgroups:group.subgroups || [],
   lessons:group.items.filter(item=>item.kind==='lesson'),
   async commit(rows,notify) {
     const newDate=rows[0].date || group.items.find(item=>item.id===rows[0].targetId)?.date || selected
@@ -784,7 +830,7 @@ el('importSchedule').onclick=()=>openScheduleImport({
     render()
     notice(deliveryStatus('Применено строк: '+rows.length,demo ? null : group.delivery))
   }
-})
+}) }
 el('manage').onclick=manage
 async function start() {
   const attempt=++loadAttempt
