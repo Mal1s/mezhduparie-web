@@ -9,7 +9,7 @@ import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp} from './next-up.js?v=28'
-import {previewDayCopy} from './schedule-copy.js?v=33'
+import {copyLimits,previewDayCopy,previewWeekCopy} from './schedule-copy.js?v=34'
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=29'
 
 const el = id => document.getElementById(id)
@@ -181,8 +181,10 @@ function render() {
   el('weekCard').hidden=view==='news'
   el('upcoming').hidden=view!=='calendar'
   el('importSchedule').hidden=view!=='schedule' || !editable
+  const weekStart=monday(selected)
+  const weekEnd=offset(weekStart,6)
   el('copyDay').hidden=view!=='schedule' || !editable ||
-    !group.items.some(item=>item.date===selected && item.kind==='lesson' && !item.cancelled)
+    !group.items.some(item=>item.date>=weekStart && item.date<=weekEnd && item.kind==='lesson' && !item.cancelled)
   el('group').textContent=[group.institution,group.code,
     groupRole(group),group.subgroup].filter(Boolean).join(' · ')
   renderNextUp()
@@ -1171,40 +1173,55 @@ for (const section of ['schedule','calendar','news'])
   el(section+'Tab').onclick=()=>{view=section;render()}
 el('add').onclick=()=>view==='news'?newsEditor():editor()
 el('importSchedule').onclick=()=>scheduleImport()
-el('copyDay').onclick=()=>openDayCopy()
-function openDayCopy() {
-  const from=selected
-  const content=show('Копировать день')
+el('copyDay').onclick=()=>openScheduleCopy(
+  !group.items.some(item=>item.date===selected && item.kind==='lesson' && !item.cancelled))
+function openScheduleCopy(week) {
+  const from=week?monday(selected):selected
+  const earliest=week?monday(today):today
+  const command=week?'copy_week':'copy_day'
+  const plan=week?previewWeekCopy:previewDayCopy
+  const rangeLabel=date=>dateLabel(date)+(week?' — '+dateLabel(offset(date,6)):'')
+  const content=show(week?'Копировать неделю':'Копировать день')
+  const modes=node('div','')
+  modes.className='copy-modes'
+  for (const [label,weekly] of [['День',false],['Неделя',true]]) {
+    const option=action(label,()=>{if (weekly!==week) openScheduleCopy(weekly)})
+    option.setAttribute('aria-pressed',String(weekly===week))
+    modes.append(option)
+  }
   const form=node('form','')
-  const label=node('label','Дата копии')
+  const label=node('label',week?'Любая дата нужной недели':'Дата копии')
   const target=node('input','')
   target.type='date'
   target.required=true
-  target.value=from<today?today:offset(from,7)
+  target.value=from<earliest?earliest:offset(from,7)
   label.append(target)
-  const review=node('button','Проверить дату')
+  const review=node('button',week?'Проверить неделю':'Проверить дату')
   review.type='submit'
   const preview=node('section','')
   preview.className='copy-preview'
   const status=node('small','')
   status.setAttribute('role','status')
   form.append(label,review,status)
-  content.append(node('p','Исходный день — '+dateLabel(from)+'. В копиях сохранятся время, место, преподаватель и описание. Задания и посещаемость останутся в исходном дне.'),form,preview)
+  content.append(modes,node('p',(week?'Исходная неделя — ':'Исходный день — ')+rangeLabel(from)+
+    '. В копиях сохранятся время, место, преподаватель и описание. Задания и посещаемость сохраняются в исходных записях.'),form,preview)
   target.oninput=()=>{
     status.textContent=''
     preview.replaceChildren()
   }
   form.onsubmit=async event=>{
     event.preventDefault()
-    const to=target.value
+    const to=week?monday(target.value):target.value
     status.textContent=''
     preview.replaceChildren()
     if (to===from) {
-      status.textContent='Выбери другую дату.'
+      status.textContent=week?'Выбери другую неделю.':'Выбери другую дату.'
       return
     }
+    if (week) target.value=to
     if (!demo) {
-      target.disabled=review.disabled=true
+      const controls=[target,review,...modes.children]
+      controls.forEach(control=>control.disabled=true)
       status.textContent='Проверяем расписание…'
       try {
         const fresh=await request('load')
@@ -1215,19 +1232,24 @@ function openDayCopy() {
       } catch (error) {
         status.textContent=error.message
         return
-      } finally {target.disabled=review.disabled=false}
+      } finally {controls.forEach(control=>control.disabled=false)}
     }
     const version=group.version
-    const rows=previewDayCopy(group.items,from,to)
+    const rows=plan(group.items,from,to)
     if (!rows.length) {
-      status.textContent='В исходный день нет пар для копирования.'
+      status.textContent=week?'В исходной неделе нет пар для копирования.':'В исходный день нет пар для копирования.'
       return
     }
-    const heading=node('h3','Пары на '+dateLabel(to))
+    const heading=node('h3','Пары на '+rangeLabel(to))
     heading.tabIndex=-1
     preview.append(heading)
     const choices=[]
+    let lastDate=''
     for (const {id,copy,problem} of rows) {
+      if (week && copy.date!==lastDate) {
+        preview.append(node('h4',fullDay.format(new Date(copy.date))))
+        lastDate=copy.date
+      }
       const row=node('label','')
       row.className='copy-row'
       const box=node('input','')
@@ -1244,29 +1266,29 @@ function openDayCopy() {
     }
     heading.focus({preventScroll:true})
     if (!choices.length) {
-      preview.append(node('p','На эту дату ничего добавить нельзя. Выбери другой день.'))
+      preview.append(node('p',week?'На этой неделе свободных мест для выбранных пар нет.':'На эту дату ничего добавить нельзя. Выбери другой день.'))
       return
     }
     const saveStatus=node('small','')
     saveStatus.setAttribute('role','status')
     const save=action('Скопировать выбранные пары',async()=>{
       const chosen=choices.filter(choice=>choice.box.checked)
-      if (!chosen.length || chosen.length>32) {
-        saveStatus.textContent='Выбери от 1 до 32 пар.'
+      if (!chosen.length || chosen.length>copyLimits[command]) {
+        saveStatus.textContent='Выбери от 1 до '+copyLimits[command]+' пар.'
         return
       }
       saveStatus.textContent=''
-      const controls=[save,target,review,...choices.map(choice=>choice.box)]
+      const controls=[save,target,review,...modes.children,...choices.map(choice=>choice.box)]
       controls.forEach(control=>control.disabled=true)
       try {
         if (demo) {
-          const current=new Map(previewDayCopy(group.items,from,to).map(row=>[row.id,row]))
+          const current=new Map(plan(group.items,from,to).map(row=>[row.id,row]))
           if (chosen.some(choice=>!current.has(choice.id) || current.get(choice.id).problem))
             throw new Error('Расписание изменилось. Проверь дату заново.')
           group.items.push(...chosen.map(choice=>({...current.get(choice.id).copy,id:crypto.randomUUID()})))
-        } else group=await request('copy_day',{from,to,ids:chosen.map(choice=>choice.id),previewVersion:version})
+        } else group=await request(command,{from,to,ids:chosen.map(choice=>choice.id),previewVersion:version})
         if (!save.isConnected || !el('modal').open) return
-        selected=to
+        selected=week?chosen[0].copy.date:to
         el('modal').close()
         render()
         notice('Скопировано пар: '+chosen.length)

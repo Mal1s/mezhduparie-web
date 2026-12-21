@@ -1,3 +1,5 @@
+export const copyLimits={copy_day:32,copy_week:128}
+
 export function hasConflict(items,entry) {
   return entry.kind==='lesson' && !entry.cancelled && items.some(item=>
     item.id!==entry.id && item.date===entry.date && item.kind==='lesson' && !item.cancelled &&
@@ -17,4 +19,9 @@ export function previewDayCopy(items,from,to) {
         hasConflict(destination,copy)?'Пересечение с расписанием на эту дату':''
       return {id,copy,problem}
     })
+}
+export function previewWeekCopy(items,from,to) {
+  const dateAt=(start,days)=>new Date(Date.parse(start)+days*86400000).toISOString().slice(0,10)
+  return Array.from({length:7},(_,index)=>
+    previewDayCopy(items,dateAt(from,index),dateAt(to,index))).flat()
 }
