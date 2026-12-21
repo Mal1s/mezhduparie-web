@@ -9,7 +9,8 @@ import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp} from './next-up.js?v=28'
-import {copyLimits,previewDayCopy,previewWeekCopy} from './schedule-copy.js?v=34'
+import {copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
+  restoreScheduleCopy,undoScheduleCopy} from './schedule-copy.js?v=35'
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=29'
 
 const el = id => document.getElementById(id)
@@ -816,7 +817,8 @@ function mainMenu() {
   groupLinks.className='menu-links'
   groupLinks.append(action('Уведомления',()=>notificationSettings(mainMenu)),
     action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
-  if (group.manager || (demo && group.owner)) groupLinks.append(action('Управление группой',manage))
+  if (group.manager || (demo && group.owner)) groupLinks.append(action('Управление группой',manage),
+    action('История копирования',()=>copyHistory()))
   if (group.owner) groupLinks.append(action('Первый запуск группы',groupSetup))
   if (group.manager && !demo) groupLinks.append(action('История импорта',importHistory))
   const profile=node('div','')
@@ -1063,6 +1065,64 @@ function importHistory(){
     finally {buttons.forEach(button=>button.disabled=false)}
   }
 }
+async function copyHistory() {
+  const content=show('История копирования',mainMenu)
+  const loading=node('p','Загружаем историю…')
+  loading.setAttribute('role','status')
+  content.append(loading)
+  if (!demo) {
+    try {
+      const fresh=await request('load')
+      if (!loading.isConnected || !el('modal').open) return
+      if (!fresh?.manager) throw new Error('История доступна старосте и заму.')
+      group=fresh
+    } catch (error) {
+      loading.textContent=error.message
+      if (loading.isConnected) content.append(action('Обновить историю',()=>copyHistory()))
+      return
+    }
+  }
+  loading.remove()
+  const {last,removed}=demo?copyRecovery(group):group.copyRecovery || {}
+  const dateRange=batch=>dateLabel(batch.to)+(batch.week?' — '+dateLabel(offset(batch.to,6)):'')
+  if (removed) {
+    const until=new Intl.DateTimeFormat('ru',{dateStyle:'short',timeStyle:'short',
+      timeZone:group.timeZone || deviceTimeZone}).format(removed.until)
+    content.append(node('p','Отменённый пакет за '+dateRange(removed)+' · Пар: '+removed.count+'. Вернуть можно до '+until+'.'),
+      action('Восстановить копии',()=>confirmCopyChange('restore_copy',removed)))
+  }
+  if (last) {
+    content.append(node('p','Последнее копирование за '+dateRange(last)+' · Пар: '+last.count+'.'))
+    if (removed) content.append(node('small','Чтобы отменить новый пакет, сначала восстанови предыдущий или дождись окончания срока.'))
+    else content.append(action('Отменить последнее копирование',()=>confirmCopyChange('undo_copy',last)))
+  }
+  if (!last && !removed) content.append(node('p','После копирования дня или недели здесь появится последний пакет.'))
+}
+function confirmCopyChange(command,batch) {
+  const undo=command==='undo_copy'
+  const content=show(undo?'Отменить копирование':'Восстановить копии',copyHistory)
+  const status=node('small','')
+  status.setAttribute('role','status')
+  const button=action(undo?'Подтвердить отмену':'Подтвердить восстановление',async()=>{
+    button.disabled=true
+    status.textContent=''
+    try {
+      if (demo) {
+        if (undo) undoScheduleCopy(group,batch.id)
+        else restoreScheduleCopy(group,batch.id)
+      } else group=await request(command,{batch:batch.id,confirmed:true})
+      render()
+      if (button.isConnected && el('modal').open) {
+        await copyHistory()
+        notice(undo?'Копирование отменено':'Копии восстановлены')
+      }
+    } catch (error) {status.textContent=error.message}
+    finally {button.disabled=false}
+  })
+  content.append(node('p',undo?
+    'Из расписания исчезнут '+batch.count+' скопированных пар. Исходные пары сохранятся. Копии можно вернуть в течение 24 часов.':
+    'В расписание вернутся '+batch.count+' пар, если все места ещё свободны.'),button,status)
+}
 async function register(event) {
   event.preventDefault()
   const values=Object.fromEntries(new FormData(event.target))
@@ -1285,13 +1345,16 @@ function openScheduleCopy(week) {
           const current=new Map(plan(group.items,from,to).map(row=>[row.id,row]))
           if (chosen.some(choice=>!current.has(choice.id) || current.get(choice.id).problem))
             throw new Error('Расписание изменилось. Проверь дату заново.')
-          group.items.push(...chosen.map(choice=>({...current.get(choice.id).copy,id:crypto.randomUUID()})))
+          const copies=chosen.map(choice=>({...current.get(choice.id).copy,id:crypto.randomUUID()}))
+          recordScheduleCopy(group,copies,to,week)
+          group.items.push(...copies)
         } else group=await request(command,{from,to,ids:chosen.map(choice=>choice.id),previewVersion:version})
         if (!save.isConnected || !el('modal').open) return
         selected=week?chosen[0].copy.date:to
         el('modal').close()
         render()
-        notice('Скопировано пар: '+chosen.length)
+        notice('Скопировано пар: '+chosen.length+
+          (group.manager || demo && group.owner?'. Отмена — в истории копирования.':''))
       } catch (error) {saveStatus.textContent=error.message}
       finally {controls.forEach(control=>control.disabled=false)}
     })

@@ -25,3 +25,51 @@ export function previewWeekCopy(items,from,to) {
   return Array.from({length:7},(_,index)=>
     previewDayCopy(items,dateAt(from,index),dateAt(to,index))).flat()
 }
+
+export function recordScheduleCopy(data,items,to,week) {
+  data.copyBatch={id:crypto.randomUUID(),items:items.map(item=>({...item})),to,week}
+}
+
+export function copyRecovery(data,now=Date.now()) {
+  const summary=batch=>batch && {id:batch.id,count:batch.items.length,to:batch.to,week:batch.week}
+  const trash=data.copyTrash
+  return {last:summary(data.copyBatch),
+    removed:trash?.until>now?{...summary(trash.batch),until:trash.until}:undefined}
+}
+
+const requireCopy=(condition,message)=>{if (!condition) throw new RangeError(message)}
+const canonical=item=>JSON.stringify(Object.fromEntries(Object.entries(item).sort(([a],[b])=>a.localeCompare(b))))
+
+export function undoScheduleCopy(data,id,now=Date.now()) {
+  const batch=data.copyBatch
+  requireCopy(batch && batch.id===id,'Последнее копирование изменилось. Обнови историю.')
+  requireCopy(!data.copyTrash || data.copyTrash.until<=now,'Сначала восстанови предыдущий пакет или дождись окончания срока.')
+  const ids=new Set(batch.items.map(item=>item.id))
+  const current=new Map(data.items.filter(item=>ids.has(item.id)).map(item=>[item.id,item]))
+  requireCopy(batch.items.every(item=>current.has(item.id) && canonical(item)===canonical(current.get(item.id))),
+    'После копирования одну из пар изменили. Копии остаются в расписании.')
+  requireCopy(!(data.news || []).some(item=>ids.has(item.lessonId)),'К одной из копий уже привязано задание.')
+  requireCopy(![...ids].some(id=>Object.hasOwn(data.attendance || {},id) || data.demoAttendance?.[id]?.polled ||
+    Object.values(data.demoAttendance?.[id]?.facts || {}).some(Boolean)),'У одной из копий есть опрос или журнал.')
+  requireCopy(!(data.terms || data.study || []).some(term=>[...ids].some(id=>Object.hasOwn(term.lessonPlan?.held || {},id))),
+    'Одна из копий отмечена проведённой в плане занятий.')
+  data.items=data.items.filter(item=>!ids.has(item.id))
+  data.copyTrash={batch,until:now+86400000}
+  delete data.copyBatch
+}
+
+export function restoreScheduleCopy(data,id,now=Date.now()) {
+  const trash=data.copyTrash
+  requireCopy(trash?.until>now,'Срок восстановления истёк.')
+  requireCopy(trash.batch.id===id,'Пакет изменился. Обнови историю.')
+  const draft=[...data.items]
+  for (const item of trash.batch.items) {
+    requireCopy(!item.subgroup || (data.subgroups || []).includes(item.subgroup),'Подгруппа пары больше недоступна.')
+    requireCopy(!draft.some(existing=>existing.id===item.id) && !hasConflict(draft,item),
+      'Место в расписании занято. Пакет остаётся в истории.')
+    draft.push({...item})
+  }
+  data.items=draft
+  data.copyBatch ??= trash.batch
+  delete data.copyTrash
+}
