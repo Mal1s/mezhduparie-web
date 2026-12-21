@@ -5,14 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Междупарье · Расписание</title>
 <meta name="description" content="Расписание пар, замены и дедлайны студенческой группы в Telegram.">
-<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css?v=36">
+<meta name="theme-color" content="#f4f2e7">
+<script>try { const theme=localStorage.getItem('mezhduparie-theme'); if (theme==='light'||theme==='dark') document.documentElement.dataset.theme=theme } catch {}</script>
+<link rel="icon" href="./avatar.png"><link rel="stylesheet" href="./style.css?v=37">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
 <main>
 <header class="masthead">
 <strong><img src="./avatar.png" width="40" height="40" alt=""> Междупарье</strong>
-<div class="header-actions"><small id="demoLabel" hidden>Демо</small><button id="mode" hidden>Открыть демо</button><button id="menu" aria-haspopup="dialog"><span class="menu-icon" aria-hidden="true"></span>Меню</button></div>
+<div class="header-actions"><small id="demoLabel" hidden>Демо</small><button id="theme" class="theme-switch" type="button" role="switch" aria-checked="false" aria-label="Тёмная тема" title="Тёмная тема"><span aria-hidden="true"></span></button><button id="menu" aria-label="Меню" aria-haspopup="dialog"><span class="menu-icon" aria-hidden="true"></span><span class="menu-label">Меню</span></button><button id="profileShortcut" aria-label="Мой профиль" aria-haspopup="dialog" hidden></button></div>
 </header>
 <section id="loadState" hidden aria-live="polite">
 <p id="loadMessage"></p>
@@ -21,27 +23,30 @@
 <section id="welcome" hidden>
 <h1>Расписание твоей группы</h1>
 <p>Здесь можно проверить, когда следующая пара, куда идти и что сдавать на неделе.</p>
+<div id="telegramIdentity" class="telegram-identity" hidden></div>
 <button id="welcomeGuide" aria-haspopup="dialog">Как всё устроено</button>
-<details id="joinForm">
-<summary>Вступить в группу</summary>
-<p>Введи код или вставь ссылку от старосты. Расписание откроется после подтверждения заявки.</p>
-<form id="signup">
-<label>Как тебя зовут?<input name="name" required maxlength="80" autocomplete="name"></label>
-<label>Код или ссылка<input name="code" required maxlength="200"></label>
-<button class="primary" value="join">Вступить по коду</button>
+<button id="mode" hidden>Открыть демо</button>
+<button id="endRegistrationDemo" hidden>← В демогруппу</button>
+<p id="registrationExample" class="form-note" hidden>Для примера можно вписать вымышленное ФИО. Данные не отправляются.</p>
+<form id="registration">
+<fieldset class="registration-mode"><legend>Как начнём?</legend>
+<label><input type="radio" name="mode" value="join" checked>Вступить в группу</label>
+<label><input type="radio" name="mode" value="create">Создать группу</label>
+</fieldset>
+<p class="form-note">Введи ФИО, чтобы тебя могли найти в списке группы.</p>
+<div id="registrationName" class="name-fields"></div>
+<div id="joinFields" class="registration-fields">
+<label class="floating-field"><input name="invite" placeholder=" " required maxlength="200" autocapitalize="off" spellcheck="false"><span>Код или ссылка от старосты</span></label>
+<p class="form-note">Расписание откроется после подтверждения заявки.</p>
+</div>
+<div id="createFields" class="registration-fields" hidden>
+<label class="floating-field"><input name="groupCode" placeholder=" " required disabled maxlength="32"><span>Название группы</span></label>
+<label class="floating-field"><input name="institution" placeholder=" " disabled maxlength="80"><span>Вуз или колледж (необязательно)</span></label>
+<label class="floating-field"><input name="timeZone" placeholder=" " disabled required maxlength="80" spellcheck="false"><span>Часовой пояс</span></label>
+</div>
+<button id="registerButton" class="primary">Отправить заявку</button>
+<small id="registrationError" class="profile-error" role="status" hidden></small>
 </form>
-</details>
-<details id="createForm">
-<summary>Создать группу</summary>
-<p>Добавь расписание и отправь одногруппникам приглашения из раздела «Управление».</p>
-<form id="create">
-<label>Как тебя зовут?<input name="name" required maxlength="80" autocomplete="name"></label>
-<label>Название группы<input name="code" required maxlength="32"></label>
-<label>Вуз или колледж<input name="institution" maxlength="80"></label>
-<label>Часовой пояс<input name="timeZone" required maxlength="80" spellcheck="false"></label>
-<button class="primary" value="create">Создать группу</button>
-</form>
-</details>
 </section>
 <section id="pending" hidden>
 <h1>Заявка отправлена</h1>
@@ -49,15 +54,19 @@
 <button id="reload" class="primary">Проверить статус</button>
 </section>
 <section id="board" hidden>
+<aside class="section-rail">
+<nav id="sections" aria-label="Разделы"><button id="scheduleTab"><span class="route-mark route-schedule" aria-hidden="true"></span>Расписание</button><button id="calendarTab"><span class="route-mark route-calendar" aria-hidden="true"></span>Календарь</button><button id="newsTab"><span class="route-mark route-news" aria-hidden="true"></span>Объявления</button></nav>
+<div id="deskLinks"><button id="deskStudy">Оценки и архив</button><button id="deskAttendance">Посещаемость</button><button id="deskSettings">Инструкция</button></div>
+</aside>
+<div class="board-content">
 <div class="group-bar">
 <small id="group"></small>
-<div class="group-actions"><button id="profileShortcut" aria-haspopup="dialog">Профиль</button><button id="pilotSetup" class="setup-start" hidden>Настроить группу</button><button id="manage" aria-haspopup="dialog">Управление</button></div>
+<div class="group-actions"><button id="pilotSetup" class="setup-start" hidden>Настроить группу</button><button id="manage" aria-haspopup="dialog">Управление</button></div>
 </div>
 <section class="guide-intro" id="guideIntro" aria-labelledby="guideIntroTitle" hidden>
 <div><h2 id="guideIntroTitle">Впервые здесь?</h2><p id="guideIntroText"></p></div>
 <div class="guide-actions"><button class="primary" id="startGuide" aria-haspopup="dialog">Показать</button><button id="skipGuide">Позже</button></div>
 </section>
-<nav id="sections" aria-label="Разделы"><button id="scheduleTab">Расписание</button><button id="calendarTab">Календарь</button><button id="newsTab">Объявления</button></nav>
 <div class="week-card" id="weekCard">
 <div class="line" id="weekHeader"><p id="month"></p><div class="week-controls"><button id="prev" aria-label="Предыдущая неделя">‹</button><button id="today">Сегодня</button><button id="next" aria-label="Следующая неделя">›</button></div></div>
 <nav id="week" aria-label="Дни недели"></nav>
@@ -73,11 +82,12 @@
 </div>
 <div id="items"></div>
 </section>
+</div>
 </section>
 <footer id="info"></footer>
 <footer><a id="supportLink" class="support-link" href="https://t.me/mezhduparie_pmr_bot?start=support">Связаться с администратором</a></footer>
 </main>
 <dialog id="modal" aria-labelledby="dialogTitle"><div class="line dialog-header"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle" tabindex="-1"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
 <p id="status" role="status" hidden></p>
-<script type="module" src="./app.js?v=36"></script>
+<script type="module" src="./app.js?v=37"></script>
 </body></html>

@@ -28,6 +28,7 @@ const dateLabel = date => new Intl.DateTimeFormat('ru',{day:'numeric',month:'lon
 const fullDay = new Intl.DateTimeFormat('ru',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})
 let selected = today
 let demo = !tg?.initData
+let registrationDemo=false
 let group
 let timer
 let view='schedule'
@@ -36,14 +37,41 @@ let loadIssue=''
 let loading=false
 let nextUpKey=''
 const dismissedGuides=new Set()
+let telegramPhoto=''
 tg?.ready()
 tg?.expand()
-el('create').elements.timeZone.value=deviceTimeZone
+const registration=el('registration')
+registration.elements.timeZone.value=deviceTimeZone
+const registrationName=fullNameFields()
+el('registrationName').replaceWith(registrationName)
 const inviteParam=tg?.initDataUnsafe?.start_param || ''
 if (/^join_[a-f0-9-]{36}_[a-f0-9-]{36}$/.test(inviteParam)) {
-  el('signup').elements.code.value=inviteParam.slice(5).replace('_','.')
-  el('joinForm').open=true
+  registration.elements.invite.value=inviteParam.slice(5).replace('_','.')
 }
+const systemTheme=window.matchMedia('(prefers-color-scheme: dark)')
+let preferredTheme=document.documentElement.dataset.theme
+function applyTheme() {
+  const system=systemTheme.matches?'dark':'light'
+  const theme=preferredTheme || (tg?.initData && tg.colorScheme) || system
+  const dark=theme==='dark'
+  document.documentElement.dataset.theme=dark?'dark':'light'
+  el('theme').setAttribute('aria-checked',String(dark))
+  const background=dark?'#192731':'#f4f2e7'
+  document.querySelector('meta[name=theme-color]').content=background
+  if (tg?.isVersionAtLeast?.('6.9')) {
+    tg.setHeaderColor(background)
+    tg.setBackgroundColor(background)
+  }
+  if (tg?.isVersionAtLeast?.('7.10')) tg.setBottomBarColor(background)
+}
+el('theme').onclick=()=>{
+  preferredTheme=document.documentElement.dataset.theme==='dark'?'light':'dark'
+  try {localStorage.setItem('mezhduparie-theme',preferredTheme)} catch {}
+  applyTheme()
+}
+tg?.onEvent?.('themeChanged',applyTheme)
+systemTheme.addEventListener('change',applyTheme)
+applyTheme()
 
 function example() {
   const items = []
@@ -144,6 +172,7 @@ function show(title,back) {
   el('back').hidden=!back
   el('back').onclick=back || null
   el('content').replaceChildren()
+  el('modal').classList.remove('section-drawer')
   if (!el('modal').open) el('modal').showModal()
   el('modal').scrollTop=0
   heading.focus({preventScroll:true})
@@ -160,15 +189,29 @@ function render() {
   el('loadState').hidden=!unavailable
   el('loadMessage').textContent=loading?'Загружаем группу…':loadIssue
   el('retry').hidden=loading
-  el('welcome').hidden=!!group || unavailable
-  el('board').hidden=!group || !!group.pending
+  el('welcome').hidden=(!!group || unavailable) && !registrationDemo
+  el('board').hidden=!group || !!group.pending || registrationDemo
   el('pending').hidden=!group?.pending
+  el('profileShortcut').hidden=!group || !!group.pending || registrationDemo
+  if (group && !group.pending) setAvatar(el('profileShortcut'),group.name,demo?'':telegramPhoto)
+  const showTelegram=!demo && !unavailable && !group
+  el('telegramIdentity').hidden=!showTelegram
+  if (showTelegram) {
+    const account=node('span','')
+    account.className='profile-avatar'
+    account.setAttribute('aria-hidden','true')
+    setAvatar(account,'Т',telegramPhoto)
+    el('telegramIdentity').replaceChildren(account,node('span','Вход через Telegram'))
+  }
+  el('endRegistrationDemo').hidden=!registrationDemo
+  el('registrationExample').hidden=!registrationDemo
   if (group?.pending) {
     el('waiting').textContent='Группа '+group.code+'. Староста или зам проверит заявку. После подтверждения здесь появится расписание.'
     el('info').textContent=''
     return
   }
-  el('info').textContent=demo ? 'Демогруппа · Можно менять пары и добавлять события. Обновление страницы сбросит изменения.' : ''
+  el('info').textContent=demo && !registrationDemo ?
+    'Демогруппа · Можно менять пары и добавлять события. Обновление страницы сбросит изменения.' : ''
   if (!group || unavailable) return
   const editable=demo ? group.owner : group.canEdit
   const canPublish=demo ? group.owner : group.manager
@@ -829,7 +872,7 @@ function openGuide(back,role=guideRole(group),index=0) {
   })
   next.className='primary'
   controls.append(next)
-  if (group && !group.pending && role===guideRole(group)) {
+  if (group && !group.pending && !registrationDemo && role===guideRole(group)) {
     const returnTo=()=>openGuide(back,role,index)
     const routes={
       schedule:()=>openGuideBoard('schedule'),calendar:()=>openGuideBoard('calendar'),
@@ -843,6 +886,7 @@ function openGuide(back,role=guideRole(group),index=0) {
 }
 function openGuideBoard(section) {
   el('modal').close()
+  registrationDemo=false
   view=section
   selected=today
   render()
@@ -850,10 +894,14 @@ function openGuideBoard(section) {
 }
 function mainMenu() {
   const content=show('Меню')
+  el('modal').classList.add('section-drawer')
   const help=action('Как пользоваться',()=>openGuide(mainMenu))
   const files=action('Пробные файлы',()=>demoFiles(mainMenu))
+  const demoMode=tg?.initData ? action(demo?'Выйти из демо':'Открыть демо',toggleDemo) : null
   if (!group || group.pending) {
-    content.append(help,files,supportLink())
+    content.append(help,files)
+    if (demoMode) content.append(demoMode)
+    content.append(supportLink())
     return
   }
   const study=node('div','')
@@ -872,8 +920,24 @@ function mainMenu() {
   const profile=node('div','')
   profile.className='menu-links'
   profile.append(action('Мой профиль',()=>openProfile(mainMenu)),help)
-  if (demo) profile.append(files)
-  content.append(profile,node('h3','Учёба'),study,node('h3','Группа'),groupLinks,supportLink())
+  if (demo) profile.append(action(registrationDemo?'В демогруппу':'Пример регистрации',()=>{
+    el('modal').close()
+    toggleRegistrationDemo()
+  }),files)
+  if (demoMode) profile.append(demoMode)
+  const routes=node('nav','')
+  routes.className='drawer-routes'
+  routes.setAttribute('aria-label','Разделы группы')
+  for (const [section,label] of [['schedule','Расписание'],['calendar','Календарь'],['news','Объявления']]) {
+    const button=action(label,()=>openGuideBoard(section))
+    const mark=node('span','')
+    mark.className='route-mark route-'+section
+    mark.setAttribute('aria-hidden','true')
+    button.prepend(mark)
+    if (view===section) button.setAttribute('aria-current','page')
+    routes.append(button)
+  }
+  content.append(routes,node('h3','Учёба'),study,node('h3','Группа'),groupLinks,node('h3','Профиль и помощь'),profile,supportLink())
 }
 function demoFiles(back) {
   const content=show('Пробные файлы',back)
@@ -894,15 +958,31 @@ function demoFiles(back) {
   const guide=node('small','В CSV проверь заголовок «На паре», в PDF — строки «Математика» и «Информатика».')
   content.append(csv,pdf,guide)
 }
+function setAvatar(container,name,photo) {
+  const initials=name.trim().split(/\s+/u).slice(0,2).map(part=>part.match(/\p{L}/u)?.[0] || '').join('')
+  container.textContent=initials.toLocaleUpperCase('ru') || 'М'
+  if (!photo) return
+  const image=node('img','')
+  image.alt=''
+  image.hidden=true
+  image.referrerPolicy='no-referrer'
+  image.onload=()=>{
+    if (image.parentNode!==container) return
+    image.hidden=false
+    container.replaceChildren(image)
+  }
+  image.src=photo
+  container.append(image)
+}
 function openProfile(back) {
   const content=show('Мой профиль',back)
   const returnTo=()=>openProfile(back)
   const identity=node('div','')
   identity.className='profile-identity'
-  const initials=group.name.trim().split(/\s+/u).slice(0,2).map(part=>part.match(/\p{L}/u)?.[0] || '').join('')
-  const avatar=node('span',initials.toLocaleUpperCase('ru') || 'М')
-  avatar.className='profile-initials'
+  const avatar=node('span','')
+  avatar.className='profile-initials profile-avatar'
   avatar.setAttribute('aria-hidden','true')
+  setAvatar(avatar,group.name,demo?'':telegramPhoto)
   identity.append(avatar,node('h3',group.name))
   const info=node('dl','')
   info.className='profile-facts'
@@ -918,44 +998,92 @@ function openProfile(back) {
   links.append(action('Мои оценки',()=>openStudy({personal:true,back:returnTo})),
     action('Моя посещаемость',()=>openAttendance().report({personal:true},returnTo)),
     action('Мои уведомления',()=>notificationSettings(returnTo)))
-  content.append(identity,info,action('Изменить имя',()=>editProfileName(returnTo)),links)
+  content.append(identity,info,action('Изменить ФИО',()=>editProfileName(returnTo)),links)
   const journal=gradebookLink(group.gradebookUrl)
   if (journal) content.append(journal)
   content.append(supportLink())
 }
+function fullNameFields(current='') {
+  const section=node('div','')
+  section.className='name-fields'
+  const [family='',given='',...rest]=current.trim().split(/\s+/u)
+  for (const [name,text,autocomplete,value] of [
+    ['family','Фамилия','family-name',family],['given','Имя','given-name',given],
+    ['patronymic','Отчество','additional-name',rest.join(' ')]
+  ]) {
+    const label=node('label','')
+    label.className='floating-field'
+    const input=node('input','')
+    Object.assign(input,{name,autocomplete,value,placeholder:' ',required:true,maxLength:80})
+    input.addEventListener('input',()=>input.setCustomValidity(''))
+    label.append(input,node('span',text))
+    section.append(label)
+  }
+  const patronymic=section.querySelector('[name=patronymic]')
+  const label=node('label','')
+  label.className='name-option'
+  const noPatronymic=node('input','')
+  Object.assign(noPatronymic,{type:'checkbox',name:'noPatronymic'})
+  const sync=()=>{
+    patronymic.disabled=noPatronymic.checked
+    patronymic.required=!noPatronymic.checked
+    patronymic.closest('label').hidden=noPatronymic.checked
+  }
+  noPatronymic.onchange=sync
+  noPatronymic.checked=Boolean(family && given && !rest.length)
+  sync()
+  label.append(noPatronymic,node('span','У меня нет отчества'))
+  section.append(label)
+  return section
+}
+function profileName(form) {
+  const fields=form.elements
+  const noPatronymic=fields.noPatronymic.checked
+  const inputs=[fields.family,fields.given,...(noPatronymic?[]:[fields.patronymic])]
+  for (const input of inputs) {
+    if (/^\p{L}[\p{L}\p{M}]*(?:[’'\p{Pd}]\p{L}[\p{L}\p{M}]*)*$/u.test(input.value.trim())) continue
+    input.setCustomValidity('Укажи одну часть ФИО буквами. Можно использовать дефис или апостроф.')
+    input.reportValidity()
+    throw new Error('Проверь поля ФИО.')
+  }
+  const name=inputs.map(input=>input.value.trim()).join(' ')
+  if (name.length>80) throw new Error('ФИО должно быть не длиннее 80 символов.')
+  return {name,noPatronymic}
+}
 function editProfileName(back) {
-  const content=show('Изменить имя',back)
+  const content=show('Изменить ФИО',back)
   const form=node('form','')
-  form.innerHTML='<label>Имя в группе<input name="name" required maxlength="80" autocomplete="name"></label>'+
-    '<p class="form-note">Укажи фамилию и имя, чтобы тебя могли найти в ведомости.</p>'+
-    '<button class="primary">Сохранить</button><small class="profile-error" role="status"></small>'
-  form.elements.name.value=group.name
+  form.append(fullNameFields(group.name),node('p','Эти данные используются в списке группы.'))
+  const save=node('button','Сохранить')
+  save.className='primary'
+  const status=node('small','')
+  status.className='profile-error'
+  status.setAttribute('role','status')
+  form.append(save,status)
   content.append(form)
   form.onsubmit=async event=>{
     event.preventDefault()
-    const button=event.submitter
-    button.disabled=true
-    const status=form.querySelector('[role=status]')
+    save.disabled=true
     status.textContent=''
     try {
-      const name=form.elements.name.value.trim().replace(/\s+/gu,' ')
-      if (!/\p{L}/u.test(name) || /\p{Cc}/u.test(name)) throw new Error('Укажи имя обычным текстом')
+      const fields=profileName(form)
       if (demo) {
-        group.name=name
-        group.studyMembers[group.uid]=name
+        group.name=fields.name
+        group.studyMembers[group.uid]=fields.name
       } else {
         const previous=group
-        const saved=await request('profile_name',{name})
+        const saved=await request('profile_name',fields)
         if (group?.id!==previous.id || demo) return
         if (saved.version>=group.version) group=saved
       }
+      render()
       if (form.isConnected && form.closest('dialog')?.open) {
         back()
-        notice('Имя сохранено')
+        notice('ФИО сохранено')
       }
     } catch (error) {
       status.textContent=error.message
-    } finally {button.disabled=false}
+    } finally {save.disabled=false}
   }
 }
 function openLessonPlan() {
@@ -1174,28 +1302,64 @@ function confirmCopyChange(command,batch) {
     'Из расписания исчезнут '+batch.count+' скопированных пар. Исходные пары сохранятся. Копии можно вернуть в течение 24 часов.':
     'В расписание вернутся '+batch.count+' пар, если все места ещё свободны.'),button,status)
 }
+function registrationMode() {
+  const create=registration.elements.mode.value==='create'
+  for (const [id,active] of [['joinFields',!create],['createFields',create]]) {
+    el(id).hidden=!active
+    for (const field of el(id).querySelectorAll('input')) field.disabled=!active
+  }
+  el('registerButton').textContent=create?'Создать группу':'Отправить заявку'
+  el('registrationError').hidden=true
+}
+function toggleRegistrationDemo() {
+  registrationDemo=!registrationDemo
+  render()
+  el(registrationDemo?'welcomeGuide':'menu').focus()
+}
+el('endRegistrationDemo').onclick=toggleRegistrationDemo
+for (const mode of registration.elements.mode) mode.onchange=registrationMode
+registrationMode()
 async function register(event) {
   event.preventDefault()
-  const values=Object.fromEntries(new FormData(event.target))
-  const command=event.submitter.value
-  if (command==='join') {
-    const raw=values.code.trim().replace(/^https:\/\/t\.me\/mezhduparie_pmr_bot\?startapp=join_/,'').replace('_','.')
-    if (!/^[a-f0-9-]{36}\.[a-f0-9-]{36}$/.test(raw)) return notice('Вставь код или ссылку от старосты целиком')
-    ;[values.groupId,values.code]=raw.split('.')
-  }
-  event.submitter.disabled=true
+  const errorLabel=el('registrationError')
+  const button=el('registerButton')
+  errorLabel.hidden=true
+  button.disabled=true
   const attempt=loadAttempt
   try {
+    const values=profileName(registration)
+    const fields=registration.elements
+    const command=fields.mode.value
+    if (registrationDemo) {
+      errorLabel.hidden=false
+      errorLabel.textContent='Демо: ФИО заполнено. В Telegram здесь отправится заявка или создастся группа.'
+      return
+    }
+    if (command==='join') {
+      const raw=fields.invite.value.trim().replace(/^https:\/\/t\.me\/mezhduparie_pmr_bot\?startapp=join_/,'').replace('_','.')
+      if (!/^[a-f0-9-]{36}\.[a-f0-9-]{36}$/.test(raw)) {
+        fields.invite.focus()
+        throw new Error('Вставь код или ссылку от старосты целиком.')
+      }
+      ;[values.groupId,values.code]=raw.split('.')
+    } else {
+      values.code=fields.groupCode.value
+      values.institution=fields.institution.value
+      values.timeZone=fields.timeZone.value
+    }
     const result=await request(command,values)
     if (attempt===loadAttempt) {
       group=result
       render()
     }
-  } catch(error) {if (attempt===loadAttempt) notice(error.message)}
-  finally {event.submitter.disabled=false}
+  } catch(error) {
+    if (attempt===loadAttempt) {
+      errorLabel.hidden=false
+      errorLabel.textContent=error.message
+    }
+  } finally {button.disabled=false}
 }
-el('signup').onsubmit=register
-el('create').onsubmit=register
+registration.onsubmit=register
 el('reload').onclick=start
 el('pilotSetup').onclick=groupSetup
 function notificationSettings(back) {
@@ -1276,6 +1440,9 @@ el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}
 el('close').onclick=()=>el('modal').close()
 el('menu').onclick=mainMenu
+el('deskStudy').onclick=()=>openStudy()
+el('deskAttendance').onclick=()=>openAttendance().list()
+el('deskSettings').onclick=()=>openGuide(mainMenu)
 el('welcomeGuide').onclick=()=>openGuide()
 el('startGuide').onclick=()=>{dismissGuide();openGuide()}
 el('skipGuide').onclick=dismissGuide
@@ -1453,8 +1620,11 @@ async function start() {
   group=undefined
   render()
   try {
-    const result=await request('load')
-    if (attempt===loadAttempt) group=result
+    const result=await request('load',{includeProfile:true})
+    if (attempt===loadAttempt) {
+      group=result.group
+      telegramPhoto=result.photo || ''
+    }
   } catch(error) {
     if (attempt===loadAttempt) loadIssue=error.message || 'Не удалось загрузить группу'
   } finally {
@@ -1465,10 +1635,13 @@ async function start() {
   }
 }
 el('retry').onclick=start
-el('mode').onclick=()=>{
+function toggleDemo() {
+  el('modal').close()
+  registrationDemo=false
   demo=!demo
   start()
 }
+el('mode').onclick=toggleDemo
 start()
 document.addEventListener('visibilitychange',refreshNextUp)
 setInterval(refreshNextUp,30000)
