@@ -12,9 +12,25 @@ import {nextUp} from './next-up.js?v=28'
 import {copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
   restoreScheduleCopy,undoScheduleCopy} from './schedule-copy.js?v=35'
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=29'
+import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
+document.documentElement.classList.toggle('telegram-app',Boolean(tg?.initData))
+const visualViewport=window.visualViewport
+function syncVisibleArea() {
+  const root=document.documentElement
+  if (!visualViewport || Math.abs(visualViewport.scale-1)>.02) {
+    root.style.removeProperty('--visual-height')
+    root.style.removeProperty('--visual-top')
+    return
+  }
+  root.style.setProperty('--visual-height',Math.floor(visualViewport.height)+'px')
+  root.style.setProperty('--visual-top',Math.round(visualViewport.offsetTop)+'px')
+}
+visualViewport?.addEventListener('resize',syncVisibleArea)
+visualViewport?.addEventListener('scroll',syncVisibleArea)
+syncVisibleArea()
 const api = 'https://ybnrwaftsqqybtbuysin.supabase.co/functions/v1/mezhduparie'
 const deviceTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 function localDate(timeZone=deviceTimeZone) {
@@ -41,7 +57,7 @@ let telegramPhoto=''
 tg?.ready()
 tg?.expand()
 const registration=el('registration')
-registration.elements.timeZone.value=deviceTimeZone
+el('registrationTimeZone').replaceWith(timeZoneField(deviceTimeZone))
 const registrationName=fullNameFields()
 el('registrationName').replaceWith(registrationName)
 const inviteParam=tg?.initDataUnsafe?.start_param || ''
@@ -243,6 +259,7 @@ function render() {
   const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
   el('month').textContent=month[0].toUpperCase()+month.slice(1)
   el('week').replaceChildren()
+  let activeDay
   weekdays.forEach((day,index)=>{
     const date=offset(monday(selected),index)
     const button=action(day,()=>{
@@ -255,17 +272,22 @@ function render() {
     dot.style.opacity=group.items.some(item=>item.date===date && (view!=='calendar' || item.kind==='event'))?1:0
     button.append(dot)
     button.classList.toggle('selected',selected===date)
+    if (selected===date) activeDay=button
     button.setAttribute('aria-pressed',String(selected===date))
     button.setAttribute('aria-label',fullDay.format(new Date(date)))
     if (today===date) {
       button.classList.add('current-day')
       button.setAttribute('aria-current','date')
-      const todayLabel=node('small','Сегодня')
-      todayLabel.className='current-day-label'
-      button.append(todayLabel)
     }
     el('week').append(button)
   })
+  if (activeDay && el('week').scrollWidth>el('week').clientWidth) {
+    const week=el('week')
+    const bounds=week.getBoundingClientRect()
+    const day=activeDay.getBoundingClientRect()
+    if (day.left<bounds.left) week.scrollLeft+=day.left-bounds.left-2
+    if (day.right>bounds.right) week.scrollLeft+=day.right-bounds.right+2
+  }
   el('heading').textContent=selected===today ? 'Сегодня, '+dateLabel(selected) : dateLabel(selected)
   const list=el('items')
   list.replaceChildren()
@@ -508,11 +530,11 @@ function scheduleSettings() {
 }
 function settings() {
   const content=show('Настройки группы',manage)
-  content.innerHTML='<form><label>Группа<input required maxlength="32" name="code"></label><label>Вуз или колледж<input maxlength="80" name="institution"></label><label>Часовой пояс<input required maxlength="80" name="timeZone" spellcheck="false"></label><label><span><input type="checkbox" name="open"> Принимать заявки</span></label><small>Если закрыть приём, выданные ссылки перестанут работать. Текущие заявки можно будет проверить.</small><button class="primary">Сохранить</button></form>'
+  content.innerHTML='<form><label>Группа<input required maxlength="32" name="code"></label><label>Вуз или колледж<input maxlength="80" name="institution"></label><div class="time-zone-slot"></div><label><span><input type="checkbox" name="open"> Принимать заявки</span></label><small>Если закрыть приём, выданные ссылки перестанут работать. Текущие заявки можно будет проверить.</small><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
   form.elements.code.value=group.code
   form.elements.institution.value=group.institution || ''
-  form.elements.timeZone.value=group.timeZone || deviceTimeZone
+  form.querySelector('.time-zone-slot').replaceWith(timeZoneField(group.timeZone || deviceTimeZone))
   form.elements.open.checked=group.invitesOpen !== false
   form.onsubmit=async event=>{
     event.preventDefault()
@@ -528,6 +550,31 @@ function settings() {
     } catch (error) { notice(error.message) }
     finally { event.submitter.disabled=false }
   }
+}
+function timeZoneField(current) {
+  const field=node('div','')
+  field.className='time-zone-field'
+  const label=node('label','Часовой пояс')
+  const select=node('select','')
+  select.name='timeZone'
+  select.required=true
+  for (const [section,zones] of timeZoneOptions(current,deviceTimeZone)) {
+    const group=node('optgroup','')
+    group.label=section
+    for (const {zone,label} of zones) group.append(new Option(label,zone))
+    select.append(group)
+  }
+  select.value=current
+  const hint=node('small','')
+  const updateOffset=()=>{
+    const offset=timeZoneOffset(select.value)
+    hint.textContent=(offset?offset+' сейчас · ':'')+'В этом поясе показываются пары и дедлайны.'
+  }
+  select.onchange=updateOffset
+  updateOffset()
+  label.append(select)
+  field.append(label,hint)
+  return field
 }
 function newsEditor(lesson,back) {
   const content=show(lesson?'Задание к паре':'Новое объявление',back)
@@ -1306,7 +1353,7 @@ function registrationMode() {
   const create=registration.elements.mode.value==='create'
   for (const [id,active] of [['joinFields',!create],['createFields',create]]) {
     el(id).hidden=!active
-    for (const field of el(id).querySelectorAll('input')) field.disabled=!active
+    for (const field of el(id).querySelectorAll('input, select')) field.disabled=!active
   }
   el('registerButton').textContent=create?'Создать группу':'Отправить заявку'
   el('registrationError').hidden=true
