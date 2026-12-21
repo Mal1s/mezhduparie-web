@@ -404,6 +404,14 @@ dialog #status {position:sticky;bottom:0;left:auto;transform:none;width:auto;mar
 }
 .application-actions .support-link {padding:10px 0}
 .application-inbox-summary {margin:0;padding:12px 14px;border-radius:12px;background:var(--accent-soft)}
+.quick-lesson-title {margin:0;font-weight:750}
+.quick-lesson-fields {display:grid;min-width:0;gap:12px}
+.quick-lesson-preview {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:8px}
+.quick-lesson-preview div {min-width:0;padding:12px;border-radius:14px;background:var(--field)}
+.quick-lesson-preview div:last-child {background:var(--accent-soft)}
+.quick-lesson-preview strong {color:var(--accent-strong)}
+.quick-lesson-preview p {margin:4px 0 0;overflow-wrap:anywhere}
+.quick-lesson-form [data-hint]:empty {display:none}
 #welcome .application-note {
   padding:12px 14px;border:1px solid var(--warning-border);border-radius:12px;
   background:var(--warning-bg);color:var(--warning-fg);

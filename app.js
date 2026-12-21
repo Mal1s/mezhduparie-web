@@ -9,10 +9,11 @@ import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp} from './next-up.js?v=28'
-import {copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
+import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
   restoreScheduleCopy,undoScheduleCopy} from './schedule-copy.js?v=35'
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=29'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
+import {prepareLessonChange} from './quick-lesson.js?v=43'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -146,11 +147,11 @@ function notice(text) {
   status.hidden=false
   timer=setTimeout(()=>status.hidden=true,4500)
 }
-async function request(action,fields={}) {
+async function request(action,fields={},expectedVersion=group?.version) {
   let response,result
   try {
     response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action,...fields,group:fields.groupId || group?.id,version:group?.version,initData:tg.initData})})
+      body:JSON.stringify({action,...fields,group:fields.groupId || group?.id,version:expectedVersion,initData:tg.initData})})
   } catch {throw new Error('Не удалось связаться с сервером. Проверь интернет и попробуй ещё раз.')}
   try {result=await response.json()}
   catch {throw new Error('Сервис временно недоступен. Попробуй ещё раз.')}
@@ -420,15 +421,107 @@ function freeDayCard(state) {
 }
 function itemDetails(item,linked,editable,canPublish) {
   const content=show(item.title)
+  const back=()=>itemDetails(item,linked,editable,canPublish)
   content.append(node('p',dateLabel(item.date)+' · '+period(item)),
     node('small',[formats[item.format],item.room,item.teacher,item.subgroup,item.cancelled && 'Отменено'].filter(Boolean).join(' · ')))
   if (item.description) content.append(node('p',item.description))
-  if (editable) content.append(action('Изменить запись',()=>editor(item,()=>itemDetails(item,linked,editable,canPublish))))
+  if (editable && item.kind==='lesson') {
+    const quick=action(item.cancelled?'Восстановить пару':'Перенос или отмена',()=>quickLessonChange(item,back))
+    quick.className='primary'
+    content.append(quick)
+  }
+  if (editable) content.append(action('Изменить запись',()=>editor(item,back)))
   if (item.kind==='lesson' && canPublish) content.append(action('Добавить задание',
     ()=>newsEditor(item,()=>itemDetails(item,linked,editable,canPublish))))
   if (item.kind==='lesson' && (demo || group.manager || !item.subgroup || item.subgroup===group.subgroup))
     content.append(action('Посещаемость',()=>openAttendance().pair(item,()=>itemDetails(item,linked,editable,canPublish))))
   for (const news of linked) content.append(newsCard(news))
+}
+function quickLessonChange(item,back,onSaved=openScheduleItem) {
+  const content=show('Замена пары',back)
+  const previous={...item}
+  const version=group.version
+  const groupId=group.id
+  const isDemo=demo
+  const title=node('p',item.title)
+  title.className='quick-lesson-title'
+  const form=node('form','')
+  form.className='quick-lesson-form'
+  form.innerHTML='<label>Что изменить<select name="mode"></select></label>'+
+    '<div class="quick-lesson-fields"><label>Дата<input name="date" type="date"></label>'+
+    '<div class="time-fields"><label>Начало<input name="time" type="time"></label>'+
+    '<label>Окончание<input name="endTime" type="time"></label></div>'+
+    '<label>Аудитория<input name="room" maxlength="100"></label></div>'+
+    '<div class="quick-lesson-preview"><div><strong>Было</strong><p data-preview="before"></p></div>'+
+    '<div><strong>Станет</strong><p data-preview="after"></p></div></div>'+
+    '<label class="attendance-opt-in"><input name="notify" type="checkbox" checked> Сообщить подписанным студентам в личку</label>'+
+    '<small class="form-note" data-hint></small><button class="primary">Сохранить</button>'+
+    '<small class="profile-error" role="status"></small>'
+  const fields=form.elements
+  const dateFields=form.querySelector('.quick-lesson-fields')
+  const save=form.querySelector('button')
+  const status=form.querySelector('[role=status]')
+  fields.mode.add(new Option(item.cancelled?'Восстановить пару':'Перенести пару или сменить аудиторию',item.cancelled?'restore':'move'))
+  fields.mode.add(new Option(item.cancelled?'Перенести и восстановить':'Отменить пару',item.cancelled?'move':'cancel'))
+  for (const key of ['date','time','endTime','room']) fields[key].value=item[key] || ''
+  const describe=lesson=>[dateLabel(lesson.date),period(lesson),lesson.room || 'Аудитория не указана',lesson.cancelled?'Отменена':'']
+    .filter(Boolean).join(' · ')
+  const draft=()=>prepareLessonChange(previous,{mode:fields.mode.value,date:fields.date.value,
+    time:fields.time.value,endTime:fields.endTime.value,room:fields.room.value,notify:fields.notify.checked})
+  form.querySelector('[data-preview=before]').textContent=describe(previous)
+  function preview() {
+    const {next,error}=draft()
+    dateFields.hidden=fields.mode.value!=='move'
+    form.querySelector('[data-preview=after]').textContent=next?describe(next):error
+    form.querySelector('[data-hint]').textContent=isDemo?'В демо сообщение не отправляется.':
+      next && (previous.date!==next.date || previous.time!==next.time || previous.endTime!==next.endTime || next.cancelled)?
+        'Если на эту пару открыт опрос, он закроется. Домашнее задание останется у пары.':''
+    save.disabled=!next
+  }
+  form.oninput=()=>{
+    status.textContent=''
+    preview()
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    const {next}=draft()
+    if (!next || save.disabled) return
+    save.disabled=true
+    const controls=form.querySelectorAll('input,select')
+    controls.forEach(control=>control.disabled=true)
+    status.textContent=''
+    try {
+      if (isDemo) {
+        if (hasConflict(group.items,next)) throw new Error('В это время уже есть другая пара.')
+        const index=group.items.findIndex(entry=>entry.id===next.id)
+        if (index<0) throw new Error('Эта пара больше не найдена.')
+        const {notify,...updated}=next
+        group.items[index]=updated
+        if (next.cancelled || previous.date!==next.date || previous.time!==next.time || previous.endTime!==next.endTime) {
+          const record=group.demoAttendance?.[next.id]
+          if (record) record.open=false
+        }
+      } else {
+        const saved=await request('save',next,version)
+        if (demo || group?.id!==groupId || saved.version<group.version) return
+        group=saved
+      }
+      selected=next.date
+      render()
+      if (form.isConnected && el('modal').open) {
+        const updated=group.items.find(entry=>entry.id===next.id)
+        if (updated) onSaved(updated)
+        const label=next.cancelled?'Пара отменена':previous.cancelled?'Пара восстановлена':'Замена сохранена'
+        notice(deliveryStatus(label,isDemo?null:group.delivery))
+      }
+    } catch (error) {status.textContent=error.message}
+    finally {
+      controls.forEach(control=>control.disabled=false)
+      preview()
+    }
+  }
+  content.append(title,form)
+  preview()
 }
 function openCalendarDay(date) {
   if (el('modal').open) el('modal').close()
@@ -749,7 +842,7 @@ function groupSetup(back) {
   const next=group.items.filter(item=>item.kind==='lesson' && !item.cancelled && item.date===offset(today,1))
     .sort((a,b)=>a.time.localeCompare(b.time))[0]
   if (next && (group.owner || demo)) {
-    if (group.owner) practice.append(action('Изменить завтрашнюю пару',()=>editor(next,resume,resume)))
+    if (group.owner) practice.append(action('Изменить завтрашнюю пару',()=>quickLessonChange(next,resume,resume)))
     practice.append(action('Открыть опрос завтрашней пары',()=>openAttendance(resume).pair(next,resume)))
   }
   if (demo && group.owner) {
