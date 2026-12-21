@@ -1,7 +1,7 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
 import {openScheduleImport} from './import-ui.js?v=29'
-import {showStudy} from './study-ui.js?v=32'
+import {showStudy} from './study-ui.js?v=36'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js'
 import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=32'
@@ -660,6 +660,7 @@ function manage(back) {
   const content=show('Группа · '+group.code,typeof back==='function'?back:mainMenu)
   content.append(node('p','Участников · '+group.count))
   if (group.owner) content.append(action('Настройки группы',settings))
+  if (group.owner) content.append(action('Настроить электронный журнал',editGradebookLink))
   if (group.owner && !demo) content.append(action('Подгруппы и звонки',scheduleSettings))
   if (group.owner && !demo) content.append(action('Общий чат Telegram',chatSettings))
   if (demo) {
@@ -731,6 +732,53 @@ function manage(back) {
         catch(error) {notice(error.message)}
       }))
     }
+  }
+}
+function gradebookLink(value) {
+  if (!value) return null
+  let url
+  try {url=new URL(value)} catch {return null}
+  if (url.protocol!=='https:' || url.username || url.password) return null
+  const link=node('a','')
+  link.className='gradebook-link'
+  link.href=url.href
+  link.target='_blank'
+  link.rel='noopener noreferrer'
+  const arrow=node('span','↗')
+  arrow.className='gradebook-arrow'
+  arrow.setAttribute('aria-hidden','true')
+  link.append(node('b','Электронный журнал'),node('small',url.hostname),arrow)
+  return link
+}
+function editGradebookLink() {
+  const content=show('Электронный журнал',manage)
+  const form=node('form','')
+  form.innerHTML='<label>Адрес журнала<input type="url" name="url" maxlength="500" inputmode="url" placeholder="https://" spellcheck="false"></label>'+
+    '<p class="form-note">Укажи адрес страницы входа в журнал. Ссылку увидят только участники группы. Чтобы убрать её, очисти поле и сохрани.</p>'+
+    '<button class="primary">Сохранить</button><small role="status"></small>'
+  const input=form.elements.url
+  input.value=group.gradebookUrl || ''
+  content.append(form)
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    const url=input.value.trim()
+    const status=form.querySelector('[role=status]')
+    status.textContent=''
+    if (url && !gradebookLink(url)) {
+      status.textContent='Укажи HTTPS-адрес журнала без логина и пароля в ссылке.'
+      return
+    }
+    const button=event.submitter
+    input.disabled=button.disabled=true
+    try {
+      if (demo) group.gradebookUrl=url?new URL(url).href:''
+      else group=await request('gradebook_link',{url})
+      if (form.isConnected && el('modal').open) {
+        manage()
+        notice(url?'Ссылка на журнал сохранена':'Ссылка на журнал убрана')
+      }
+    } catch (error) {status.textContent=error.message}
+    finally {input.disabled=button.disabled=false}
   }
 }
 function supportLink() {
@@ -870,7 +918,10 @@ function openProfile(back) {
   links.append(action('Мои оценки',()=>openStudy({personal:true,back:returnTo})),
     action('Моя посещаемость',()=>openAttendance().report({personal:true},returnTo)),
     action('Мои уведомления',()=>notificationSettings(returnTo)))
-  content.append(identity,info,action('Изменить имя',()=>editProfileName(returnTo)),links,supportLink())
+  content.append(identity,info,action('Изменить имя',()=>editProfileName(returnTo)),links)
+  const journal=gradebookLink(group.gradebookUrl)
+  if (journal) content.append(journal)
+  content.append(supportLink())
 }
 function editProfileName(back) {
   const content=show('Изменить имя',back)
@@ -939,7 +990,7 @@ function openFollowups() {
     }})
 }
 function openStudy({personal=false,back=mainMenu}={}) {
-  showStudy({show,node,action,notice,back,personal,contact:openLeaderMail,
+  showStudy({show,node,action,notice,back,personal,contact:openLeaderMail,gradebookLink,
     group:()=>!demo ? group : {...group,manager:group.owner,studyMembers:group.owner?group.studyMembers:{},
       study:group.study.map(term=>({...term,grades:term.grades.filter(row=>group.owner || row.student===group.uid)
         .map(({history,...row})=>row)}))},

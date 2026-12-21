@@ -27,7 +27,7 @@ export function personalStudy(snapshot) {
     study:(snapshot.study || []).map(term=>({...term,grades:term.grades.filter(grade=>grade.student===snapshot.uid)}))}
 }
 
-export function showStudy({show,node,action,group:groupData,back,save,preview,history,notice,contact,personal=false}) {
+export function showStudy({show,node,action,group:groupData,back,save,preview,history,notice,contact,gradebookLink,personal=false}) {
   const group=()=>personal?personalStudy(groupData()):groupData()
   const snapshot=group()
   const terms=snapshot.study || []
@@ -39,6 +39,8 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     const snapshot=group()
     const terms=snapshot.study || []
     const content=show(personal?'Мои оценки':'Учёба и архив',back)
+    const journal=gradebookLink?.(snapshot.gradebookUrl)
+    if (journal) content.append(journal)
     if (!terms.length) content.append(node('p','Семестров с оценками пока нет.'))
     if (snapshot.owner && snapshot.id && !terms.some(term=>!term.closedAt)) {
       content.append(action('Начать семестр',()=>form('Новый семестр',
@@ -55,6 +57,8 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     const term=current.study.find(term=>term.id===id)
     const panel=show(fromProfile?'Мои оценки':term.name,fromProfile?back:goBack)
     if (fromProfile) {
+      const journal=gradebookLink?.(current.gradebookUrl)
+      if (journal) panel.append(journal)
       panel.append(node('small',term.name))
       if (current.study.length>1) panel.append(action('Все семестры',goBack))
     }

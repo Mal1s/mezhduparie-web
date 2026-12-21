@@ -286,6 +286,13 @@ input[type=checkbox] {width:auto}
 .profile-facts dd {font-size:14px;font-weight:650;margin:2px 0 0;overflow-wrap:anywhere}
 .profile-error {color:#8f2032}
 .profile-error:empty {display:none}
+.gradebook-link {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:10px 12px;
+  min-height:44px;background:var(--accent-soft);color:var(--accent);border-radius:12px;
+  text-decoration:none;overflow-wrap:anywhere;
+}
+.gradebook-link small {grid-column:1}
+.gradebook-arrow {grid-row:1/3;grid-column:2;align-self:center}
 @media (max-width:380px) {
   .masthead {padding-inline:8px}
   .masthead strong {gap:5px;font-size:15px}
