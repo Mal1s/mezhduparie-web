@@ -27,12 +27,15 @@ export function personalStudy(snapshot) {
     study:(snapshot.study || []).map(term=>({...term,grades:term.grades.filter(grade=>grade.student===snapshot.uid)}))}
 }
 
-export function showStudy({show,node,action,group:groupData,back,save,preview,history,notice,contact,gradebookLink,personal=false}) {
+export function showStudy({show,node,action,group:groupData,back,save,preview,history,notice,contact,gradebookLink,
+  personal=false,enterGrades=false}) {
   const group=()=>personal?personalStudy(groupData()):groupData()
   const snapshot=group()
   const terms=snapshot.study || []
   const active=terms.find(term=>!term.closedAt)
-  if (personal && active) viewTerm(active.id,true)
+  if (enterGrades && snapshot.manager && active)
+    openGradeGrid({show,node,action,group,save,preview,notice,termId:active.id,back})
+  else if (personal && active) viewTerm(active.id,true)
   else goBack()
 
   function goBack() {

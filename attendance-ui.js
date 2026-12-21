@@ -346,10 +346,13 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
 
 export function demoAttendance(action,fields,group,today) {
   const examples=group.demoAttendance ??= {}
-  const roster=[{id:'sample1',name:'Ты'},{id:'sample2',name:'Даша Орлова'},{id:'sample3',name:'Артём Ким'}]
+  const canManage=group.manager ?? group.owner
+  const people=group.studyMembers || {sample1:'Ты',sample2:'Даша Орлова',sample3:'Артём Ким'}
+  const roster=Object.entries(people).map(([id,name])=>({id,name}))
+  const canSee=lesson=>canManage || !lesson.subgroup || lesson.subgroup===group.subgroup
   const now=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',hourCycle:'h23',
     timeZone:group.timeZone}).format(new Date())
-  const automatic={canEdit:group.owner,lead:group.attendanceLead || 0}
+  const automatic={canEdit:canManage,lead:group.attendanceLead || 0}
   if (action==='attendance_auto_settings') {
     group.attendanceLead=fields.lead
     return {attendance:{automatic:{...automatic,lead:fields.lead}}}
@@ -375,12 +378,14 @@ export function demoAttendance(action,fields,group,today) {
     const scale=period==='sample-term'?5:['month','lastMonth'].includes(period)?4:period==='lastWeek'?2:1
     const from=start.toISOString().slice(0,10)
     const to=end.toISOString().slice(0,10)
-    const rows=[
-      {name:'Ты',present:6,late:1,absent:0,excused:1,unmarked:1},
-      {name:'Даша Орлова',present:7,late:1,absent:1,excused:0,unmarked:0},
-      {name:'Артём Ким',present:5,late:1,absent:2,excused:0,unmarked:1}
-    ].map(({name,...counts})=>({name,...Object.fromEntries(Object.entries(counts).map(([mark,value])=>[mark,value*scale]))}))
-    const manager=group.owner && fields.personal!==true
+    const seed=[
+      {present:6,late:1,absent:0,excused:1,unmarked:1},
+      {present:7,late:1,absent:1,excused:0,unmarked:0},
+      {present:5,late:1,absent:2,excused:0,unmarked:1}
+    ]
+    const rows=roster.map(({id,name},index)=>({id,name,
+      ...Object.fromEntries(Object.entries(seed[index%seed.length]).map(([mark,value])=>[mark,value*scale]))}))
+    const manager=canManage && fields.personal!==true
     const selected=manager?rows:[rows[0]]
     const people=fields.subgroup==='Подгруппа 1'?selected.slice(0,2):fields.subgroup==='Подгруппа 2'?selected.slice(-1):selected
     const filtered=fields.subject?people.map(row=>({...row,late:0,absent:Math.min(row.absent,1),present:Math.min(row.present,3)})):people
@@ -391,7 +396,7 @@ export function demoAttendance(action,fields,group,today) {
     const journal=[]
     let markedLessons=0
     for (const lesson of group.items || []) {
-      if (lesson.cancelled || lesson.date<from || lesson.date>to) continue
+      if (lesson.cancelled || !canSee(lesson) || lesson.date<from || lesson.date>to) continue
       const facts=examples[lesson.id]?.facts
       if (!facts || !Object.values(facts).some(Boolean)) continue
       const status=facts.sample1
@@ -406,8 +411,7 @@ export function demoAttendance(action,fields,group,today) {
       if (fields.subject && lesson.title!==fields.subject) continue
       markedLessons++
       if (manager) for (const row of filtered) {
-        const student=roster.find(person=>person.name===row.name)
-        const mark=facts[student?.id]
+        const mark=facts[row.id]
         if (mark) row[mark]++
       }
       else if (status) journal.push({date:lesson.date,time:lesson.time,status})
@@ -424,19 +428,23 @@ export function demoAttendance(action,fields,group,today) {
         (journal.length?journal:['Математика','Информатика'].includes(fields.subject)?
           [{date:to,time:'10:15',status:fields.subject==='Математика'?'absent':'present'}]:[]):[]}}
   }
-  if (!fields.lessonId) return {attendance:{manager:group.owner,automatic,lessons:group.items
-    .filter(item=>item.kind==='lesson' && item.date===today).map(item=>({...item,open:!!examples[item.id]?.open,
+  if (!fields.lessonId) return {attendance:{manager:canManage,automatic,lessons:group.items
+    .filter(item=>canSee(item) && item.kind==='lesson' && (item.date===today || examples[item.id]?.polled))
+    .sort((a,b)=>a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
+    .map(item=>({...item,open:!!examples[item.id]?.open,
       fact:examples[item.id]?.facts.sample1,answer:examples[item.id]?.answer?.status}))}}
   const lesson=group.items.find(item=>item.id===fields.lessonId)
+  if (!lesson || !canSee(lesson)) throw new Error('Пара недоступна')
   const example=examples[lesson.id] ??= {answers:{},facts:{},open:false,polled:false}
   if (action==='attendance_open') Object.assign(example,{open:true,polled:true,answer:null})
   if (action==='attendance_close') example.open=false
   if (action==='attendance_answer') example.answer={...example.answer,status:fields.status}
   if (action==='attendance_comment') example.answer={...example.answer,comment:fields.comment.trim()}
   if (action==='attendance_record') Object.assign(example.facts,fields.entries)
-  return {attendance:{lesson,manager:group.owner,member:true,...example,fact:example.facts.sample1,
+  return {attendance:{lesson,manager:canManage,member:!lesson.subgroup || lesson.subgroup===group.subgroup,
+    open:example.open,polled:example.polled,answer:example.answer,fact:example.facts.sample1,
     canOpen:!lesson.cancelled && !example.open && now<lesson.date+' '+lesson.time,revision:0,
     canRecord:!lesson.cancelled && now>=lesson.date+' '+(lesson.endTime || lesson.time),
-    students:roster.map(student=>({...student,answer:student.id==='sample1'?example.answer:example.answers[student.id],
-      fact:example.facts[student.id] || ''}))}}
+    students:canManage?roster.map(student=>({...student,answer:student.id==='sample1'?example.answer:example.answers[student.id],
+      fact:example.facts[student.id] || ''})):[]}}
 }

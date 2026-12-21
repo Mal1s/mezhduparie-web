@@ -1,10 +1,10 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
 import {openScheduleImport} from './import-ui.js?v=40'
-import {showStudy} from './study-ui.js?v=36'
+import {showStudy} from './study-ui.js?v=44'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=40'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=44'
 import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -14,6 +14,7 @@ import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recor
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=29'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
 import {prepareLessonChange} from './quick-lesson.js?v=43'
+import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=44'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -93,41 +94,7 @@ tg?.onEvent?.('themeChanged',applyTheme)
 systemTheme.addEventListener('change',applyTheme)
 applyTheme()
 
-function example() {
-  const items = []
-  const subjects = ['Линейная алгебра','История','Информатика','Английский язык','Экономика']
-  for (let day=-7;day<=7;day++) {
-    const date=offset(today,day)
-    if (new Date(date).getUTCDay() === 0 && day !== 0) continue
-    for (let index=0;index<3;index++) {
-      items.push({id:date+index,date,kind:'lesson',time:['08:30','10:10','12:00'][index],
-        endTime:['10:00','11:40','13:30'][index],format:['lecture','practice','lab'][index],
-        title:subjects[(day+10+index)%5],room:['Ауд. 312','Ауд. 204','Корпус Б · 105'][index],
-        description:index===0?'Возьми конспект с прошлой пары.':'',
-        cancelled:day===1 && index===1})
-    }
-  }
-  items.push({id:'due',date:offset(today,1),time:'16:00',kind:'event',title:'Сдать лабораторную № 3',
-    room:'Информатика · до 16:00',urgent:true,newsType:'homework'})
-  return {code:'ИВТ-21',name:'Участник демогруппы',owner:true,items,requests:{sample4:'Соколова Алина Игоревна'},count:24,
-    uid:'sample1',studyMembers:{sample1:'Ты',sample2:'Даша Орлова',sample3:'Артём Ким'},
-    study:[{id:'sample-term',name:'Прошлый семестр',closedAt:1,grades:[
-      {student:'sample1',subject:'Математика',title:'Итог',value:'9',scale:'10'},
-      {student:'sample1',subject:'Информатика',title:'Лабораторная № 3',value:'Зачёт',scale:'pass'}
-    ]},{id:'sample-current',name:'Текущий семестр',
-      automaticRules:[{id:'sample-rule',subject:'Математика',
-        criteria:'Сдать все самостоятельные работы и набрать не менее 8 из 10 за итоговую контрольную.',
-        source:'Преподаватель на первой паре (пример)'}],grades:[
-      {student:'sample2',subject:'Математика',title:'Контрольная № 1',value:'8',scale:'10'},
-      {student:'sample1',subject:'Математика',title:'Контрольная № 1',value:'9',scale:'10',recordedAt:Date.parse(offset(today,-6))},
-      {student:'sample1',subject:'Математика',title:'Самостоятельная № 2',value:'8',scale:'10',recordedAt:Date.parse(offset(today,-3))},
-      {student:'sample1',subject:'Математика',title:'Устный ответ',value:'5',scale:'5',recordedAt:Date.parse(offset(today,-1))},
-      {student:'sample2',subject:'Математика',title:'Итог по предмету',value:'9',scale:'10',kind:'result',basis:'automatic'}
-    ]}],
-    news:[{title:'Лабораторная № 3',type:'homework',text:'Загрузи работу в личный кабинет до 16:00.',
-      urgent:true,eventId:'due',lessonId:today+'2',lessonTitle:'Информатика'}]}
-}
-const sample = example()
+let sample=createDemoGroup(today,deviceTimeZone)
 const roleNames={student:'Студент',helper:'Помощник',deputy:'Заместитель'}
 const groupRole=group=>group.owner?'Староста':roleNames[group.role] || 'Студент'
 const newsTypes={notice:'Объявление',homework:'Домашнее задание',test:'Контрольная',project:'Проект',material:'Материалы'}
@@ -188,6 +155,7 @@ function newsCard(item) {
 }
 function show(title,back) {
   const heading=el('dialogTitle')
+  el('modal').classList.remove('work-dialog')
   heading.textContent=title
   el('back').hidden=!back
   el('back').onclick=back || null
@@ -234,12 +202,13 @@ function render() {
   el('info').textContent=demo && !registrationDemo ?
     'Демогруппа · Можно менять пары и добавлять события. Обновление страницы сбросит изменения.' : ''
   if (!group || unavailable) return
-  const editable=demo ? group.owner : group.canEdit
-  const canPublish=demo ? group.owner : group.manager
+  const editable=group.canEdit
+  const canPublish=group.manager
+  const boardItems=visibleBoardItems()
   for (const section of ['schedule','calendar','news'])
     el(section+'Tab').setAttribute('aria-pressed',String(section===view))
-  el('manage').hidden=!group.manager && !demo
-  el('manage').textContent=demo && !group.owner ? 'Роль в демо' : 'Управление'
+  el('workspace').hidden=!editable
+  el('examples').hidden=!demo
   const pendingCount=canReviewApplications()?Object.keys(group.requests).length:0
   el('applicationsShortcut').hidden=!pendingCount
   el('applicationsShortcut').textContent='Заявки · '+pendingCount
@@ -248,11 +217,7 @@ function render() {
   el('add').textContent={schedule:'＋ Добавить пару',calendar:'＋ Событие',news:'＋ Объявление'}[view]
   el('weekCard').hidden=view==='news'
   el('upcoming').hidden=view!=='calendar'
-  el('importSchedule').hidden=view!=='schedule' || !editable
-  const weekStart=monday(selected)
-  const weekEnd=offset(weekStart,6)
-  el('copyDay').hidden=view!=='schedule' || !editable ||
-    !group.items.some(item=>item.date>=weekStart && item.date<=weekEnd && item.kind==='lesson' && !item.cancelled)
+  el('scheduleTools').hidden=view!=='schedule' || !editable
   el('group').textContent=[group.institution,group.code,
     groupRole(group),group.subgroup].filter(Boolean).join(' · ')
   renderNextUp()
@@ -260,8 +225,9 @@ function render() {
     el('heading').textContent='Объявления'
     const list=el('items')
     list.replaceChildren()
-    if (!group.news?.length) list.append(node('p','Объявлений пока нет.'))
-    for (const item of group.news || []) list.append(newsCard(item))
+    const news=visibleBoardNews()
+    if (!news.length) list.append(node('p','Объявлений пока нет.'))
+    for (const item of news) list.append(newsCard(item))
     return
   }
   const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
@@ -277,7 +243,7 @@ function render() {
     })
     button.append(node('b',Number(date.slice(8))))
     const dot=node('em','')
-    dot.style.opacity=group.items.some(item=>item.date===date && (view!=='calendar' || item.kind==='event'))?1:0
+    dot.style.opacity=boardItems.some(item=>item.date===date && (view!=='calendar' || item.kind==='event'))?1:0
     button.append(dot)
     button.classList.toggle('selected',selected===date)
     if (selected===date) activeDay=button
@@ -299,11 +265,11 @@ function render() {
   el('heading').textContent=selected===today ? 'Сегодня, '+dateLabel(selected) : dateLabel(selected)
   const list=el('items')
   list.replaceChildren()
-  const items=group.items.filter(item=>item.date===selected && (view!=='calendar' || item.kind==='event'))
+  const items=boardItems.filter(item=>item.date===selected && (view!=='calendar' || item.kind==='event'))
     .sort((a,b)=>a.time.localeCompare(b.time))
   if (view==='calendar' && !items.length) list.append(node('p','На этот день нет событий.'))
   if (view==='schedule') {
-    const state=freeDayState({date:selected,today,items,hasSchedule:group.items.some(item=>item.kind==='lesson')})
+    const state=freeDayState({date:selected,today,items,hasSchedule:boardItems.some(item=>item.kind==='lesson')})
     if (state) list.append(freeDayCard(state))
   }
   for (const item of items) {
@@ -349,12 +315,19 @@ function render() {
     list.append(row)
   }
 }
+function visibleBoardItems() {
+  return !demo || group.canEdit ? group.items : group.items.filter(item=>!item.subgroup || item.subgroup===group.subgroup)
+}
+function visibleBoardNews() {
+  const news=group.news || []
+  return !demo || group.manager ? news : news.filter(item=>!item.subgroup || item.subgroup===group.subgroup)
+}
 function linkedNews(item) {
   const field=item.kind==='event'?'eventId':'lessonId'
-  return (group.news || []).filter(news=>news[field]===item.id)
+  return visibleBoardNews().filter(news=>news[field]===item.id)
 }
 function openScheduleItem(item) {
-  itemDetails(item,linkedNews(item),demo ? group.owner : group.canEdit,demo ? group.owner : group.manager)
+  itemDetails(item,linkedNews(item),group.canEdit,group.manager)
 }
 function renderNextUp() {
   const section=el('nextUp')
@@ -362,7 +335,7 @@ function renderNextUp() {
     section.hidden=true
     return
   }
-  const {lesson,inProgress,deadline}=nextUp(group.items,group.news || [],{
+  const {lesson,inProgress,deadline}=nextUp(visibleBoardItems(),visibleBoardNews(),{
     timeZone:group.timeZone || deviceTimeZone,subgroup:group.subgroup})
   const cards=el('nextUpItems')
   section.hidden=!lesson && !deadline
@@ -433,7 +406,7 @@ function itemDetails(item,linked,editable,canPublish) {
   if (editable) content.append(action('Изменить запись',()=>editor(item,back)))
   if (item.kind==='lesson' && canPublish) content.append(action('Добавить задание',
     ()=>newsEditor(item,()=>itemDetails(item,linked,editable,canPublish))))
-  if (item.kind==='lesson' && (demo || group.manager || !item.subgroup || item.subgroup===group.subgroup))
+  if (item.kind==='lesson' && (group.manager || !item.subgroup || item.subgroup===group.subgroup))
     content.append(action('Посещаемость',()=>openAttendance().pair(item,()=>itemDetails(item,linked,editable,canPublish))))
   for (const news of linked) content.append(newsCard(news))
 }
@@ -533,7 +506,7 @@ function openCalendarDay(date) {
 el('upcoming').onclick=()=>{
   const content=show('Ближайшие события')
   const limit=offset(today,30)
-  const events=group.items.filter(item=>item.kind==='event' && !item.cancelled &&
+  const events=visibleBoardItems().filter(item=>item.kind==='event' && !item.cancelled &&
     item.date>=today && item.date<=limit).sort((a,b)=>
       (a.date+a.time).localeCompare(b.date+b.time))
   if (!events.length) content.append(node('p','На ближайшие 30 дней событий пока нет.'))
@@ -816,15 +789,15 @@ function groupSetup(back) {
   intro.className='pilot-intro'
   content.append(intro)
   const lessons=step(1,'Добавь расписание','Загрузи PDF, фото или таблицу. В черновике проверь время и отметь нужные строки.',!demo && state.schedule)
-  if (!demo || group.owner) lessons.append(
+  if (group.canEdit) lessons.append(
     action('Открыть импорт',()=>{view='schedule';scheduleImport(resume,resume)}),
     action('Добавить пару вручную',()=>{view='schedule';editor({},resume,resume)}))
   const members=step(2,demo?'Попробуй обе роли':'Пригласи студента',demo?
-    'Студент видит свои пары, ответы и отметки. Сейчас в демо ты '+(group.owner?'староста.':'студент.'):
+    'Роль в демо · '+groupRole(group)+'.':
     state.pending?'Заявок на рассмотрении: '+state.pending+'.':'Отправь студенту одноразовую ссылку и одобри его заявку.',!demo && state.joined)
-  if (demo && group.owner && state.pending) members.append(action('Открыть заявки в демо',()=>applicationInbox(resume)))
+  if (demo && group.manager && state.pending) members.append(action('Открыть заявки в демо',()=>applicationInbox(resume)))
   if (demo) members.append(action(group.owner?'Посмотреть как студент':'Стать старостой',()=>{
-    group.owner=!group.owner
+    selectDemoRole(group,group.owner?'student':'owner')
     render()
     resume()
   }))
@@ -841,11 +814,11 @@ function groupSetup(back) {
     'Измени аудиторию с уведомлением о замене. Затем открой опрос до начала пары и проверь ответ студента.')
   const next=group.items.filter(item=>item.kind==='lesson' && !item.cancelled && item.date===offset(today,1))
     .sort((a,b)=>a.time.localeCompare(b.time))[0]
-  if (next && (group.owner || demo)) {
-    if (group.owner) practice.append(action('Изменить завтрашнюю пару',()=>quickLessonChange(next,resume,resume)))
+  if (next && (group.manager || demo)) {
+    if (group.canEdit) practice.append(action('Изменить завтрашнюю пару',()=>quickLessonChange(next,resume,resume)))
     practice.append(action('Открыть опрос завтрашней пары',()=>openAttendance(resume).pair(next,resume)))
   }
-  if (demo && group.owner) {
+  if (demo && group.manager) {
     const finished=group.items.filter(item=>item.kind==='lesson' && !item.cancelled && item.date<today)
       .sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))[0]
     if (finished) practice.append(action('Отметить завершённую пару',()=>openAttendance(resume).pair(finished,resume)))
@@ -857,6 +830,15 @@ function groupSetup(back) {
 
 function invitation(back) {
   const content=show('Приглашение студента',back)
+  if (demo) {
+    const example='12345678-1234-1234-1234-123456789abc.abcdefab-1234-1234-1234-123456789abc'
+    const card=node('div','')
+    card.className='pilot-step invite-code'
+    card.append(node('strong','Пример кода'),node('code',example),
+      node('small','В рабочей группе код действует 24 часа и подходит для одной заявки. Этот пример подходит только для просмотра.'))
+    content.append(card)
+    return
+  }
   const status=node('small','')
   status.setAttribute('role','status')
   let link
@@ -905,7 +887,7 @@ function invitation(back) {
 }
 
 function canReviewApplications() {
-  return !!(demo?group?.owner:group?.manager)
+  return !!group?.manager
 }
 
 function manage(back) {
@@ -920,8 +902,10 @@ function manage(back) {
   if (group.owner && !demo) content.append(action('Подгруппы и звонки',scheduleSettings))
   if (group.owner && !demo) content.append(action('Общий чат Telegram',chatSettings))
   if (demo) {
+    if (group.manager) content.append(action('Пригласить студента',()=>invitation(()=>manage(back))),
+      action('Пример общего чата',()=>demoCommonChat(()=>manage(back))))
     content.append(action(group.owner?'Посмотреть как студент':'Стать старостой',()=>{
-      group.owner=!group.owner
+      selectDemoRole(group,group.owner?'student':'owner')
       el('modal').close()
       render()
     }))
@@ -972,6 +956,17 @@ function manage(back) {
       }
     }
   }
+}
+function demoCommonChat(back) {
+  const content=show('Пример общего чата',back)
+  content.append(node('p','В подключённом чате команды /today и /tomorrow показывают пары всей группы. /news показывает объявления, которые староста выбрала для общего чата.'),
+    node('small','Демо · Сообщения в Telegram не отправляются.'))
+  const sample=visibleBoardItems().filter(item=>item.kind==='lesson' && item.date===today && !item.subgroup && !item.cancelled)
+  const card=node('article','')
+  card.className='study-entry'
+  card.append(node('strong','Сегодня · '+group.code),
+    ...sample.map(item=>node('p',period(item)+' · '+item.title+' · '+item.room)))
+  content.append(card)
 }
 
 function applicationInbox(back=manage) {
@@ -1105,7 +1100,6 @@ function renderGuideIntro() {
   el('guideIntroText').textContent=group.owner?
     'Покажем, как добавить расписание, пригласить группу и распределить роли.':
     'Покажем, где расписание, дедлайны и личные настройки.'
-  el('pilotSetup').hidden=visible || demo || !group.owner || groupSetupState(group).complete
 }
 function dismissGuide() {
   const key=welcomeGuideKey(group,demo)
@@ -1157,6 +1151,127 @@ function openGuideBoard(section) {
   render()
   el(section+'Tab').focus()
 }
+function taskGroup(content,title,entries) {
+  const grid=node('div','')
+  grid.className='work-grid'
+  for (const [label,detail,run] of entries) {
+    const button=action('',run)
+    button.className='work-task'
+    const name=node('strong',label)
+    button.append(name)
+    if (detail) button.append(node('small',detail))
+    button.setAttribute('aria-label',label)
+    grid.append(button)
+  }
+  if (grid.childElementCount) content.append(node('h3',title),grid)
+}
+function workScreen(title,back) {
+  const content=show(title,back)
+  el('modal').classList.add('work-dialog')
+  return content
+}
+function scheduleWork(back=workspacePanel) {
+  if (!group.canEdit) return
+  const content=workScreen('Инструменты расписания',back)
+  const here=()=>scheduleWork(back)
+  const tasks=[
+    ['Импорт расписания','Фото, PDF, таблица или текст',()=>{view='schedule';scheduleImport(here)}],
+    ['Добавить пару','Дата, время и аудитория',()=>{view='schedule';editor({},here)}]
+  ]
+  const hasDay=group.items.some(item=>item.date===selected && item.kind==='lesson' && !item.cancelled)
+  const weekStart=monday(selected)
+  if (group.items.some(item=>item.date>=weekStart && item.date<=offset(weekStart,6) && item.kind==='lesson' && !item.cancelled))
+    tasks.push(['Копировать пары','Перенести выбранные пары на другой день или неделю',()=>openScheduleCopy(!hasDay,here)])
+  if (group.manager) {
+    tasks.push(['История копирования','Отменить или вернуть последний пакет',()=>copyHistory(here)])
+    tasks.push(['История импорта','Проверить или восстановить последний импорт',()=>importHistory(here)])
+  }
+  taskGroup(content,'Расписание',tasks)
+}
+function workspacePanel(back=mainMenu) {
+  if (!group.canEdit) return
+  const content=workScreen('Рабочий стол',typeof back==='function'?back:mainMenu)
+  const here=()=>workspacePanel(back)
+  const quick=[
+    ['Добавить пару','Выбранный день · '+dateLabel(selected),()=>{view='schedule';editor({},here)}],
+    ['Импорт и копирование','Загрузить файл или повторить расписание',()=>scheduleWork(here)]
+  ]
+  if (group.manager) quick.push(['Объявление','Сообщить группе или поставить срок',()=>newsEditor(null,here)])
+  taskGroup(content,'Быстрые действия',quick)
+  if (group.manager) {
+    const students=Object.keys(group.requests).length
+    const learning=[
+      ['Посещаемость','Опросы, отметки и отчёты',()=>openAttendance(here).list()],
+      ['Внести оценки','Ведомость текущего семестра',()=>openStudy({back:here,enterGrades:true})],
+      ['Оценки и архив','Итоги, семестры и PDF',()=>openStudy({back:here})],
+      ['План занятий','Проведённые пары и остаток',()=>openLessonPlan(here)]
+    ]
+    if (group.owner) learning.push(['Учебные долги','Открытые и закрытые работы',()=>openFollowups(here)])
+    taskGroup(content,'Учёба',learning)
+    const groupTasks=[
+      ['Заявки на вступление',students?'На рассмотрении · '+students:'Проверить новые заявки',()=>applicationInbox(here)],
+      ['Управление группой','Настройки и права участников',()=>manage(here)]
+    ]
+    if (group.invitesOpen) groupTasks.splice(1,0,['Пригласить студента','Одноразовая ссылка и код',()=>invitation(here)])
+    else if (group.owner) groupTasks.splice(1,0,['Приём заявок закрыт','Настройки приглашений',settings])
+    if (group.owner) groupTasks.push(
+      ['Письма старосте','Ответить на личные вопросы',()=>openLeaderMail(undefined,here)],
+      [demo?'Пробный запуск':'Первый запуск группы','Расписание, приглашение и проверка лички',()=>groupSetup(here)]
+    )
+    taskGroup(content,'Группа',groupTasks)
+  }
+}
+function examplePanel(back=mainMenu) {
+  if (!demo) return
+  const content=workScreen('Все примеры',typeof back==='function'?back:mainMenu)
+  const here=()=>examplePanel(back)
+  const role=node('label','Роль в демо')
+  const select=node('select','')
+  for (const [value,name] of Object.entries(guideRoles)) select.add(new Option(name,value))
+  select.value=group.role
+  select.onchange=()=>{
+    selectDemoRole(group,select.value)
+    render()
+    here()
+    notice('Роль в демо · '+groupRole(group))
+  }
+  role.append(select)
+  content.append(role)
+  taskGroup(content,'Студент',[
+    ['Расписание и замены','Пары, задания и отменённая запись',()=>openGuideBoard('schedule')],
+    ['Календарь','Дедлайны, контрольная и встреча',()=>openGuideBoard('calendar')],
+    ['Объявления','Задание, материалы и новости группы',()=>openGuideBoard('news')],
+    ['Мои оценки','Контрольные, итоги и прошлые семестры',()=>openStudy({personal:true,back:here})],
+    ['Моя посещаемость','Отметки и отчёт за период',()=>openAttendance(here).report({personal:true},here)],
+    [group.owner?'Письма старосте':'Написать старосте','Вопрос и пример ответа',()=>openLeaderMail(undefined,here)]
+  ])
+  const practice=[
+    ['Пробный запуск','Пройти смену, опрос и проверку лички',()=>groupSetup(here)],
+    ['Пробные файлы','CSV посещаемости и PDF оценок',()=>demoFiles(here)],
+    ['Пример регистрации','ФИО, код приглашения и создание группы',()=>{
+      el('modal').close()
+      toggleRegistrationDemo()
+    }]
+  ]
+  const free=[...Array(15).keys()].map(day=>offset(today,day))
+    .find(date=>!visibleBoardItems().some(item=>item.date===date))
+  if (free) practice.push(['Свободный день','Как выглядит расписание без пар',()=>{
+    openGuideBoard('schedule')
+    selected=free
+    render()
+  }])
+  if (group.canEdit) practice.unshift(['Рабочий стол','Инструменты текущей роли',()=>workspacePanel(here)])
+  taskGroup(content,'Попробовать самому',practice)
+  content.append(action('Вернуть исходные примеры',()=>{
+    if (!confirm('Сбросить изменения в демогруппе?')) return
+    sample=createDemoGroup(localDate(),deviceTimeZone)
+    group=sample
+    selected=today
+    render()
+    here()
+    notice('Примеры восстановлены')
+  }))
+}
 function mainMenu() {
   const content=show('Меню')
   el('modal').classList.add('section-drawer')
@@ -1178,13 +1293,13 @@ function mainMenu() {
   groupLinks.className='menu-links'
   groupLinks.append(action('Уведомления',()=>notificationSettings(mainMenu)),
     action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
-  if (group.manager || (demo && group.owner)) groupLinks.append(action('Управление группой',manage),
-    action('История копирования',()=>copyHistory()))
+  if (group.canEdit) groupLinks.prepend(action('Рабочий стол',()=>workspacePanel()))
+  if (group.manager) groupLinks.append(action('Управление группой',manage))
   if (group.owner || demo) groupLinks.append(action(demo?'Пробный запуск':'Первый запуск группы',groupSetup))
-  if (group.manager && !demo) groupLinks.append(action('История импорта',importHistory))
   const profile=node('div','')
   profile.className='menu-links'
   profile.append(action('Мой профиль',()=>openProfile(mainMenu)),help)
+  if (demo) profile.prepend(action('Все примеры',()=>examplePanel()))
   if (demo) profile.append(action(registrationDemo?'В демогруппу':'Пример регистрации',()=>{
     el('modal').close()
     toggleRegistrationDemo()
@@ -1351,8 +1466,8 @@ function editProfileName(back) {
     } finally {save.disabled=false}
   }
 }
-function openLessonPlan() {
-  return showLessonPlan({show,node,action,back:mainMenu,openStudy,group:()=>group,dateLabel,
+function openLessonPlan(back=mainMenu) {
+  return showLessonPlan({show,node,action,back:typeof back==='function'?back:mainMenu,openStudy,group:()=>group,dateLabel,
     async request(command,fields) {
       if (!demo) return privateGroupAction(command,fields)
       const term=group.study.find(term=>!term.closedAt)
@@ -1362,18 +1477,19 @@ function openLessonPlan() {
         rows:lesson?[{id:'sample-plan',subject:lesson.title,format:lesson.format,subgroup:'',
           unit:'hours',amount:32,hoursPerPair:2,source:'Пример учебного плана'}]:[]
       }
-      const data={...group,terms:group.study,members:group.studyMembers,timeZone:deviceTimeZone}
+      const data={...group,terms:group.study,members:group.studyMembers,
+        roles:{[group.uid]:group.role},memberSubgroups:{[group.uid]:group.subgroup}}
       const owner=group.owner?group.uid:'sample2'
       if (command!=='lesson_plan_get') changeLessonPlan(data,{...fields,action:command},group.uid,owner)
       return {plan:lessonPlan(data,group.uid,owner)}
     }})
 }
-function openFollowups() {
-  return showStudyFollowups({show,node,action,notice,back:mainMenu,openStudy,
+function openFollowups(back=mainMenu) {
+  return showStudyFollowups({show,node,action,notice,back:typeof back==='function'?back:mainMenu,openStudy,
     async request(command,fields) {
       if (!demo) return privateGroupAction(command,fields)
       const rows=group.demoFollowups ??= []
-      const suggestion={student:'sample3',name:'Артём Ким',subject:'Информатика',work:'Лабораторная № 2'}
+      const suggestion={student:'sample3',name:group.studyMembers.sample3,subject:'Информатика',work:'Лабораторная № 2'}
       if (command==='study_followup_add') rows.unshift({id:crypto.randomUUID(),student:fields.student,
         name:group.studyMembers[fields.student],subject:fields.subject,work:fields.work,resolved:false})
       if (command==='study_followup_status') rows.find(row=>row.id===fields.id).resolved=fields.resolved
@@ -1382,21 +1498,22 @@ function openFollowups() {
         members:Object.entries(group.studyMembers).map(([id,name])=>({id,name}))}}
     }})
 }
-function openStudy({personal=false,back=mainMenu}={}) {
-  showStudy({show,node,action,notice,back,personal,contact:openLeaderMail,gradebookLink,
-    group:()=>!demo ? group : {...group,manager:group.owner,studyMembers:group.owner?group.studyMembers:{},
-      study:group.study.map(term=>({...term,grades:term.grades.filter(row=>group.owner || row.student===group.uid)
+function openStudy({personal=false,back=mainMenu,enterGrades=false}={}) {
+  showStudy({show,node,action,notice,back,personal,enterGrades,contact:openLeaderMail,gradebookLink,
+    group:()=>!demo ? group : {...group,studyMembers:group.manager?group.studyMembers:{},
+      study:group.study.filter(term=>!term.deleteAt || term.deleteAt>Date.now())
+        .map(term=>({...term,grades:term.grades.filter(row=>group.manager || row.student===group.uid)
         .map(({history,...row})=>row)}))},
     async history(fields) {
       if (!demo) return request('gradebook_history',fields)
-      if (!group.owner) throw new Error('История изменений доступна старосте')
+      if (!group.manager) throw new Error('История изменений доступна старосте и заму')
       const term=group.study.find(item=>item.id===fields.term)
       return {history:term.grades.flatMap(row=>(row.history || []).map(event=>({...event,subject:row.subject,title:row.title,
         student:group.studyMembers[row.student],actor:'Демо-староста'}))).sort((a,b)=>b.at-a.at)}
     },
     async preview(fields){
       if (!demo) return request('gradebook_preview',fields)
-      if (!group.owner) throw new Error('Ведомость доступна старосте')
+      if (!group.manager) throw new Error('Ведомость доступна старосте и заму')
       const term=group.study.find(item=>item.id===fields.term)
       const result=fields.kind==='result'
       const title=result?'Итог по предмету':fields.title
@@ -1412,8 +1529,21 @@ function openStudy({personal=false,back=mainMenu}={}) {
         group=await request(command,fields)
         return group
       }
-      if (!group.owner) throw new Error('Доступно старосте')
+      if (!group.manager) throw new Error('Доступно старосте и заму')
       const term=group.study.find(item=>item.id===fields.term)
+      if (command==='start_term' || command==='close_term') {
+        if (!group.owner) throw new Error('Семестры ведёт староста')
+        if (command==='start_term') {
+          if (group.study.some(value=>!value.closedAt)) throw new Error('Сначала заверши текущий семестр')
+          group.study.push({id:crypto.randomUUID(),name:fields.name.trim(),grades:[],automaticRules:[]})
+        } else {
+          if (!term || term.closedAt || fields.confirmed!==true) throw new Error('Открой текущий семестр')
+          term.closedAt=Date.now()
+          const archive=group.study.at(-3)
+          if (archive?.closedAt && !archive.deleteAt) archive.deleteAt=term.closedAt+10*86400000
+        }
+        return group
+      }
       if (command==='automatic_rule_remove') {
         term.automaticRules=term.automaticRules.filter(rule=>rule.id!==fields.id)
         return group
@@ -1470,19 +1600,20 @@ function openLeaderMail(topic,back=mainMenu) {
     async request(command,fields) {
       if (!demo) return privateGroupAction(command,fields)
       const items=group.demoMail ??= []
-      if (command==='leader_mail_send') items.unshift({id:fields.id,topic:fields.topic,
-        body:fields.message.trim(),at:Date.now(),name:'Демо-студент'})
+      if (command==='leader_mail_send') items.unshift({id:fields.id,topic:fields.topic,student:group.uid,
+        body:fields.message.trim(),at:Date.now(),name:group.name})
       if (command==='leader_mail_reply') {
         const target=items.find(item=>item.id===fields.id)
         if (target) target.reply={body:fields.message.trim(),at:Date.now()}
       }
-      return {mail:{inbox:group.owner,items:items.map(item=>({...item,name:group.owner?item.name:undefined}))}}
+      return {mail:{inbox:group.owner,items:items.filter(item=>group.owner || item.student===group.uid)
+        .map(item=>({...item,name:group.owner?item.name:undefined}))}}
     }})
 }
 
-function importHistory(){
-  const content=show('История импорта',mainMenu)
-  const info=group.importRecovery
+function importHistory(back=mainMenu){
+  const content=show('История импорта',typeof back==='function'?back:mainMenu)
+  const info=demo?demoImportSummary(group):group.importRecovery
   if (info.restoreUntil) {
     const until=new Date(info.restoreUntil).toLocaleString('ru')
     content.append(node('p','Отменено изменений: '+info.removed+'. Вернуть пакет можно до '+until+'.'),
@@ -1500,17 +1631,19 @@ function importHistory(){
     const buttons=[...content.querySelectorAll('button')]
     buttons.forEach(button=>button.disabled=true)
     try {
-      group=await request(command,{confirmed:true})
+      if (demo) changeDemoImport(group,command==='restore_import',hasConflict)
+      else group=await request(command,{confirmed:true})
       render()
-      importHistory()
+      importHistory(back)
       notice(deliveryStatus(command==='restore_import'?'Пакет восстановлен':'Импорт отменён',group.delivery))
     }
     catch(error) {notice(error.message)}
     finally {buttons.forEach(button=>button.disabled=false)}
   }
 }
-async function copyHistory() {
-  const content=show('История копирования',mainMenu)
+async function copyHistory(back=mainMenu) {
+  const content=show('История копирования',typeof back==='function'?back:mainMenu)
+  const here=()=>copyHistory(back)
   const loading=node('p','Загружаем историю…')
   loading.setAttribute('role','status')
   content.append(loading)
@@ -1522,7 +1655,7 @@ async function copyHistory() {
       group=fresh
     } catch (error) {
       loading.textContent=error.message
-      if (loading.isConnected) content.append(action('Обновить историю',()=>copyHistory()))
+      if (loading.isConnected) content.append(action('Обновить историю',here))
       return
     }
   }
@@ -1533,18 +1666,18 @@ async function copyHistory() {
     const until=new Intl.DateTimeFormat('ru',{dateStyle:'short',timeStyle:'short',
       timeZone:group.timeZone || deviceTimeZone}).format(removed.until)
     content.append(node('p','Отменённый пакет за '+dateRange(removed)+' · Пар: '+removed.count+'. Вернуть можно до '+until+'.'),
-      action('Восстановить копии',()=>confirmCopyChange('restore_copy',removed)))
+      action('Восстановить копии',()=>confirmCopyChange('restore_copy',removed,here)))
   }
   if (last) {
     content.append(node('p','Последнее копирование за '+dateRange(last)+' · Пар: '+last.count+'.'))
     if (removed) content.append(node('small','Чтобы отменить новый пакет, сначала восстанови предыдущий или дождись окончания срока.'))
-    else content.append(action('Отменить последнее копирование',()=>confirmCopyChange('undo_copy',last)))
+    else content.append(action('Отменить последнее копирование',()=>confirmCopyChange('undo_copy',last,here)))
   }
   if (!last && !removed) content.append(node('p','После копирования дня или недели здесь появится последний пакет.'))
 }
-function confirmCopyChange(command,batch) {
+function confirmCopyChange(command,batch,back=copyHistory) {
   const undo=command==='undo_copy'
-  const content=show(undo?'Отменить копирование':'Восстановить копии',copyHistory)
+  const content=show(undo?'Отменить копирование':'Восстановить копии',back)
   const status=node('small','')
   status.setAttribute('role','status')
   const button=action(undo?'Подтвердить отмену':'Подтвердить восстановление',async()=>{
@@ -1557,7 +1690,7 @@ function confirmCopyChange(command,batch) {
       } else group=await request(command,{batch:batch.id,confirmed:true})
       render()
       if (button.isConnected && el('modal').open) {
-        await copyHistory()
+        await back()
         notice(undo?'Копирование отменено':'Копии восстановлены')
       }
     } catch (error) {status.textContent=error.message}
@@ -1628,7 +1761,6 @@ async function register(event) {
 }
 registration.onsubmit=register
 el('reload').onclick=()=>refreshApplication(true)
-el('pilotSetup').onclick=groupSetup
 function notificationSettings(back) {
   const content=show('Уведомления',back)
   content.append(node('p',demo?'В демо можно проверить настройки. Сообщения отправляются в учебной группе.':
@@ -1717,20 +1849,18 @@ el('profileShortcut').onclick=()=>openProfile()
 for (const section of ['schedule','calendar','news'])
   el(section+'Tab').onclick=()=>{view=section;render()}
 el('add').onclick=()=>view==='news'?newsEditor():editor()
-el('importSchedule').onclick=()=>scheduleImport()
-el('copyDay').onclick=()=>openScheduleCopy(
-  !group.items.some(item=>item.date===selected && item.kind==='lesson' && !item.cancelled))
-function openScheduleCopy(week) {
+el('scheduleTools').onclick=()=>scheduleWork(()=>el('modal').close())
+function openScheduleCopy(week,back) {
   const from=week?monday(selected):selected
   const earliest=week?monday(today):today
   const command=week?'copy_week':'copy_day'
   const plan=week?previewWeekCopy:previewDayCopy
   const rangeLabel=date=>dateLabel(date)+(week?' — '+dateLabel(offset(date,6)):'')
-  const content=show(week?'Копировать неделю':'Копировать день')
+  const content=show(week?'Копировать неделю':'Копировать день',back)
   const modes=node('div','')
   modes.className='copy-modes'
   for (const [label,weekly] of [['День',false],['Неделя',true]]) {
-    const option=action(label,()=>{if (weekly!==week) openScheduleCopy(weekly)})
+    const option=action(label,()=>{if (weekly!==week) openScheduleCopy(weekly,back)})
     option.setAttribute('aria-pressed',String(weekly===week))
     modes.append(option)
   }
@@ -1856,18 +1986,19 @@ function scheduleImport(back,onSaved) { return openScheduleImport({
     if (demo) {
       const ids=rows.map(row=>row.targetId).filter(Boolean)
       if (new Set(ids).size!==ids.length) throw new Error('Одна пара выбрана несколько раз.')
+      const before=group.items.filter(item=>ids.includes(item.id))
       const items=group.items.filter(item=>!ids.includes(item.id))
+      const after=[]
       for (const [index,row] of rows.entries()) {
         const previous=group.items.find(item=>item.id===row.targetId)
         const next=row.cancelled ? {...previous,cancelled:true} :
           {...previous,...row,id:previous?.id || crypto.randomUUID(),kind:'lesson',cancelled:false}
-        const conflict=!next.cancelled && items.some(item=>item.kind==='lesson' && item.date===next.date && !item.cancelled &&
-          (item.time===next.time || (item.time<next.time && item.endTime>next.time) ||
-            (next.time<item.time && next.endTime>item.time)))
-        if (conflict) throw new Error('Строка '+(index+1)+': пересечение с парой в деморасписании.')
+        if (hasConflict(items,next)) throw new Error('Строка '+(index+1)+': пересечение с парой в деморасписании.')
         items.push(next)
+        after.push({...next})
       }
       group.items=items
+      group.demoImports.last={before:before.map(item=>({...item})),after}
     } else group=await request('import_schedule',{rows,notify})
     selected=newDate
     el('modal').close()
@@ -1876,7 +2007,8 @@ function scheduleImport(back,onSaved) { return openScheduleImport({
     notice(deliveryStatus('Применено строк: '+rows.length,demo ? null : group.delivery))
   }
 }) }
-el('manage').onclick=manage
+el('workspace').onclick=()=>workspacePanel()
+el('examples').onclick=()=>examplePanel()
 el('applicationsShortcut').onclick=()=>applicationInbox()
 async function start() {
   const attempt=++loadAttempt

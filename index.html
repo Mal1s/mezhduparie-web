@@ -7,7 +7,7 @@
 <meta name="description" content="Расписание пар, замены и дедлайны студенческой группы в Telegram.">
 <meta name="theme-color" content="#f4f2e7">
 <script>try { const theme=localStorage.getItem('mezhduparie-theme'); if (theme==='light'||theme==='dark') document.documentElement.dataset.theme=theme } catch {}</script>
-<link rel="icon" href="./avatar-v2.jpg"><link rel="stylesheet" href="./style.css?v=43">
+<link rel="icon" href="./avatar-v2.jpg"><link rel="stylesheet" href="./style.css?v=44">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -65,7 +65,7 @@
 <div class="board-content">
 <div class="group-bar">
 <small id="group"></small>
-<div class="group-actions"><button id="pilotSetup" class="setup-start" hidden>Настроить группу</button><button id="applicationsShortcut" class="setup-start" aria-haspopup="dialog" hidden>Заявки</button><button id="manage" aria-haspopup="dialog">Управление</button></div>
+<div class="group-actions"><button id="workspace" class="primary" aria-haspopup="dialog" hidden>Рабочий стол</button><button id="applicationsShortcut" class="setup-start" aria-haspopup="dialog" hidden>Заявки</button><button id="examples" aria-haspopup="dialog" hidden>Все примеры</button></div>
 </div>
 <section class="guide-intro" id="guideIntro" aria-labelledby="guideIntroTitle" hidden>
 <div><h2 id="guideIntroTitle">Впервые здесь?</h2><p id="guideIntroText"></p></div>
@@ -82,7 +82,7 @@
 <section class="agenda" aria-labelledby="heading">
 <div class="agenda-header">
 <h1 id="heading" aria-live="polite"></h1>
-<div class="agenda-tools"><button class="primary" id="add">＋ Добавить пару</button><button id="upcoming" hidden>Ближайшие события</button><button id="copyDay" hidden>Копировать пары</button><button id="importSchedule" hidden>Импорт расписания</button></div>
+<div class="agenda-tools"><button class="primary" id="add">＋ Добавить пару</button><button id="upcoming" hidden>Ближайшие события</button><button id="scheduleTools" aria-haspopup="dialog" hidden>Импорт и копирование</button></div>
 </div>
 <div id="items"></div>
 </section>
@@ -93,5 +93,5 @@
 </main>
 <dialog id="modal" aria-labelledby="dialogTitle"><div class="line dialog-header"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle" tabindex="-1"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
 <p id="status" role="status" hidden></p>
-<script type="module" src="./app.js?v=43"></script>
+<script type="module" src="./app.js?v=44"></script>
 </body></html>
