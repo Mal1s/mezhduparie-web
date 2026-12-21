@@ -403,6 +403,7 @@ dialog #status {position:sticky;bottom:0;left:auto;transform:none;width:auto;mar
   display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;
 }
 .application-actions .support-link {padding:10px 0}
+.application-inbox-summary {margin:0;padding:12px 14px;border-radius:12px;background:var(--accent-soft)}
 #welcome .application-note {
   padding:12px 14px;border:1px solid var(--warning-border);border-radius:12px;
   background:var(--warning-bg);color:var(--warning-fg);

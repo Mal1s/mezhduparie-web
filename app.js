@@ -53,6 +53,7 @@ let loadIssue=''
 let loading=false
 let applicationClosed=false
 let pendingRefresh
+let openRequestsOnLaunch=new URLSearchParams(location.search).get('screen')==='applications'
 let nextUpKey=''
 const dismissedGuides=new Set()
 let telegramPhoto=''
@@ -107,7 +108,7 @@ function example() {
   }
   items.push({id:'due',date:offset(today,1),time:'16:00',kind:'event',title:'Сдать лабораторную № 3',
     room:'Информатика · до 16:00',urgent:true,newsType:'homework'})
-  return {code:'ИВТ-21',name:'Участник демогруппы',owner:true,items,requests:{},count:24,
+  return {code:'ИВТ-21',name:'Участник демогруппы',owner:true,items,requests:{sample4:'Соколова Алина Игоревна'},count:24,
     uid:'sample1',studyMembers:{sample1:'Ты',sample2:'Даша Орлова',sample3:'Артём Ким'},
     study:[{id:'sample-term',name:'Прошлый семестр',closedAt:1,grades:[
       {student:'sample1',subject:'Математика',title:'Итог',value:'9',scale:'10'},
@@ -238,6 +239,9 @@ function render() {
     el(section+'Tab').setAttribute('aria-pressed',String(section===view))
   el('manage').hidden=!group.manager && !demo
   el('manage').textContent=demo && !group.owner ? 'Роль в демо' : 'Управление'
+  const pendingCount=canReviewApplications()?Object.keys(group.requests).length:0
+  el('applicationsShortcut').hidden=!pendingCount
+  el('applicationsShortcut').textContent='Заявки · '+pendingCount
   renderGuideIntro()
   el('add').hidden=view==='news' ? !canPublish : !editable
   el('add').textContent={schedule:'＋ Добавить пару',calendar:'＋ Событие',news:'＋ Объявление'}[view]
@@ -725,13 +729,14 @@ function groupSetup(back) {
   const members=step(2,demo?'Попробуй обе роли':'Пригласи студента',demo?
     'Студент видит свои пары, ответы и отметки. Сейчас в демо ты '+(group.owner?'староста.':'студент.'):
     state.pending?'Заявок на рассмотрении: '+state.pending+'.':'Отправь студенту одноразовую ссылку и одобри его заявку.',!demo && state.joined)
+  if (demo && group.owner && state.pending) members.append(action('Открыть заявки в демо',()=>applicationInbox(resume)))
   if (demo) members.append(action(group.owner?'Посмотреть как студент':'Стать старостой',()=>{
     group.owner=!group.owner
     render()
     resume()
   }))
   else {
-    if (state.pending) members.append(action('Открыть заявки',()=>manage(resume)))
+    if (state.pending) members.append(action('Открыть заявки',()=>applicationInbox(resume)))
     if (group.invitesOpen) members.append(action('Пригласить студента',()=>invitation(resume)))
     else members.append(action('Открыть настройки',settings))
   }
@@ -806,9 +811,17 @@ function invitation(back) {
     generate,status)
 }
 
+function canReviewApplications() {
+  return !!(demo?group?.owner:group?.manager)
+}
+
 function manage(back) {
   const content=show('Группа · '+group.code,typeof back==='function'?back:mainMenu)
   content.append(node('p','Участников · '+group.count))
+  if (canReviewApplications()) {
+    const count=Object.keys(group.requests).length
+    content.append(action(count?'Заявки на вступление · '+count:'Заявки на вступление',()=>applicationInbox(()=>manage(back))))
+  }
   if (group.owner) content.append(action('Настройки группы',settings))
   if (group.owner) content.append(action('Настроить электронный журнал',editGradebookLink))
   if (group.owner && !demo) content.append(action('Подгруппы и звонки',scheduleSettings))
@@ -821,14 +834,6 @@ function manage(back) {
     }))
     return
   }
-  content.append(action('Обновить заявки',async()=>{
-    try {
-      group=await request('load')
-      render()
-      if (group?.manager) manage()
-      else el('modal').close()
-    } catch(error) {notice(error.message)}
-  }))
   if (!group.invitesOpen) content.append(node('p','Приём заявок закрыт'))
   else content.append(action('Пригласить студента',()=>invitation(manage)))
   if (group.owner && group.count > 1) {
@@ -874,8 +879,33 @@ function manage(back) {
       }
     }
   }
+}
+
+function applicationInbox(back=manage) {
+  if (!canReviewApplications()) return
+  const content=show('Заявки на вступление',back)
   const applicants=Object.entries(group.requests)
-  if (applicants.length) content.append(node('h3','Заявки · '+applicants.length))
+  const count=node('p',applicants.length?'На рассмотрении · '+applicants.length:'Новых заявок пока нет.')
+  count.className='application-inbox-summary'
+  content.append(count)
+  if (demo) content.append(node('small','Демо · Решение применяется только к вымышленной группе.'))
+  else {
+    const refresh=action('Обновить список',async()=>{
+      const current=group
+      refresh.disabled=true
+      try {
+        const fresh=await request('load')
+        if (demo || current.id!==group?.id || fresh?.version<group.version) return
+        group=fresh
+        render()
+        if (!refresh.isConnected || !el('modal').open) return
+        if (canReviewApplications()) applicationInbox(back)
+        else el('modal').close()
+      } catch(error) {notice(error.message)}
+      finally {refresh.disabled=false}
+    })
+    content.append(refresh)
+  }
   for (const [student,name] of applicants) {
     const card=node('section','')
     card.className='pilot-step'
@@ -886,17 +916,27 @@ function manage(back) {
       const button=action(label,async()=>{
         const buttons=[...controls.querySelectorAll('button')]
         buttons.forEach(button=>button.disabled=true)
-        const current=group
         try {
-          const result=await request(command,{student})
-          if (demo || current.id!==group?.id || result.version<group.version) return
-          group=result
+          const current=group
+          let admissionNotice
+          if (demo) {
+            delete group.requests[student]
+            if (command==='approve') {
+              group.studyMembers[student]=name
+              group.count++
+            }
+          } else {
+            const result=await request(command,{student})
+            if (demo || current.id!==group?.id || result.version<group.version) return
+            group=result
+            admissionNotice=result.admissionNotice
+          }
           render()
           if (!card.isConnected || !el('modal').open) return
-          manage(back)
+          applicationInbox(back)
           if (command==='reject') notice('Заявка отклонена.')
-          else if (result.admissionNotice===true) notice('Студент принят. Бот отправил ему сообщение.')
-          else if (result.admissionNotice===false) notice('Студент принят. Сообщение не доставлено. В приложении расписание уже открыто.')
+          else if (admissionNotice===true) notice('Студент принят. Бот отправил ему сообщение.')
+          else if (admissionNotice===false) notice('Студент принят. Сообщение не доставлено. В приложении расписание уже открыто.')
           else notice('Студент принят.')
         }
         catch(error) {notice(error.message)}
@@ -1744,6 +1784,7 @@ function scheduleImport(back,onSaved) { return openScheduleImport({
   }
 }) }
 el('manage').onclick=manage
+el('applicationsShortcut').onclick=()=>applicationInbox()
 async function start() {
   const attempt=++loadAttempt
   loadIssue=''
@@ -1767,6 +1808,10 @@ async function start() {
     if (attempt===loadAttempt) {
       loading=false
       render()
+      if (openRequestsOnLaunch && !loadIssue) {
+        openRequestsOnLaunch=false
+        if (canReviewApplications()) applicationInbox(mainMenu)
+      }
     }
   }
 }
