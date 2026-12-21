@@ -378,8 +378,37 @@ dialog #status {position:sticky;bottom:0;left:auto;transform:none;width:auto;mar
 #week button.current-day {box-shadow:inset 0 0 0 2px var(--today-mark);background:var(--success-bg);color:var(--success-fg)}
 #week button.current-day.selected {background:var(--accent);color:var(--on-accent);box-shadow:inset 0 0 0 2px var(--today-ring)}
 .group-actions .setup-start {background:var(--success-bg);color:var(--success-fg)}
-.setup-step {display:grid;gap:8px}
-.setup-step p {margin:0}
+.pilot-intro {
+  margin:0;padding:14px 16px;border-radius:16px;background:var(--accent-soft);color:var(--ink);
+}
+.pilot-step {
+  display:grid;gap:9px;padding:14px;border:1px solid var(--border);
+  border-radius:16px;background:var(--surface);
+}
+.pilot-step > :first-child {display:flex;align-items:center;gap:9px;min-width:0}
+.pilot-step h3 {margin:0;min-width:0;font-size:1rem;overflow-wrap:anywhere}
+.pilot-step p {margin:0;color:var(--muted);font-size:.875rem}
+.pilot-step-number {
+  display:grid;place-items:center;flex:none;width:30px;height:30px;
+  border-radius:10px;background:var(--accent-soft);color:var(--accent);font-weight:750;
+}
+.pilot-step-done {
+  margin-inline-start:auto;padding:3px 7px;border-radius:6px;background:var(--success-bg);
+  color:var(--success-fg);font-size:.75rem;
+}
+.pilot-step-actions {display:flex;flex-wrap:wrap;gap:6px}
+.pilot-step-actions button {flex:1 1 10rem;text-align:left}
+.pilot-step-actions:empty {display:none}
+.invite-handoff {display:grid;min-width:0;gap:12px}
+.invite-code {margin:0}
+.invite-code code {
+  display:grid;gap:3px;margin:12px 0;padding:10px 12px;border-radius:10px;
+  background:var(--field);color:var(--accent-strong);font-size:.875rem;overflow-wrap:anywhere;
+}
+.welcome-cover {
+  display:block;width:100%;height:clamp(115px,30vw,185px);object-fit:cover;
+  border-radius:17px;margin-bottom:16px;background:var(--accent-soft);
+}
 #content code {overflow-wrap:anywhere}
 .deadline-shortcuts {display:flex;flex-wrap:wrap;gap:6px}
 .followup-card p {margin:8px 0}

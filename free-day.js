@@ -12,20 +12,20 @@ export function freeDayState({date,today,items,hasSchedule}) {
   }
   if (date<today) return {title:'На этот день в расписании нет пар',detail:''}
   if (events) return {
-    title:date===today?'Сегодня без пар 🙂':'День без пар 🙂',
+    title:date===today?'Сегодня без пар':'День без пар',
     detail:'События и сроки сдачи видны ниже.'
   }
   const day=new Date(date+'T00:00:00Z').getUTCDay()
   if (day===6 || day===0) return {
-    title:date===today?'Ура, сегодня без пар! 🙂':'Выходной без пар 😄',
+    title:date===today?'Сегодня без пар':'Выходной без пар',
     detail:'Можно поспать подольше или встретиться с друзьями.',picture:'weekend'
   }
   if (day===5) return {
-    title:date===today?'Пятница без пар! 😄':'В пятницу пар нет 🙂',
+    title:date===today?'Пятница без пар':'В пятницу пар нет',
     detail:'Можно начать выходные чуть раньше.',picture:'friday'
   }
   return {
-    title:date===today?'Ура, сегодня без пар! 🙂':'В расписании на этот день пар нет 🙂',
+    title:date===today?'Сегодня без пар':'На этот день пар нет',
     detail:date===today?'Можно выдохнуть и найти время для себя.':'Хороший повод запланировать что-нибудь приятное.',picture:'weekday'
   }
 }

@@ -347,7 +347,8 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
 export function demoAttendance(action,fields,group,today) {
   const examples=group.demoAttendance ??= {}
   const roster=[{id:'sample1',name:'Ты'},{id:'sample2',name:'Даша Орлова'},{id:'sample3',name:'Артём Ким'}]
-  const now=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',hourCycle:'h23'}).format(new Date())
+  const now=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',hourCycle:'h23',
+    timeZone:group.timeZone}).format(new Date())
   const automatic={canEdit:group.owner,lead:group.attendanceLead || 0}
   if (action==='attendance_auto_settings') {
     group.attendanceLead=fields.lead
@@ -372,6 +373,8 @@ export function demoAttendance(action,fields,group,today) {
       }
     }
     const scale=period==='sample-term'?5:['month','lastMonth'].includes(period)?4:period==='lastWeek'?2:1
+    const from=start.toISOString().slice(0,10)
+    const to=end.toISOString().slice(0,10)
     const rows=[
       {name:'Ты',present:6,late:1,absent:0,excused:1,unmarked:1},
       {name:'Даша Орлова',present:7,late:1,absent:1,excused:0,unmarked:0},
@@ -381,19 +384,45 @@ export function demoAttendance(action,fields,group,today) {
     const selected=manager?rows:[rows[0]]
     const people=fields.subgroup==='Подгруппа 1'?selected.slice(0,2):fields.subgroup==='Подгруппа 2'?selected.slice(-1):selected
     const filtered=fields.subject?people.map(row=>({...row,late:0,absent:Math.min(row.absent,1),present:Math.min(row.present,3)})):people
-    const breakdown=[
+    const subjects=[
       {title:'Информатика',present:3*scale,late:1*scale,absent:0,excused:1*scale,unmarked:0},
       {title:'Математика',present:2*scale,late:0,absent:2*scale,excused:0,unmarked:scale}
-    ].filter(row=>!fields.subject || row.title===fields.subject)
+    ]
+    const journal=[]
+    let markedLessons=0
+    for (const lesson of group.items || []) {
+      if (lesson.cancelled || lesson.date<from || lesson.date>to) continue
+      const facts=examples[lesson.id]?.facts
+      if (!facts || !Object.values(facts).some(Boolean)) continue
+      const status=facts.sample1
+      if (status || manager) {
+        let subject=subjects.find(row=>row.title===lesson.title)
+        if (!subject) {
+          subject={title:lesson.title,present:0,late:0,absent:0,excused:0,unmarked:0}
+          subjects.push(subject)
+        }
+        if (status) subject[status]++
+      }
+      if (fields.subject && lesson.title!==fields.subject) continue
+      markedLessons++
+      if (manager) for (const row of filtered) {
+        const student=roster.find(person=>person.name===row.name)
+        const mark=facts[student?.id]
+        if (mark) row[mark]++
+      }
+      else if (status) journal.push({date:lesson.date,time:lesson.time,status})
+    }
+    const breakdown=subjects.filter(row=>!fields.subject || row.title===fields.subject)
     const records=manager?filtered:breakdown
     const totals=Object.fromEntries(Object.keys(reportLabels).map(key=>[key,records.reduce((sum,row)=>sum+row[key],0)]))
-    return {attendance:{from:start.toISOString().slice(0,10),to:end.toISOString().slice(0,10),period,today,
-      lessons:manager?(fields.subject?3:9*scale):Object.values(totals).reduce((a,b)=>a+b,0),
-      subjects:['Информатика','Математика'],subgroups:manager?['Подгруппа 1','Подгруппа 2']:[],
+    return {attendance:{from,to,period,today,
+      lessons:manager?(fields.subject?3:9*scale)+markedLessons:Object.values(totals).reduce((a,b)=>a+b,0),
+      subjects:subjects.map(row=>row.title),subgroups:manager?['Подгруппа 1','Подгруппа 2']:[],
       subject:fields.subject || '',subgroup:fields.subgroup || '',
       terms:[{id:'sample-term',name:'Прошлый семестр',closed:true}],totals,manager,rows:manager?filtered:[],
       breakdown:manager?[]:breakdown,journal:!manager && fields.subject?
-        [{date:end.toISOString().slice(0,10),time:'10:15',status:fields.subject==='Математика'?'absent':'present'}]:[]}}
+        (journal.length?journal:['Математика','Информатика'].includes(fields.subject)?
+          [{date:to,time:'10:15',status:fields.subject==='Математика'?'absent':'present'}]:[]):[]}}
   }
   if (!fields.lessonId) return {attendance:{manager:group.owner,automatic,lessons:group.items
     .filter(item=>item.kind==='lesson' && item.date===today).map(item=>({...item,open:!!examples[item.id]?.open,

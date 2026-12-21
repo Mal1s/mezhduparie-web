@@ -1,10 +1,10 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
-import {openScheduleImport} from './import-ui.js?v=29'
+import {openScheduleImport} from './import-ui.js?v=40'
 import {showStudy} from './study-ui.js?v=36'
 import {gradePdfControls} from './grade-pdf.js?v=32'
-import {freeDayState} from './free-day.js'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=32'
+import {freeDayState} from './free-day.js?v=40'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=40'
 import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -405,7 +405,7 @@ function freeDayCard(state) {
     photo.loading='lazy'
     photo.decoding='async'
     photo.onerror=()=>{photo.remove();card.classList.remove('has-photo')}
-    photo.src='./free-day-'+state.picture+'.jpg'
+    photo.src='./free-day-'+state.picture+'-v2.jpg'
     card.classList.add('has-photo')
     card.append(photo)
   }
@@ -443,7 +443,7 @@ el('upcoming').onclick=()=>{
     content.append(button)
   }
 }
-function editor(item={},back) {
+function editor(item={},back,onSaved) {
   const content=show(item.id?'Изменить запись':'Новая запись',back)
   content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Тип записи<select name="kind"><option value="lesson">Пара</option><option value="event">Событие</option></select></label><label>Название *<input name="title" maxlength="80" required></label><label>Дата *<input type="date" name="date" required></label><div class="time-fields"><label>Начало *<input type="time" name="time" required></label><label><span id="end-label">Окончание *</span><input type="time" name="endTime"></label></div><details><summary>Дополнительно</summary><label>Аудитория или место<input name="room" maxlength="100"></label><label>Описание<textarea name="description" maxlength="1000" placeholder="Например, что взять с собой"></textarea></label><div id="lesson-fields"><label>Формат<select name="format"><option value="">Не указан</option><option value="lecture">Лекция</option><option value="practice">Практика</option><option value="lab">Лабораторная</option><option value="seminar">Семинар</option><option value="other">Другое</option></select></label><label>Преподаватель<input name="teacher" maxlength="80"></label></div></details><label><span><input name="cancelled" type="checkbox"> Отменено</span></label><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
@@ -508,6 +508,7 @@ function editor(item={},back) {
       selected=value.date
       el('modal').close()
       render()
+      if (onSaved) onSaved()
       if (group.delivery) notice('Сохранено. Telegram: '+group.delivery.delivered+' из '+group.delivery.total+' уведомлений')
     } catch (error) { notice(error.message) }
     finally { event.submitter.disabled=false }
@@ -688,31 +689,69 @@ function chatSettings(){
 }
 
 function groupSetup(back) {
-  const content=show('Первый запуск группы',typeof back==='function'?back:mainMenu)
+  const content=show(demo?'Пробный запуск':'Первый запуск группы',typeof back==='function'?back:mainMenu)
+  const resume=()=>groupSetup(back)
   const state=groupSetupState(group)
-  const lessons=node('section','')
-  lessons.className='study-entry setup-step'
-  lessons.append(node('strong',state.schedule?'✓ Расписание добавлено':'1. Добавь расписание'))
-  if (!state.schedule) lessons.append(node('p','Для начала хватит одной пары. Готовый PDF, фото или таблицу можно импортировать.'),
-    action('Добавить пару вручную',()=>{view='schedule';editor({},groupSetup)}),
-    action('Импортировать расписание',()=>{view='schedule';scheduleImport(groupSetup)}))
-  const members=node('section','')
-  members.className='study-entry setup-step'
-  members.append(node('strong',state.joined?'✓ Первый студент принят':'2. Пригласи и прими студента'))
-  if (!state.joined || state.pending) {
-    members.append(node('p',state.pending?'Новые заявки · '+state.pending:
-      'Передай одноразовую ссылку одному студенту. Когда он отправит заявку, подтверди её в управлении группой.'))
-    if (state.pending) members.append(action('Открыть заявки',manage))
-    else if (!demo && group.invitesOpen) members.append(action('Пригласить студента',()=>invitation(groupSetup)))
-    else if (!demo) members.append(action('Открыть приём заявок в настройках',settings))
+  function step(index,title,description,completed=false) {
+    const card=node('section','')
+    card.className='pilot-step'
+    const header=node('div','')
+    const mark=node('span',String(index))
+    mark.className='pilot-step-number'
+    mark.setAttribute('aria-hidden','true')
+    header.append(mark,node('h3',title))
+    if (completed) {
+      const done=node('small','Готово')
+      done.className='pilot-step-done'
+      header.append(done)
+    }
+    const controls=node('div','')
+    controls.className='pilot-step-actions'
+    card.append(header,node('p',description),controls)
+    content.append(card)
+    return controls
   }
-  const test=node('section','')
-  test.className='study-entry setup-step'
-  test.append(node('strong','Проверь первое уведомление'),
-    node('p','Проверь личку на своём телефоне. Затем попроси первого студента открыть «Уведомления → Проверить доставку». Когда оба получат пробное сообщение, проверьте замену и ответ на опрос.'),
-    action('Проверить мою доставку',()=>notificationTest(()=>groupSetup(back))),
-    action('Пробные файлы',()=>demoFiles(()=>groupSetup(back))))
-  content.append(lessons,members,test)
+  const intro=node('p',demo?'Попробуй действия на вымышленных данных. Демо не отправляет сообщения в Telegram.':
+    'Для первой проверки достаточно одной пары и одного студента.')
+  intro.className='pilot-intro'
+  content.append(intro)
+  const lessons=step(1,'Добавь расписание','Загрузи PDF, фото или таблицу. В черновике проверь время и отметь нужные строки.',!demo && state.schedule)
+  if (!demo || group.owner) lessons.append(
+    action('Открыть импорт',()=>{view='schedule';scheduleImport(resume,resume)}),
+    action('Добавить пару вручную',()=>{view='schedule';editor({},resume,resume)}))
+  const members=step(2,demo?'Попробуй обе роли':'Пригласи студента',demo?
+    'Студент видит свои пары, ответы и отметки. Сейчас в демо ты '+(group.owner?'староста.':'студент.'):
+    state.pending?'Заявок на рассмотрении: '+state.pending+'.':'Отправь студенту одноразовую ссылку и одобри его заявку.',!demo && state.joined)
+  if (demo) members.append(action(group.owner?'Посмотреть как студент':'Стать старостой',()=>{
+    group.owner=!group.owner
+    render()
+    resume()
+  }))
+  else {
+    if (state.pending) members.append(action('Открыть заявки',()=>manage(resume)))
+    if (group.invitesOpen) members.append(action('Пригласить студента',()=>invitation(resume)))
+    else members.append(action('Открыть настройки',settings))
+  }
+  const delivery=step(3,'Проверь личку',demo?'Посмотри, как выглядит проверка доставки.':
+    'Оба участника нажимают «Старт» в чате бота и проверяют доставку каждый на своём телефоне.')
+  delivery.append(action('Проверить доставку',()=>notificationTest(resume)))
+  const practice=step(4,'Проверь замену и опрос',demo?
+    'Открой ближайшую пару, измени аудиторию и попробуй опрос в обеих ролях.':
+    'Измени аудиторию с уведомлением о замене. Затем открой опрос до начала пары и проверь ответ студента.')
+  const next=group.items.filter(item=>item.kind==='lesson' && !item.cancelled && item.date===offset(today,1))
+    .sort((a,b)=>a.time.localeCompare(b.time))[0]
+  if (next && (group.owner || demo)) {
+    if (group.owner) practice.append(action('Изменить завтрашнюю пару',()=>editor(next,resume,resume)))
+    practice.append(action('Открыть опрос завтрашней пары',()=>openAttendance(resume).pair(next,resume)))
+  }
+  if (demo && group.owner) {
+    const finished=group.items.filter(item=>item.kind==='lesson' && !item.cancelled && item.date<today)
+      .sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))[0]
+    if (finished) practice.append(action('Отметить завершённую пару',()=>openAttendance(resume).pair(finished,resume)))
+  }
+  const files=step(5,'Открой отчёты','Проверь CSV посещаемости и PDF оценок на телефоне.')
+  files.append(action('Пробные файлы CSV и PDF',()=>demoFiles(resume)))
+  if (demo) files.append(action('Моя посещаемость',()=>openAttendance(resume).report({personal:true},resume)))
 }
 
 function invitation(back) {
@@ -737,8 +776,26 @@ function invitation(back) {
         catch {input.focus();input.select();notice('Скопируй выделенную ссылку')}
       })
       const code=node('details','')
-      code.append(node('summary','Показать код для ручного ввода'),node('code',group.invite))
-      generate.replaceWith(field,copy,code)
+      code.className='invite-code'
+      const raw=group.invite
+      const value=node('code','')
+      for (const [index,part] of raw.split('.').entries()) value.append(node('span',part+(index===0?'.':'')))
+      const copyCode=action('Скопировать код',async()=>{
+        try {await navigator.clipboard.writeText(raw);notice('Код скопирован')}
+        catch {
+          const range=document.createRange()
+          range.selectNodeContents(value)
+          window.getSelection()?.removeAllRanges()
+          window.getSelection()?.addRange(range)
+          notice('Скопируй выделенный код')
+        }
+      })
+      code.append(node('summary','Код для ручного ввода'),value,copyCode)
+      const handoff=node('div','')
+      handoff.className='invite-handoff'
+      copy.className='primary'
+      handoff.append(field,copy,code)
+      generate.replaceWith(handoff)
     } catch (error) {status.textContent=error.message}
     finally {generate.disabled=false}
   })
@@ -962,7 +1019,7 @@ function mainMenu() {
     action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
   if (group.manager || (demo && group.owner)) groupLinks.append(action('Управление группой',manage),
     action('История копирования',()=>copyHistory()))
-  if (group.owner) groupLinks.append(action('Первый запуск группы',groupSetup))
+  if (group.owner || demo) groupLinks.append(action(demo?'Пробный запуск':'Первый запуск группы',groupSetup))
   if (group.manager && !demo) groupLinks.append(action('История импорта',importHistory))
   const profile=node('div','')
   profile.className='menu-links'
@@ -1627,8 +1684,9 @@ function openScheduleCopy(week) {
     preview.append(save,saveStatus)
   }
 }
-function scheduleImport(back) { return openScheduleImport({
+function scheduleImport(back,onSaved) { return openScheduleImport({
   content:show('Импорт расписания',back),day:selected,subgroups:group.subgroups || [],
+  example:demo?'19:00–20:30 Проектная практика ауд. 101\n20:40–21:25 Консультация ауд. 204':'',
   lessons:group.items.filter(item=>item.kind==='lesson'),
   async commit(rows,notify) {
     const newDate=rows[0].date || group.items.find(item=>item.id===rows[0].targetId)?.date || selected
@@ -1651,6 +1709,7 @@ function scheduleImport(back) { return openScheduleImport({
     selected=newDate
     el('modal').close()
     render()
+    if (onSaved) onSaved()
     notice(deliveryStatus('Применено строк: '+rows.length,demo ? null : group.delivery))
   }
 }) }

@@ -1,13 +1,14 @@
 import {parseSchedule,suggestOriginal} from './import-parser.js?v=13'
 import {extractFile} from './import-file.js'
 
-export function openScheduleImport({content,day,subgroups,lessons,commit}) {
+export function openScheduleImport({content,day,subgroups,lessons,commit,example=''}) {
   content.innerHTML='<form class="import-source"><label>Что в файле<select name="mode"><option value="add">Новое расписание</option><option value="changes">Замены и отмены</option></select></label><label>Фото, PDF или таблица<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><details><summary>Вставить или проверить текст</summary><label>Текст расписания<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label></details><button class="primary">Получить черновик</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
   const form=content.querySelector('form')
   const draft=content.querySelector('.import-draft')
   const message=form.querySelector('[role=status]')
   const source=form.elements.source
   form.elements.date.value=day
+  const file=form.elements.file
 
   const clearDraft=()=>{draft.hidden=true;draft.replaceChildren()}
   form.elements.file.onchange=()=>{
@@ -15,19 +16,38 @@ export function openScheduleImport({content,day,subgroups,lessons,commit}) {
     clearDraft()
     message.textContent=''
   }
-  source.oninput=clearDraft
-  form.elements.date.onchange=clearDraft
-  form.elements.mode.onchange=clearDraft
+  const resetReview=()=>{clearDraft();message.textContent=''}
+  source.oninput=resetReview
+  form.elements.date.onchange=resetReview
+  form.elements.mode.onchange=resetReview
+  const sampleButton=document.createElement('button')
+  if (example) {
+    sampleButton.type='button'
+    sampleButton.textContent='Подставить учебный пример'
+    form.prepend(sampleButton)
+    sampleButton.onclick=()=>{
+      file.value=''
+      form.elements.mode.value='add'
+      source.value=example
+      source.closest('details').open=true
+      resetReview()
+      source.focus()
+    }
+  }
   form.onsubmit=async event=>{
     event.preventDefault()
     const submit=event.submitter
-    const controls=[submit,form.elements.file,form.elements.date,form.elements.mode,source]
+    const controls=[submit,file,form.elements.date,form.elements.mode,source,sampleButton]
     controls.forEach(control=>control.disabled=true)
     clearDraft()
     try {
-      const file=form.elements.file.files[0]
+      const selected=file.files[0]
       message.textContent=''
-      if (!source.value.trim() && file) source.value=await extractFile(file,text=>{message.textContent=text})
+      if (!source.value.trim() && !selected) {
+        message.textContent='Выбери файл или вставь текст расписания.'
+        return
+      }
+      if (!source.value.trim() && selected) source.value=await extractFile(selected,text=>{message.textContent=text})
       if (!form.isConnected || !form.closest('dialog')?.open) return
       if (source.value.length>60000) {
         source.closest('details').open=true
@@ -60,6 +80,9 @@ export function openScheduleImport({content,day,subgroups,lessons,commit}) {
     note.textContent='Отметь свои пары и проверь время. До сохранения расписание не меняется.'
     const review=document.createElement('form')
     draft.append(heading,note,review)
+    const selection=document.createElement('small')
+    selection.setAttribute('role','status')
+    draft.insertBefore(selection,review)
     const editors=rows.map((row,index)=>{
       const fields=document.createElement('fieldset')
       fields.className='import-row'
@@ -85,8 +108,15 @@ export function openScheduleImport({content,day,subgroups,lessons,commit}) {
     notify.innerHTML='<span><input type="checkbox" name="notify"> Сообщить подписчикам в личку бота</span>'
     const notifyBox=notify.querySelector('input')
     notifyBox.checked=changes
+    const updateSelection=()=>{
+      const count=editors.filter(input=>input('take').checked).length
+      selection.textContent='Выбрано '+count+' из '+editors.length+' · За один раз до 32'
+      publish.disabled=count===0 || count>32
+    }
+    for (const input of editors) input('take').addEventListener('change',updateSelection)
     review.append(notify)
     review.append(publish,result)
+    updateSelection()
     review.onsubmit=async event=>{
       event.preventDefault()
       const chosen=[]
@@ -116,7 +146,7 @@ export function openScheduleImport({content,day,subgroups,lessons,commit}) {
       publish.disabled=true
       try { await commit(chosen,notifyBox.checked) }
       catch(error) {result.textContent=error.message}
-      finally {publish.disabled=false}
+      finally {updateSelection()}
     }
   }
 
