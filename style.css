@@ -399,6 +399,14 @@ dialog #status {position:sticky;bottom:0;left:auto;transform:none;width:auto;mar
 .pilot-step-actions {display:flex;flex-wrap:wrap;gap:6px}
 .pilot-step-actions button {flex:1 1 10rem;text-align:left}
 .pilot-step-actions:empty {display:none}
+.application-actions {
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;
+}
+.application-actions .support-link {padding:10px 0}
+#welcome .application-note {
+  padding:12px 14px;border:1px solid var(--warning-border);border-radius:12px;
+  background:var(--warning-bg);color:var(--warning-fg);
+}
 .invite-handoff {display:grid;min-width:0;gap:12px}
 .invite-code {margin:0}
 .invite-code code {

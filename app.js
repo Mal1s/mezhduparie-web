@@ -51,6 +51,8 @@ let view='schedule'
 let loadAttempt=0
 let loadIssue=''
 let loading=false
+let applicationClosed=false
+let pendingRefresh
 let nextUpKey=''
 const dismissedGuides=new Set()
 let telegramPhoto=''
@@ -206,6 +208,7 @@ function render() {
   el('loadMessage').textContent=loading?'Загружаем группу…':loadIssue
   el('retry').hidden=loading
   el('welcome').hidden=(!!group || unavailable) && !registrationDemo
+  el('applicationClosed').hidden=!applicationClosed || demo || !!group
   el('board').hidden=!group || !!group.pending || registrationDemo
   el('pending').hidden=!group?.pending
   el('profileShortcut').hidden=!group || !!group.pending || registrationDemo
@@ -222,7 +225,7 @@ function render() {
   el('endRegistrationDemo').hidden=!registrationDemo
   el('registrationExample').hidden=!registrationDemo
   if (group?.pending) {
-    el('waiting').textContent='Группа '+group.code+'. Староста или зам проверит заявку. После подтверждения здесь появится расписание.'
+    el('waiting').textContent='Группа '+group.code+'. Как только староста или зам одобрит заявку, здесь откроется расписание.'
     el('info').textContent=''
     return
   }
@@ -871,14 +874,39 @@ function manage(back) {
       }
     }
   }
-  for (const [student,name] of Object.entries(group.requests)) {
-    content.append(node('b',name))
+  const applicants=Object.entries(group.requests)
+  if (applicants.length) content.append(node('h3','Заявки · '+applicants.length))
+  for (const [student,name] of applicants) {
+    const card=node('section','')
+    card.className='pilot-step'
+    card.append(node('strong',name))
+    const controls=node('div','')
+    controls.className='application-actions'
     for (const [command,label] of [['approve','Принять'],['reject','Отклонить']]) {
-      content.append(action(label,async()=>{
-        try {group=await request(command,{student});manage()}
+      const button=action(label,async()=>{
+        const buttons=[...controls.querySelectorAll('button')]
+        buttons.forEach(button=>button.disabled=true)
+        const current=group
+        try {
+          const result=await request(command,{student})
+          if (demo || current.id!==group?.id || result.version<group.version) return
+          group=result
+          render()
+          if (!card.isConnected || !el('modal').open) return
+          manage(back)
+          if (command==='reject') notice('Заявка отклонена.')
+          else if (result.admissionNotice===true) notice('Студент принят. Бот отправил ему сообщение.')
+          else if (result.admissionNotice===false) notice('Студент принят. Сообщение не доставлено. В приложении расписание уже открыто.')
+          else notice('Студент принят.')
+        }
         catch(error) {notice(error.message)}
-      }))
+        finally {buttons.forEach(button=>button.disabled=false)}
+      })
+      if (command==='approve') button.className='primary'
+      controls.append(button)
     }
+    card.append(controls)
+    content.append(card)
   }
 }
 function gradebookLink(value) {
@@ -1454,6 +1482,8 @@ async function register(event) {
     const result=await request(command,values)
     if (attempt===loadAttempt) {
       group=result
+      applicationClosed=false
+      el('applicationStatus').hidden=true
       render()
     }
   } catch(error) {
@@ -1464,7 +1494,7 @@ async function register(event) {
   } finally {button.disabled=false}
 }
 registration.onsubmit=register
-el('reload').onclick=start
+el('reload').onclick=()=>refreshApplication(true)
 el('pilotSetup').onclick=groupSetup
 function notificationSettings(back) {
   const content=show('Уведомления',back)
@@ -1749,5 +1779,36 @@ function toggleDemo() {
 }
 el('mode').onclick=toggleDemo
 start()
-document.addEventListener('visibilitychange',refreshNextUp)
-setInterval(refreshNextUp,30000)
+async function refreshApplication(manual=false) {
+  if (demo || !group?.pending || document.hidden && !manual) return
+  const current=group
+  const status=el('applicationStatus')
+  if (manual) {
+    status.hidden=false
+    status.textContent='Проверяем заявку…'
+    el('reload').disabled=true
+  }
+  pendingRefresh ??= request('load',{includeProfile:true}).finally(()=>pendingRefresh=undefined)
+  try {
+    const result=await pendingRefresh
+    if (demo || group!==current) return
+    if (result.group?.pending) {
+      if (manual) status.textContent='Заявка ещё на рассмотрении.'
+      return
+    }
+    group=result.group
+    telegramPhoto=result.photo || ''
+    applicationClosed=!group
+    status.hidden=true
+    render()
+    if (group && !el('modal').open) notice('Заявка одобрена. Расписание открыто.')
+  } catch (error) {
+    if (manual && group===current) status.textContent=error.message
+  } finally {if (manual) el('reload').disabled=false}
+}
+function refreshVisible() {
+  refreshNextUp()
+  void refreshApplication()
+}
+document.addEventListener('visibilitychange',refreshVisible)
+setInterval(refreshVisible,30000)
