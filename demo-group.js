@@ -53,7 +53,8 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
     ({student,subject,title,value,scale,recordedAt:Date.parse(date(days)),...extra})
   const group={
     id:'demo-group',code:'ИВТ-21',name:people.sample1,institution:'Учебный кампус «Горизонт»',timeZone,
-    uid:'sample1',items,news:stories,requests:{sample4:'Соколова Алина Игоревна'},count:Object.keys(people).length,
+    uid:'sample1',items,news:stories.map((item,index)=>({...item,
+      publishedAt:new Date(Date.parse(today+'T12:00:00Z')-(index===stories.length-1?21:1)*86400000).toISOString()})),requests:{sample4:'Соколова Алина Игоревна'},count:Object.keys(people).length,
     invitesOpen:true,
     subgroups:['Подгруппа 1','Подгруппа 2'],subgroup:'Подгруппа 1',studyMembers:people,
     alerts:true,deadlineAlerts:true,attendanceAlerts:true,

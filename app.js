@@ -4,7 +4,7 @@ import {openScheduleImport} from './import-ui.js?v=40'
 import {showStudy} from './study-ui.js?v=44'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=44'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=45'
 import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -19,6 +19,7 @@ import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
 document.documentElement.classList.toggle('telegram-app',Boolean(tg?.initData))
+const hasTelegram=Boolean(tg?.initData)
 const visualViewport=window.visualViewport
 function syncVisibleArea() {
   const root=document.documentElement
@@ -30,8 +31,16 @@ function syncVisibleArea() {
   root.style.setProperty('--visual-height',Math.floor(visualViewport.height)+'px')
   root.style.setProperty('--visual-top',Math.round(visualViewport.offsetTop)+'px')
 }
-visualViewport?.addEventListener('resize',syncVisibleArea)
-visualViewport?.addEventListener('scroll',syncVisibleArea)
+let viewportFrame=0
+function queueViewportUpdate() {
+  if (viewportFrame) return
+  viewportFrame=requestAnimationFrame(()=>{
+    viewportFrame=0
+    syncVisibleArea()
+  })
+}
+visualViewport?.addEventListener('resize',queueViewportUpdate,{passive:true})
+visualViewport?.addEventListener('scroll',queueViewportUpdate,{passive:true})
 syncVisibleArea()
 const api = 'https://ybnrwaftsqqybtbuysin.supabase.co/functions/v1/mezhduparie'
 const deviceTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -45,16 +54,19 @@ const monday = date => offset(date,-((new Date(date).getUTCDay()+6)%7))
 const dateLabel = date => new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(date))
 const fullDay = new Intl.DateTimeFormat('ru',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})
 let selected = today
-let demo = !tg?.initData
+let demo = !hasTelegram
+let newsArchived=false
+const pageMemory=new Map()
 let registrationDemo=false
 let group
 let timer
-let view='schedule'
+let view=new URLSearchParams(location.search).get('screen')==='news'?'news':'schedule'
 let loadAttempt=0
 let loadIssue=''
 let loading=false
 let applicationClosed=false
 let pendingRefresh
+let groupRefresh
 let openRequestsOnLaunch=new URLSearchParams(location.search).get('screen')==='applications'
 let nextUpKey=''
 const dismissedGuides=new Set()
@@ -62,7 +74,6 @@ let telegramPhoto=''
 tg?.ready()
 tg?.expand()
 const registration=el('registration')
-el('registrationTimeZone').replaceWith(timeZoneField(deviceTimeZone))
 const registrationName=fullNameFields()
 el('registrationName').replaceWith(registrationName)
 const inviteParam=tg?.initDataUnsafe?.start_param || ''
@@ -137,13 +148,14 @@ function badge(text,style='') {
 }
 function newsCard(item) {
   const card=node('article','')
-  card.className='row news-card'+(item.urgent?' urgent-card':'')
+  card.className='row news-card'+(item.urgent && recentNews(item)?' urgent-card':'')
   const badges=node('div','')
   badges.className='badges'
   badges.append(badge(newsTypes[item.type] || 'Объявление'))
   if (item.urgent) badges.append(badge('Срочно','urgent-badge'))
   if (item.subgroup) badges.append(badge(item.subgroup))
   card.append(badges,node('b',item.title))
+  if (newsStamp(item)) card.append(node('small',dateLabel(item.publishedAt)))
   if (item.lessonTitle) card.append(node('small',item.lessonTitle))
   card.append(node('p',item.text))
   const event=group.items.find(event=>event.id===item.eventId)
@@ -153,26 +165,95 @@ function newsCard(item) {
   }
   return card
 }
-function show(title,back) {
+function show(title,back,{drawer=false}={}) {
   const heading=el('dialogTitle')
   el('modal').classList.remove('work-dialog')
   heading.textContent=title
   el('back').hidden=!back
   el('back').onclick=back || null
   el('content').replaceChildren()
-  el('modal').classList.remove('section-drawer')
+  el('modal').classList.toggle('section-drawer',drawer)
+  el('modal').classList.toggle('detail-screen',!drawer && !!back)
   if (!el('modal').open) el('modal').showModal()
   el('modal').scrollTop=0
   heading.focus({preventScroll:true})
   return el('content')
 }
+function preference(key,value) {
+  if (value!==undefined) {
+    pageMemory.set(key,value)
+    if (!demo) try {localStorage.setItem(key,value)} catch {}
+  }
+  if (pageMemory.has(key)) return pageMemory.get(key)
+  if (!demo) try {return localStorage.getItem(key)} catch {}
+  return null
+}
+const accountKey=()=>demo?'demo':'mp:'+group.uid+':'+group.id
+const newsStamp=item=>Date.parse(item.publishedAt) || 0
+const recentNews=item=>newsStamp(item)>Date.now()-14*86400000
+function askForTelegramMessages() {
+  if (!tg?.isVersionAtLeast?.('6.9') || !tg.requestWriteAccess) return Promise.resolve(null)
+  if (tg.initDataUnsafe?.user?.allows_write_to_pm) return Promise.resolve(true)
+  return new Promise(resolve=>{
+    try {tg.requestWriteAccess(resolve)} catch {resolve(null)}
+  })
+}
+function renderAlerts() {
+  const inbox=el('urgentInbox')
+  inbox.replaceChildren()
+  const last=Number(preference(accountKey()+':news-seen') || 0)
+  const urgent=visibleBoardNews().filter(item=>item.urgent && recentNews(item) && newsStamp(item)>last)
+  inbox.hidden=!urgent.length || view==='news'
+  if (!inbox.hidden) {
+    const detail=node('div','')
+    detail.append(node('strong','Срочные объявления · '+urgent.length),node('p',urgent[0].title))
+    inbox.append(detail,action('Смотреть',()=>openGuideBoard('news')))
+  }
+  const tab=el('newsTab')
+  tab.dataset.unread=urgent.length || ''
+  tab.setAttribute('aria-label',urgent.length?'Объявления, новых срочных: '+urgent.length:'Объявления')
+  const setup=el('alertSetup')
+  setup.replaceChildren()
+  setup.hidden=demo || group.alerts && group.deadlineAlerts || !!preference(accountKey()+':alerts-setup')
+  if (setup.hidden) return
+  const details=node('div','')
+  details.append(node('h2','Получать важное в Telegram?'),
+    node('p','Бот пришлёт замены, срочные объявления и напоминания о дедлайнах в личку.'))
+  const buttons=node('div','')
+  buttons.className='guide-actions'
+  const enable=action('Включить уведомления',async()=>{
+    enable.disabled=true
+    try {
+      const confirmed=await askForTelegramMessages()
+      if (confirmed===false) {
+        notice('Разреши сообщения в Telegram или включи уведомления через чат бота.')
+        return
+      }
+      group=await request('enable_notifications')
+      render()
+      notice(confirmed?'Уведомления включены.':'Уведомления включены. Для доставки нажми «Старт» в чате бота.')
+    } catch (error) { notice(error.message) }
+    finally { enable.disabled=false }
+  })
+  enable.className='primary'
+  const chat=node('a','Открыть чат')
+  chat.className='support-link'
+  chat.href='https://t.me/mezhduparie_pmr_bot?start=alerts'
+  buttons.append(enable,chat,action('Позже',()=>{
+    preference(accountKey()+':alerts-setup','later')
+    renderAlerts()
+  }))
+  setup.append(details,buttons)
+}
 function render() {
   const date=localDate(group?.timeZone || deviceTimeZone)
   if (selected === today) selected=date
   today=date
-  el('mode').hidden=!tg?.initData
+  el('mode').hidden=registrationDemo
+  el('leaveDemo').hidden=!demo
+  el('openTelegram').hidden=hasTelegram || demo
+  registration.hidden=!hasTelegram && !registrationDemo
   el('mode').textContent=demo ? 'Выйти из демо' : 'Открыть демо'
-  el('demoLabel').hidden=!!tg?.initData
   const unavailable=!demo && (loading || !!loadIssue)
   el('loadState').hidden=!unavailable
   el('loadMessage').textContent=loading?'Загружаем группу…':loadIssue
@@ -183,7 +264,7 @@ function render() {
   el('pending').hidden=!group?.pending
   el('profileShortcut').hidden=!group || !!group.pending || registrationDemo
   if (group && !group.pending) setAvatar(el('profileShortcut'),group.name,demo?'':telegramPhoto)
-  const showTelegram=!demo && !unavailable && !group
+  const showTelegram=hasTelegram && !demo && !unavailable && !group
   el('telegramIdentity').hidden=!showTelegram
   if (showTelegram) {
     const account=node('span','')
@@ -213,6 +294,7 @@ function render() {
   el('applicationsShortcut').hidden=!pendingCount
   el('applicationsShortcut').textContent='Заявки · '+pendingCount
   renderGuideIntro()
+  renderAlerts()
   el('add').hidden=view==='news' ? !canPublish : !editable
   el('add').textContent={schedule:'＋ Добавить пару',calendar:'＋ Событие',news:'＋ Объявление'}[view]
   el('weekCard').hidden=view==='news'
@@ -225,9 +307,24 @@ function render() {
     el('heading').textContent='Объявления'
     const list=el('items')
     list.replaceChildren()
-    const news=visibleBoardNews()
-    if (!news.length) list.append(node('p','Объявлений пока нет.'))
+    const all=visibleBoardNews()
+    const old=all.filter(item=>!recentNews(item))
+    const tabs=node('div','')
+    tabs.className='news-switch'
+    for (const [label,archive] of [['Последние',false],['Архив ('+old.length+')',true]]) {
+      const button=action(label,()=>{newsArchived=archive;render()})
+      button.setAttribute('aria-pressed',String(newsArchived===archive))
+      tabs.append(button)
+    }
+    const news=newsArchived?old:all.filter(recentNews)
+    list.append(tabs)
+    if (!news.length) list.append(node('p',newsArchived?'В архиве пока ничего нет.':'За последние 14 дней объявлений нет.'))
     for (const item of news) list.append(newsCard(item))
+    if (!newsArchived && news.length) {
+      const newest=Math.max(...news.map(newsStamp))
+      if (newest>Number(preference(accountKey()+':news-seen') || 0)) preference(accountKey()+':news-seen',String(newest))
+      renderAlerts()
+    }
     return
   }
   const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
@@ -723,7 +820,7 @@ function newsEditor(lesson,back) {
         const eventId=value.deadline ? crypto.randomUUID() : null
         if (eventId) group.items.push({id:eventId,date:value.deadline,time:value.deadlineTime,kind:'event',
           title:value.title,room:'Срок сдачи',urgent:value.urgent,remind:value.remind,newsType:value.type})
-        group.news.unshift({...value,eventId})
+        group.news.unshift({...value,eventId,id:crypto.randomUUID(),publishedAt:new Date().toISOString()})
       } else group=await request('publish_news',value)
       el('modal').close()
       render()
@@ -1147,6 +1244,7 @@ function openGuideBoard(section) {
   el('modal').close()
   registrationDemo=false
   view=section
+  if (section==='news') newsArchived=false
   selected=today
   render()
   el(section+'Tab').focus()
@@ -1273,15 +1371,15 @@ function examplePanel(back=mainMenu) {
   }))
 }
 function mainMenu() {
-  const content=show('Меню')
-  el('modal').classList.add('section-drawer')
+  const content=show('Меню',undefined,{drawer:true})
   const help=action('Как пользоваться',()=>openGuide(mainMenu))
   const files=action('Пробные файлы',()=>demoFiles(mainMenu))
-  const demoMode=tg?.initData ? action(demo?'Выйти из демо':'Открыть демо',toggleDemo) : null
+  const demoMode=action(demo?'Выйти из демо':'Открыть демо',toggleDemo)
   if (!group || group.pending) {
     content.append(help,files)
     if (demoMode) content.append(demoMode)
     content.append(supportLink())
+    if (hasTelegram && !demo && !loading && !loadIssue) content.append(action('Участие и данные',()=>accountSettings(mainMenu)))
     return
   }
   const study=node('div','')
@@ -1339,6 +1437,9 @@ function demoFiles(back) {
   content.append(csv,pdf,guide)
 }
 function setAvatar(container,name,photo) {
+  const key=name+'|'+photo
+  if (container.dataset.avatarKey===key) return
+  container.dataset.avatarKey=key
   const initials=name.trim().split(/\s+/u).slice(0,2).map(part=>part.match(/\p{L}/u)?.[0] || '').join('')
   container.textContent=initials.toLocaleUpperCase('ru') || 'М'
   if (!photo) return
@@ -1354,7 +1455,7 @@ function setAvatar(container,name,photo) {
   image.src=photo
   container.append(image)
 }
-function openProfile(back) {
+function openProfile(back=mainMenu) {
   const content=show('Мой профиль',back)
   const returnTo=()=>openProfile(back)
   const identity=node('div','')
@@ -1381,7 +1482,61 @@ function openProfile(back) {
   content.append(identity,info,action('Изменить ФИО',()=>editProfileName(returnTo)),links)
   const journal=gradebookLink(group.gradebookUrl)
   if (journal) content.append(journal)
-  content.append(supportLink())
+  content.append(supportLink(),action('Участие и данные',()=>accountSettings(returnTo)))
+}
+function accountSettings(back) {
+  const content=show('Участие и данные',back)
+  content.append(node('p','После выхода вернуться можно по новой ссылке и после одобрения старостой.'))
+  if (group?.owner && !demo) {
+    const deputy=Object.keys(group.roles || {}).find(id=>group.roles[id]==='deputy' && group.members[id])
+    content.append(node('p',deputy
+      ? 'Передай группу заместителю, чтобы участники сохранили доступ к общим материалам.'
+      : 'Назначь заместителя в управлении группой. После передачи ему группы можно выйти или удалить профиль.'))
+    if (deputy) {
+      const transfer=action('Передать группу · '+group.members[deputy],()=>{
+        const confirmation=show('Передать группу?',()=>accountSettings(back))
+        confirmation.append(node('p','Новым старостой станет '+group.members[deputy]+'. Ты останешься участником группы.'))
+        const confirm=action('Подтвердить передачу',async()=>{
+          confirm.disabled=true
+          try {
+            group=await request('transfer_owner',{student:deputy,confirmed:true})
+            render()
+            accountSettings(back)
+            notice('Группа передана')
+          } catch (error) {notice(error.message)}
+          finally {confirm.disabled=false}
+        })
+        confirm.className='danger-action'
+        confirmation.append(confirm)
+      })
+      content.append(transfer)
+    }
+    return
+  }
+  if (group && !group.pending) content.append(action('Выйти из группы',()=>confirmAccount(false,()=>accountSettings(back))))
+  const erase=action('Удалить профиль и учебные данные',()=>confirmAccount(true,()=>accountSettings(back)))
+  erase.className='danger-action'
+  content.append(erase)
+}
+function confirmAccount(erase,back) {
+  const content=show(erase?'Удалить профиль?':'Выйти из группы?',back)
+  content.append(node('p',erase
+    ? 'Будут удалены ФИО, заявка, персональные оценки, посещаемость и письма старосте в Междупарье. Действие необратимо. Сообщения в Telegram и обращения в поддержку сохраняются отдельно.'
+    : 'Расписание, объявления и уведомления группы станут недоступны. Учебные записи сохранятся для возврата после одобрения.'))
+  const button=action(demo?'Завершить демонстрацию':erase?'Удалить данные':'Подтвердить выход',async()=>{
+    if (demo) return toggleDemo()
+    button.disabled=true
+    try {
+      await request(erase?'delete_profile':'leave_group',{confirmed:true})
+      applicationClosed=false
+      el('modal').close()
+      await start()
+      notice(erase?'Профиль удалён':'Ты вышел из группы')
+    } catch (error) {notice(error.message)}
+    finally {button.disabled=false}
+  })
+  button.className='danger-action'
+  content.append(button)
 }
 function fullNameFields(current='') {
   const section=node('div','')
@@ -1702,6 +1857,7 @@ function confirmCopyChange(command,batch,back=copyHistory) {
 }
 function registrationMode() {
   const create=registration.elements.mode.value==='create'
+  if (create && el('registrationTimeZone')) el('registrationTimeZone').replaceWith(timeZoneField(deviceTimeZone))
   for (const [id,active] of [['joinFields',!create],['createFields',create]]) {
     el(id).hidden=!active
     for (const field of el(id).querySelectorAll('input, select')) field.disabled=!active
@@ -1847,7 +2003,7 @@ el('startGuide').onclick=()=>{dismissGuide();openGuide()}
 el('skipGuide').onclick=dismissGuide
 el('profileShortcut').onclick=()=>openProfile()
 for (const section of ['schedule','calendar','news'])
-  el(section+'Tab').onclick=()=>{view=section;render()}
+  el(section+'Tab').onclick=()=>{if (section==='news' && view!==section) newsArchived=false;view=section;render()}
 el('add').onclick=()=>view==='news'?newsEditor():editor()
 el('scheduleTools').onclick=()=>scheduleWork(()=>el('modal').close())
 function openScheduleCopy(week,back) {
@@ -2013,7 +2169,7 @@ el('applicationsShortcut').onclick=()=>applicationInbox()
 async function start() {
   const attempt=++loadAttempt
   loadIssue=''
-  loading=!demo
+  loading=!demo && hasTelegram
   if (demo) {
     group=sample
     render()
@@ -2021,6 +2177,7 @@ async function start() {
   }
   group=undefined
   render()
+  if (!hasTelegram) return
   try {
     const result=await request('load',{includeProfile:true})
     if (attempt===loadAttempt) {
@@ -2044,10 +2201,13 @@ el('retry').onclick=start
 function toggleDemo() {
   el('modal').close()
   registrationDemo=false
+  newsArchived=false
+  view='schedule'
   demo=!demo
   start()
 }
 el('mode').onclick=toggleDemo
+el('leaveDemo').onclick=toggleDemo
 start()
 async function refreshApplication(manual=false) {
   if (demo || !group?.pending || document.hidden && !manual) return
@@ -2076,9 +2236,22 @@ async function refreshApplication(manual=false) {
     if (manual && group===current) status.textContent=error.message
   } finally {if (manual) el('reload').disabled=false}
 }
+async function refreshGroup() {
+  if (demo || document.hidden || !group || group.pending || el('modal').open || groupRefresh) return
+  const current=group
+  groupRefresh=request('load')
+  try {
+    const latest=await groupRefresh
+    if (demo || group!==current || el('modal').open || latest?.version===current.version) return
+    group=latest
+    render()
+  } catch { /* Leave the current schedule visible while offline. */ }
+  finally {groupRefresh=undefined}
+}
 function refreshVisible() {
   refreshNextUp()
   void refreshApplication()
+  void refreshGroup()
 }
 document.addEventListener('visibilitychange',refreshVisible)
 setInterval(refreshVisible,30000)

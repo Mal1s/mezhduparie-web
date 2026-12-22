@@ -636,6 +636,43 @@ dialog #status {position:sticky;bottom:0;left:auto;transform:none;width:auto;mar
   .section-drawer {animation:none}
 }
 .profile-error:empty {display:none}
+
+.attendance-rate-detail {padding:8px 12px;border-radius:12px;background:var(--accent-soft);color:var(--accent)}
+.demo-exit {background:var(--accent-soft);color:var(--accent);min-height:44px}
+.urgent-inbox {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:12px 14px;margin-bottom:12px;border:1px solid var(--danger-border);
+  border-inline-start:4px solid var(--danger-mark);border-radius:16px;
+  color:var(--danger-fg);background:var(--danger-bg)
+}
+.urgent-inbox p {margin:4px 0 0;overflow-wrap:anywhere}
+.urgent-inbox button {min-width:6.25rem}
+#newsTab[data-unread]:not([data-unread=""])::after {
+  content:attr(data-unread);padding:1px 5px;border-radius:20px;
+  background:var(--danger-bg);color:var(--danger-fg);font-size:.77rem;line-height:1.35
+}
+.news-switch {display:flex;flex-wrap:wrap;gap:6px;padding:4px;background:var(--control);border-radius:14px}
+.news-switch button {flex:1;background:transparent;border-color:transparent}
+.news-switch button[aria-pressed=true] {color:var(--accent);background:var(--surface);border-color:var(--border)}
+.danger-action {color:var(--danger-fg);background:var(--danger-bg);border-color:var(--danger-border)}
+.section-drawer .menu-links button,.section-drawer .drawer-routes button {min-height:46px}
+@media (max-width:41.99rem) {
+  .section-drawer,.detail-screen {
+    inset:var(--visual-top,0px) 0 auto;margin:0;
+    width:100%;height:var(--viewport-height);max-height:var(--viewport-height);
+    border:0;border-radius:0;padding:0 max(12px,var(--safe-right)) max(18px,var(--safe-bottom)) max(12px,var(--safe-left));
+  }
+  .detail-screen .dialog-header {padding-top:max(12px,var(--safe-top))}
+  .detail-screen #content {animation:detail-in .16s ease-out}
+}
+@media (max-width:380px) {
+  #newsTab .route-mark {display:none}
+  .urgent-inbox {align-items:stretch;flex-direction:column}
+}
+@keyframes detail-in {from {opacity:0;transform:translateY(5px)} to {opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce) {
+  .detail-screen #content {animation:none}
+}
 .gradebook-link {
   display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:10px 12px;
   min-height:44px;background:var(--accent-soft);color:var(--accent);border-radius:12px;

@@ -176,7 +176,25 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
 
   function drawPersonal(content,value,change) {
     const total=attendanceRate(value.totals)
-    content.append(rateCard('За выбранный период',total,value.totals))
+    const counts=node('p','')
+    counts.className='attendance-rate-detail'
+    counts.hidden=true
+    counts.textContent=Object.entries(reportLabels).map(([status,label])=>label+': '+value.totals[status]).join(' · ')
+    const totalButton=action('',()=>{
+      counts.hidden=!counts.hidden
+      hint.textContent=counts.hidden?'Показать разбивку':'Скрыть разбивку'
+      totalButton.setAttribute('aria-expanded',String(!counts.hidden))
+    })
+    totalButton.type='button'
+    totalButton.className='attendance-subject-link'
+    totalButton.setAttribute('aria-expanded','false')
+    totalButton.setAttribute('aria-controls','attendance-rate-detail')
+    counts.id='attendance-rate-detail'
+    const chart=rateCard('За выбранный период',total,value.totals)
+    const hint=node('small','Показать разбивку')
+    chart.lastElementChild.append(hint)
+    totalButton.append(chart)
+    content.append(totalButton,counts)
     content.append(node('small','Опоздание считается посещением. Пропуски по уважительной причине и пары без отметки в процент не входят.'))
     if (!value.subject && value.breakdown?.length) {
       const list=node('div','')
