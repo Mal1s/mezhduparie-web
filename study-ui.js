@@ -50,9 +50,21 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         '<label>Название<input name="name" required maxlength="60" placeholder="Например, осень 2026"></label>',
         'Начать',values=>save('start_term',values))))
     }
-    for (const term of [...terms].reverse()) {
-      const state=term.deleted?'Оценки удалены':term.closedAt?'Архив':'Текущий'
-      content.append(action(term.name+' · '+state,()=>viewTerm(term.id)))
+    const groups=[['Текущий семестр',terms.filter(term=>!term.closedAt)],['Архив',terms.filter(term=>term.closedAt).reverse()]]
+    for (const [heading,items] of groups) {
+      if (!items.length) continue
+      const section=node('section','')
+      section.className='academic-section'
+      section.append(node('h3',heading))
+      for (const term of items) {
+        const card=action('',()=>viewTerm(term.id))
+        card.className='academic-route'
+        const copy=node('span','')
+        copy.append(node('strong',term.name),node('small',term.deleted?'Оценки удалены':term.grades.length+' записей · '+new Set(term.grades.map(row=>row.subject)).size+' предметов'))
+        card.append(node('span',term.closedAt?'▤':'◷'),copy,node('span','›'))
+        section.append(card)
+      }
+      content.append(section)
     }
   }
   function viewTerm(id,fromProfile=false) {
@@ -80,7 +92,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     }
     if (!term.grades.length) panel.append(node('p','Оценок в этом семестре пока нет.'))
     const list=node('div','')
-    list.className='study-list'
+    list.className='study-list academic-subjects'
     const subjects=new Set(term.grades.map(row=>row.subject))
     const subjectsInGrades=new Set([...subjects].map(subjectKey))
     const rules=new Map((term.automaticRules || []).map(rule=>[subjectKey(rule.subject),rule]))
@@ -121,14 +133,32 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         for (const title of titles) workFilter.add(new Option(title,title))
       }
     }
+    const overview=node('section','')
+    overview.className='academic-overview'
+    panel.append(overview)
     function draw() {
       list.replaceChildren()
+      const visible=term.grades.filter(entry=>(!subjectFilter?.value || entry.subject===subjectFilter.value) &&
+        (!studentFilter?.value || entry.student===studentFilter.value) &&
+        (!workFilter?.value || entry.kind!=='result' && entry.title===workFilter.value))
+      overview.replaceChildren(node('h3','Успеваемость'))
+      const metrics=node('div','')
+      metrics.className='academic-metrics'
+      for (const [label,value] of [['Предметы',new Set(visible.map(row=>row.subject)).size],['Работы',visible.filter(row=>row.kind!=='result').length],['Итоги',visible.filter(row=>row.kind==='result').length]]) {
+        const metric=node('div','')
+        metric.append(node('strong',String(value)),node('small',label))
+        metrics.append(metric)
+      }
+      overview.append(metrics)
+      const average=sameScaleAverage(visible)
+      if (average && (!current.manager || studentFilter?.value)) overview.append(node('p','Средний балл · '+average))
       const shownRules=new Set()
       for (const subject of sortedSubjects) {
         if (subjectFilter?.value && subjectFilter.value!==subject) continue
         const section=node('section','')
         section.className='study-entry grade-subject'
-        section.append(node('h3',subject))
+        const heading=node('h3',subject)
+        section.append(heading)
         const entries=term.grades.filter(entry=>entry.subject===subject && (!studentFilter?.value || entry.student===studentFilter.value) &&
           (!workFilter?.value || entry.kind!=='result' && entry.title===workFilter.value))
           .sort((a,b)=>a.title.localeCompare(b.title,'ru') ||
@@ -141,7 +171,9 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         if (average) section.append(node('small','Среднее по работам · '+average))
         if (!current.manager && !entries.some(entry=>entry.kind==='result'))
           section.append(node('small','Итог пока не выставлен.'))
-        if (rule) section.append(ruleCard(term,rule,current.manager))
+        const detail=node('div','')
+        detail.className='academic-grade-detail'
+        if (rule) detail.append(ruleCard(term,rule,current.manager))
         for (const entry of [...entries.filter(row=>row.kind==='result'),...entries.filter(row=>row.kind!=='result')]) {
           const item=node('div','')
           item.className='grade-line'+(entry.kind==='result'?' grade-final':'')
@@ -149,13 +181,21 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           mark.className='badge grade-value '+gradeTone(entry)
           item.append(node('span',[entry.title,entry.basis==='automatic'?'Автомат подтверждён':'',
             current.studyMembers?.[entry.student]].filter(Boolean).join(' · ')),mark)
-          section.append(item)
+          detail.append(item)
         }
         if (!current.manager && gradeProgress(entries).byScale.length) {
           const button=action('Динамика оценок',()=>showProgress(id,subject,fromProfile))
           button.className='progress-link'
-          section.append(button)
+          detail.append(button)
         }
+        const route=action('',()=>{
+          const page=show(subject,()=>viewTerm(id,fromProfile))
+          page.append(node('small',term.name),detail.cloneNode(false))
+          page.lastElementChild.replaceWith(detail)
+        })
+        route.className='academic-subject-open'
+        route.append(node('span',entries.length+' записей'),node('strong','Подробнее ›'))
+        section.append(route)
         list.append(section)
       }
       if (sortedSubjects.length && !list.childElementCount) list.append(node('small','По этим фильтрам оценок пока нет.'))
@@ -165,11 +205,15 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     if (!current.manager && sortedSubjects.length && contact && !groupData().owner)
       panel.append(action('Задать вопрос об оценках или автомате',()=>contact('grades',()=>viewTerm(id,fromProfile))))
     if (term.closedAt || !current.manager) return
-    panel.prepend(action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,
+    const tools=node('section','')
+    tools.className='academic-tools'
+    tools.append(node('h3','Управление оценками'),action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,
       termId:id,back:()=>viewTerm(id)})),
       action('Выставить итоги',()=>openGradeGrid({show,node,action,group,save,preview,notice,
         termId:id,kind:'result',back:()=>viewTerm(id)})),
       action('Добавить условия автомата',()=>editRule(term)))
+    tools.querySelector('button').classList.add('primary')
+    panel.prepend(tools)
     if (current.owner && current.id) panel.append(action('Завершить семестр',()=>closeForm(id)))
   }
 
