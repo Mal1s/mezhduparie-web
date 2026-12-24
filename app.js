@@ -67,7 +67,7 @@ let loading=false
 let applicationClosed=false
 let pendingRefresh
 let groupRefresh
-let openRequestsOnLaunch=new URLSearchParams(location.search).get('screen')==='applications'
+let launchScreen=new URLSearchParams(location.search).get('screen')
 let nextUpKey=''
 const dismissedGuides=new Set()
 let telegramPhoto=''
@@ -174,6 +174,7 @@ function show(title,back,{drawer=false}={}) {
   el('content').replaceChildren()
   el('modal').classList.toggle('section-drawer',drawer)
   el('modal').classList.toggle('detail-screen',!drawer && !!back)
+  if (hasTelegram && tg.isVersionAtLeast?.('6.1')) tg.BackButton?.show()
   if (!el('modal').open) el('modal').showModal()
   el('modal').scrollTop=0
   heading.focus({preventScroll:true})
@@ -250,7 +251,7 @@ function render() {
   if (selected === today) selected=date
   today=date
   el('mode').hidden=registrationDemo
-  el('leaveDemo').hidden=!demo
+  el('leaveDemo').hidden=!demo || registrationDemo
   el('openTelegram').hidden=hasTelegram || demo
   registration.hidden=!hasTelegram && !registrationDemo
   el('mode').textContent=demo ? 'Выйти из демо' : 'Открыть демо'
@@ -300,8 +301,8 @@ function render() {
   el('weekCard').hidden=view==='news'
   el('upcoming').hidden=view!=='calendar'
   el('scheduleTools').hidden=view!=='schedule' || !editable
-  el('group').textContent=[group.institution,group.code,
-    groupRole(group),group.subgroup].filter(Boolean).join(' · ')
+  el('group').textContent=group.code+' · '+groupRole(group)
+  el('groupDetails').textContent=[group.institution,group.subgroup].filter(Boolean).join(' · ')
   renderNextUp()
   if (view==='news') {
     el('heading').textContent='Объявления'
@@ -328,7 +329,8 @@ function render() {
     return
   }
   const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
-  el('month').textContent=month[0].toUpperCase()+month.slice(1)
+  el('month').textContent=month[0].toUpperCase()+month.slice(1)+' '+selected.slice(0,4)
+  el('today').disabled=selected===today
   el('week').replaceChildren()
   let activeDay
   weekdays.forEach((day,index)=>{
@@ -442,7 +444,7 @@ function renderNextUp() {
   const focused=document.activeElement?.dataset.nextUp
   cards.replaceChildren()
   for (const [kind,item,label] of [['lesson',lesson,inProgress?'Пара идёт':'Следующая пара'],
-    ['deadline',deadline,'Ближайший дедлайн']]) {
+    ['deadline',deadline,deadline?.newsType || deadline?.room==='Срок сдачи'?'Ближайший дедлайн':'Ближайшее событие']]) {
     if (!item) continue
     const day=item.date===today?'Сегодня':item.date===offset(today,1)?'Завтра':dateLabel(item.date)
     const button=action('',()=>openScheduleItem(item))
@@ -490,7 +492,7 @@ function freeDayCard(state) {
   return card
 }
 function itemDetails(item,linked,editable,canPublish) {
-  const content=show(item.title)
+  const content=show(item.title,()=>el('modal').close())
   const back=()=>itemDetails(item,linked,editable,canPublish)
   content.append(node('p',dateLabel(item.date)+' · '+period(item)),
     node('small',[formats[item.format],item.room,item.teacher,item.subgroup,item.cancelled && 'Отменено'].filter(Boolean).join(' · ')))
@@ -614,7 +616,7 @@ el('upcoming').onclick=()=>{
   }
 }
 function editor(item={},back,onSaved) {
-  const content=show(item.id?'Изменить запись':'Новая запись',back)
+  const content=show(item.id?'Изменить запись':view==='calendar'?'Новое событие':'Новая пара',back || (()=>el('modal').close()))
   content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Тип записи<select name="kind"><option value="lesson">Пара</option><option value="event">Событие</option></select></label><label>Название *<input name="title" maxlength="80" required></label><label>Дата *<input type="date" name="date" required></label><div class="time-fields"><label>Начало *<input type="time" name="time" required></label><label><span id="end-label">Окончание *</span><input type="time" name="endTime"></label></div><details><summary>Дополнительно</summary><label>Аудитория или место<input name="room" maxlength="100"></label><label>Описание<textarea name="description" maxlength="1000" placeholder="Например, что взять с собой"></textarea></label><div id="lesson-fields"><label>Формат<select name="format"><option value="">Не указан</option><option value="lecture">Лекция</option><option value="practice">Практика</option><option value="lab">Лабораторная</option><option value="seminar">Семинар</option><option value="other">Другое</option></select></label><label>Преподаватель<input name="teacher" maxlength="80"></label></div></details><label><span><input name="cancelled" type="checkbox"> Отменено</span></label><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
   const defaults={date:selected,time:'08:30',kind:view==='calendar'?'event':'lesson'}
@@ -748,7 +750,7 @@ function timeZoneField(current) {
   return field
 }
 function newsEditor(lesson,back) {
-  const content=show(lesson?'Задание к паре':'Новое объявление',back)
+  const content=show(lesson?'Задание к паре':'Новое объявление',back || (()=>el('modal').close()))
   content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Вид записи<select name="type"></select></label><label>Заголовок *<input name="title" maxlength="80" required></label><label>Что нужно сделать или знать *<textarea name="text" maxlength="1000" required></textarea></label><label>Кому<select name="subgroup"><option value="">Вся группа</option></select></label><div class="time-fields"><label><span id="deadline-label">Срок сдачи</span><input name="deadline" type="date"></label><label>Время сдачи<input name="deadlineTime" type="time" value="18:00"></label></div><small id="deadline-help">Задание появится в календаре в день сдачи.</small><label>Сообщить в личку сейчас<select name="priority"><option value="normal">Без рассылки сейчас</option><option value="urgent">Срочно · уведомить подписчиков сейчас</option></select></label><label id="newsChat"><span><input name="postToChat" type="checkbox"> Опубликовать в общем чате</span></label><button class="primary">Опубликовать</button></form>'
   const form=content.firstChild
   const reminder=node('label','')
@@ -1397,12 +1399,12 @@ function mainMenu() {
   const profile=node('div','')
   profile.className='menu-links'
   profile.append(action('Мой профиль',()=>openProfile(mainMenu)),help)
-  if (demo) profile.prepend(action('Все примеры',()=>examplePanel()))
+  if (demo) profile.prepend(action('Все примеры и роли',()=>examplePanel()))
   if (demo) profile.append(action(registrationDemo?'В демогруппу':'Пример регистрации',()=>{
     el('modal').close()
     toggleRegistrationDemo()
   }),files)
-  if (demoMode) profile.append(demoMode)
+  profile.append(demoMode)
   const routes=node('nav','')
   routes.className='drawer-routes'
   routes.setAttribute('aria-label','Разделы группы')
@@ -1413,6 +1415,7 @@ function mainMenu() {
     mark.setAttribute('aria-hidden','true')
     button.prepend(mark)
     if (view===section) button.setAttribute('aria-current','page')
+    if (section==='news' && el('newsTab').dataset.unread) button.append(badge(el('newsTab').dataset.unread,'urgent-badge'))
     routes.append(button)
   }
   content.append(routes,node('h3','Учёба'),study,node('h3','Группа'),groupLinks,node('h3','Профиль и помощь'),profile,supportLink())
@@ -1994,6 +1997,16 @@ el('prev').onclick=()=>{selected=offset(selected,-7);render()}
 el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}
 el('close').onclick=()=>el('modal').close()
+if (hasTelegram && tg.isVersionAtLeast?.('6.1') && tg.BackButton) {
+  tg.BackButton.onClick(()=>{
+    if (!el('modal').open) return
+    if (el('back').hidden) el('modal').close()
+    else el('back').click()
+  })
+  el('modal').addEventListener('close',()=>{
+    if (!el('modal').open) tg.BackButton.hide()
+  })
+}
 el('menu').onclick=mainMenu
 el('deskStudy').onclick=()=>openStudy()
 el('deskAttendance').onclick=()=>openAttendance().list()
@@ -2190,9 +2203,10 @@ async function start() {
     if (attempt===loadAttempt) {
       loading=false
       render()
-      if (openRequestsOnLaunch && !loadIssue) {
-        openRequestsOnLaunch=false
-        if (canReviewApplications()) applicationInbox(mainMenu)
+      if (group && !group.pending && !loadIssue) {
+        if (launchScreen==='applications' && canReviewApplications()) applicationInbox(mainMenu)
+        if (launchScreen==='notifications') notificationSettings(mainMenu)
+        launchScreen=null
       }
     }
   }
