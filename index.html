@@ -7,7 +7,7 @@
 <meta name="description" content="Расписание пар, замены и дедлайны студенческой группы в Telegram.">
 <meta name="theme-color" content="#f4f2e7">
 <script>try { const theme=localStorage.getItem('mezhduparie-theme'); if (theme==='light'||theme==='dark') document.documentElement.dataset.theme=theme } catch {}</script>
-<link rel="icon" href="./avatar-v2.jpg"><link rel="stylesheet" href="./style.css?v=46">
+<link rel="icon" href="./avatar-v2.jpg"><link rel="stylesheet" href="./style.css?v=47">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -27,8 +27,8 @@
 <a id="openTelegram" class="support-link primary" href="https://t.me/mezhduparie_pmr_bot?startapp" hidden>Войти через Telegram</a>
 <p id="applicationClosed" class="application-note" role="status" hidden>Заявка больше не на рассмотрении. За новой ссылкой обратись к старосте.</p>
 <div id="telegramIdentity" class="telegram-identity" hidden></div>
-<button id="welcomeGuide" aria-haspopup="dialog">Как всё устроено</button>
-<button id="mode" hidden>Открыть демо</button>
+<button id="welcomeGuide" aria-haspopup="dialog">Инструкция в картинках</button>
+<p id="demoHint" class="form-note">Хочешь осмотреться? Открой «Меню» вверху и выбери «Открыть демо».</p>
 <button id="endRegistrationDemo" hidden>← В демогруппу</button>
 <p id="registrationExample" class="form-note" hidden>Для примера можно вписать вымышленное ФИО. Данные не отправляются.</p>
 <form id="registration">
@@ -67,10 +67,10 @@
 <div class="group-bar">
 <div class="group-identity"><strong id="group"></strong><small id="groupDetails"></small></div>
 <button id="leaveDemo" class="demo-exit" hidden>Выйти из демо</button>
-<div class="group-actions"><button id="workspace" class="primary" aria-haspopup="dialog" hidden>Рабочий стол</button><button id="applicationsShortcut" class="setup-start" aria-haspopup="dialog" hidden>Заявки</button></div>
+<div class="group-actions"><button id="examples" aria-haspopup="dialog" hidden>Примеры и роли</button><button id="workspace" class="primary" aria-haspopup="dialog" hidden>Рабочий стол</button><button id="applicationsShortcut" class="setup-start" aria-haspopup="dialog" hidden>Заявки</button></div>
 </div>
 
-<section id="alertSetup" class="guide-intro" aria-label="Настройка уведомлений" hidden></section>
+
 
 <div class="week-card" id="weekCard">
 <div class="line" id="weekHeader"><p id="month"></p><div class="week-controls"><button id="prev" aria-label="Предыдущая неделя">‹</button><button id="today">Сегодня</button><button id="next" aria-label="Следующая неделя">›</button></div></div>
@@ -88,11 +88,8 @@
 </div>
 <div id="items"></div>
 </section>
-<section class="guide-intro" id="guideIntro" aria-labelledby="guideIntroTitle" hidden>
-<div><h2 id="guideIntroTitle">Впервые здесь?</h2><p id="guideIntroText"></p></div>
-<div class="guide-actions"><button class="primary" id="startGuide" aria-haspopup="dialog">Показать</button><button id="skipGuide">Позже</button></div>
-</section>
-<button id="examples" aria-haspopup="dialog" hidden>Все примеры и роли</button>
+
+
 </div>
 </section>
 <footer id="info"></footer>
@@ -100,5 +97,5 @@
 </main>
 <dialog id="modal" aria-labelledby="dialogTitle"><div class="line dialog-header"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle" tabindex="-1"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
 <p id="status" role="status" hidden></p>
-<script type="module" src="./app.js?v=46"></script>
+<script type="module" src="./app.js?v=47"></script>
 </body></html>

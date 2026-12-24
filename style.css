@@ -152,7 +152,7 @@ main {
 .guide-intro h2,.guide-step h3 {margin:0;font-size:1rem}
 .guide-intro p,.guide-step p {margin:4px 0 0;color:var(--muted);font-size:0.875rem}
 .guide-actions {display:flex;flex-wrap:wrap;gap:6px}
-.guide-step {padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--field)}
+.guide-step {min-width:0}
 .guide-step small {display:block;margin-bottom:5px;font-size:0.75rem}
 .menu-icon {
   width:14px;height:12px;display:inline-block;vertical-align:-1px;margin-right:6px;
@@ -170,7 +170,7 @@ button:not(:disabled):active {filter:brightness(.89)}
 button:disabled {opacity:.55;cursor:not-allowed}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,
 a:focus-visible,summary:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
-#mode {background:var(--success-bg);color:var(--success-fg)}
+
 #sections {
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
   border:1px solid var(--border);border-radius:16px;background:var(--control);padding:4px;margin:0 0 14px;
@@ -546,8 +546,7 @@ dialog #status {position:sticky;bottom:0;left:auto;transform:none;width:auto;mar
 .group-identity small:empty {display:none}
 .group-actions {gap:8px}
 #leaveDemo {background:transparent;color:var(--accent);border:0;padding-inline:4px;order:2}
-#examples {margin-top:12px;width:100%;border-color:var(--border);background:var(--surface);color:var(--accent)}
-#guideIntro {margin:16px 0 0}
+#examples {border-color:var(--accent);background:var(--surface);color:var(--accent)}
 #sections {gap:3px;padding:3px}
 #sections button {gap:5px;line-height:1.2}
 #sections [aria-pressed=true] {box-shadow:none}
@@ -755,6 +754,73 @@ dialog #status {position:sticky;bottom:0;left:auto;transform:none;width:auto;mar
 @keyframes detail-in {from {opacity:0;transform:translateY(5px)} to {opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce) {
   .detail-screen #content {animation:none}
+}
+.demo-entry {
+  display:grid;gap:12px;padding:20px;border-radius:18px;
+  background:var(--rail);color:var(--rail-text)
+}
+.section-drawer .demo-entry h3 {color:inherit;margin:0;font-size:1.25rem}
+.demo-entry p {margin:0;line-height:1.5}
+.demo-entry .primary {background:var(--current);color:var(--current-text);border-color:transparent}
+.section-drawer .guide-intro {margin:0;padding:14px}
+.section-drawer .guide-intro .guide-actions {gap:8px}
+.guide-picture {width:100%;max-width:390px;height:auto;display:block;border-radius:12px;margin:12px auto 0}
+.guide-step p {font-size:1rem;line-height:1.5}
+.guide-step h3 {font-size:1.125rem}
+.guide-actions button {flex:1 1 8rem}
+#content > .guide-actions .primary {flex:1 1 6rem}
+#weekHeader {margin-bottom:10px}
+#week button:not(.selected) {background:transparent;border-color:transparent}
+#week button.current-day:not(.selected) {background:var(--success-bg)}
+#week button {min-height:60px}
+#week button b {font-size:1.22rem}
+#week button:focus-visible {outline-offset:-2px}
+#items > button.row.next-lesson {background:var(--accent-soft);box-shadow:inset 4px 0 var(--accent)}
+#items > button.row.next-lesson:hover {background:var(--accent-soft)}
+#items > button.row.next-lesson .lesson-times {color:var(--accent)}
+#items > button.row.next-lesson .badges .badge:not(.urgent-badge) {background:var(--surface)}
+#items > button.row .row-arrow {font-size:1.65rem;color:var(--accent)}
+#items > button.row .lesson-times {min-width:60px}
+#items > button.row .lesson-times time:first-child {font-size:1.075rem;font-weight:750}
+#items > button.row .lesson-times time:last-child {font-weight:500}
+.group-actions {align-items:stretch}
+.group-actions #workspace {order:-1}
+.group-actions #applicationsShortcut {background:var(--warning-bg);color:var(--warning-fg);border-color:var(--warning-border)}
+#leaveDemo {background:var(--field);border:1px solid var(--border);padding-inline:10px}
+#nextUpItems .next-up-card.lesson {background:var(--rail);color:var(--rail-text)}
+#nextUpItems .lesson :is(small,.next-up-label,.next-up-arrow) {color:var(--rail-text)}
+#nextUpItems .lesson .next-up-label {color:var(--current)}
+.next-up-card b {font-size:1.0625rem}
+#nextUpItems .next-up-card {padding:12px 14px;gap:4px 10px}
+#nextUpItems .next-up-card.deadline {border:1px solid var(--warning-border)}
+#items .row .badges {margin:0}
+#items .row .task-preview {color:var(--ink)}
+#items .row .urgent-badge {font-weight:750}
+#items > button.row {gap:10px}
+#sections button[aria-pressed=true] {background:var(--accent);color:var(--on-accent);border-color:transparent}
+#sections button[aria-pressed=true]:focus-visible {outline-color:var(--accent-strong)}
+.section-drawer .menu-links button {font-size:.95rem;min-height:48px;padding-inline-start:8px}
+.section-drawer .menu-links button::after {color:var(--accent)}
+.section-drawer .menu-links button+button {border-radius:0}
+#content > .guide-actions {padding:4px 0 10px}
+.section-drawer .guide-intro .guide-actions {width:100%}
+.section-drawer .guide-intro .guide-actions button {flex:1 1 0;min-width:0}
+.section-drawer .guide-intro p {line-height:1.45}
+@media (min-width:49rem) {
+  #sections button[aria-pressed=true] {background:var(--current);color:var(--current-text)}
+}
+@media (max-width:48.99rem) {
+  .demo-board .group-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .demo-board .group-actions #examples {grid-column:1/-1;order:2;font-size:.875rem}
+  .demo-board .group-actions:has(#applicationsShortcut[hidden]) #examples:has(+ #workspace:not([hidden])) {grid-column:auto}
+  #sections {background:var(--surface)}
+  #sections button {font-weight:650}
+  #nextUpItems .next-up-card {padding:10px 12px;gap:2px 6px}
+}
+@media (max-width:360px) {
+  #leaveDemo {padding-inline:6px}
+  #items > button.row .lesson-times {min-width:52px}
+  #items > button.row {padding-inline:10px;gap:8px}
 }
 .gradebook-link {
   display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:10px 12px;

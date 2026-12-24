@@ -11,7 +11,7 @@ import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp} from './next-up.js?v=28'
 import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
   restoreScheduleCopy,undoScheduleCopy} from './schedule-copy.js?v=35'
-import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=29'
+import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=47'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
 import {prepareLessonChange} from './quick-lesson.js?v=43'
 import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=44'
@@ -54,7 +54,7 @@ const monday = date => offset(date,-((new Date(date).getUTCDay()+6)%7))
 const dateLabel = date => new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(date))
 const fullDay = new Intl.DateTimeFormat('ru',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})
 let selected = today
-let demo = !hasTelegram
+let demo = false
 let newsArchived=false
 const pageMemory=new Map()
 let registrationDemo=false
@@ -213,48 +213,15 @@ function renderAlerts() {
   const tab=el('newsTab')
   tab.dataset.unread=urgent.length || ''
   tab.setAttribute('aria-label',urgent.length?'Объявления, новых срочных: '+urgent.length:'Объявления')
-  const setup=el('alertSetup')
-  setup.replaceChildren()
-  setup.hidden=demo || group.alerts && group.deadlineAlerts || !!preference(accountKey()+':alerts-setup')
-  if (setup.hidden) return
-  const details=node('div','')
-  details.append(node('h2','Получать важное в Telegram?'),
-    node('p','Бот пришлёт замены, срочные объявления и напоминания о дедлайнах в личку.'))
-  const buttons=node('div','')
-  buttons.className='guide-actions'
-  const enable=action('Включить уведомления',async()=>{
-    enable.disabled=true
-    try {
-      const confirmed=await askForTelegramMessages()
-      if (confirmed===false) {
-        notice('Разреши сообщения в Telegram или включи уведомления через чат бота.')
-        return
-      }
-      group=await request('enable_notifications')
-      render()
-      notice(confirmed?'Уведомления включены.':'Уведомления включены. Для доставки нажми «Старт» в чате бота.')
-    } catch (error) { notice(error.message) }
-    finally { enable.disabled=false }
-  })
-  enable.className='primary'
-  const chat=node('a','Открыть чат')
-  chat.className='support-link'
-  chat.href='https://t.me/mezhduparie_pmr_bot?start=alerts'
-  buttons.append(enable,chat,action('Позже',()=>{
-    preference(accountKey()+':alerts-setup','later')
-    renderAlerts()
-  }))
-  setup.append(details,buttons)
 }
 function render() {
   const date=localDate(group?.timeZone || deviceTimeZone)
   if (selected === today) selected=date
   today=date
-  el('mode').hidden=registrationDemo
+  el('demoHint').hidden=registrationDemo || unavailableForDemo()
   el('leaveDemo').hidden=!demo || registrationDemo
   el('openTelegram').hidden=hasTelegram || demo
   registration.hidden=!hasTelegram && !registrationDemo
-  el('mode').textContent=demo ? 'Выйти из демо' : 'Открыть демо'
   const unavailable=!demo && (loading || !!loadIssue)
   el('loadState').hidden=!unavailable
   el('loadMessage').textContent=loading?'Загружаем группу…':loadIssue
@@ -294,7 +261,6 @@ function render() {
   const pendingCount=canReviewApplications()?Object.keys(group.requests).length:0
   el('applicationsShortcut').hidden=!pendingCount
   el('applicationsShortcut').textContent='Заявки · '+pendingCount
-  renderGuideIntro()
   renderAlerts()
   el('add').hidden=view==='news' ? !canPublish : !editable
   el('add').textContent={schedule:'＋ Добавить пару',calendar:'＋ Событие',news:'＋ Объявление'}[view]
@@ -302,6 +268,7 @@ function render() {
   el('upcoming').hidden=view!=='calendar'
   el('scheduleTools').hidden=view!=='schedule' || !editable
   el('group').textContent=group.code+' · '+groupRole(group)
+  el('board').classList.toggle('demo-board',demo)
   el('groupDetails').textContent=[group.institution,group.subgroup].filter(Boolean).join(' · ')
   renderNextUp()
   if (view==='news') {
@@ -364,6 +331,7 @@ function render() {
   el('heading').textContent=selected===today ? 'Сегодня, '+dateLabel(selected) : dateLabel(selected)
   const list=el('items')
   list.replaceChildren()
+  const nextLessonId=selected===today ? el('nextUpItems').querySelector('[data-next-up=lesson]')?.dataset.lessonId : null
   const items=boardItems.filter(item=>item.date===selected && (view!=='calendar' || item.kind==='event'))
     .sort((a,b)=>a.time.localeCompare(b.time))
   if (view==='calendar' && !items.length) list.append(node('p','На этот день нет событий.'))
@@ -374,6 +342,7 @@ function render() {
   for (const item of items) {
     const row=node('button','')
     row.className='row '+(item.cancelled?'cancelled':item.kind)
+    if (item.kind==='lesson' && item.id===nextLessonId) row.classList.add('next-lesson')
     const details=node('span','')
     const note=[item.cancelled?'Отменено':item.room || (item.kind==='lesson'?'Аудитория уточняется':''),item.subgroup].filter(Boolean).join(' · ')
     const linked=item.kind==='lesson'?linkedNews(item):[]
@@ -450,6 +419,7 @@ function renderNextUp() {
     const button=action('',()=>openScheduleItem(item))
     button.className='next-up-card '+kind
     button.dataset.nextUp=kind
+    if (kind==='lesson') button.dataset.lessonId=item.id
     const title=node('b',item.title)
     const tag=node('span',label)
     tag.className='next-up-label'
@@ -1190,27 +1160,25 @@ function supportLink() {
 }
 function guideSeen(key) {
   if (dismissedGuides.has(key)) return true
-  try {return localStorage.getItem(key)==='seen'}
+  try {
+    if (localStorage.getItem(key)==='seen') return true
+    const previous=key.replace(':v2:',':v1:')
+    return Object.keys(guideRoles).some(role=>localStorage.getItem(previous+':'+role)==='seen')
+  }
   catch {return false}
-}
-function renderGuideIntro() {
-  const visible=!guideSeen(welcomeGuideKey(group,demo))
-  el('guideIntro').hidden=!visible
-  el('guideIntroText').textContent=group.owner?
-    'Покажем, как добавить расписание, пригласить группу и распределить роли.':
-    'Покажем, где расписание, дедлайны и личные настройки.'
 }
 function dismissGuide() {
   const key=welcomeGuideKey(group,demo)
+  if (guideSeen(key)) return
   dismissedGuides.add(key)
   try {localStorage.setItem(key,'seen')} catch { /* The guide can still be dismissed for this session. */ }
-  if (el('guideIntro').contains(document.activeElement)) el('menu').focus()
-  renderGuideIntro()
+
 }
 function openGuide(back,role=guideRole(group),index=0) {
   const steps=guideSteps(role)
   const step=steps[index]
-  const content=show('Как пользоваться',index>0?()=>openGuide(back,role,index-1):back)
+  const content=show('Инструкция',index>0?()=>openGuide(back,role,index-1):back)
+  if (group && !group.pending) dismissGuide()
   const select=node('select','')
   for (const [value,title] of Object.entries(guideRoles)) select.add(new Option(title,value))
   select.value=role
@@ -1220,6 +1188,15 @@ function openGuide(back,role=guideRole(group),index=0) {
   const card=node('article','')
   card.className='guide-step'
   card.append(node('small','Шаг '+(index+1)+' из '+steps.length),node('h3',step.title),node('p',step.text))
+  const screens={schedule:'schedule',calendar:'calendar',profile:'profile',setup:'workspace',import:'workspace',manage:role==='deputy'?'workspace':null}
+  if (screens[step.target]) {
+    const picture=node('img','')
+    picture.className='guide-picture'
+    picture.src='./guide-'+screens[step.target]+'.png'
+    picture.alt=step.title+'. '+step.text
+    picture.onerror=()=>picture.remove()
+    card.append(picture)
+  }
   const controls=node('div','')
   controls.className='guide-actions'
   const next=action(index===steps.length-1?'Готово':'Дальше',()=>{
@@ -1374,12 +1351,19 @@ function examplePanel(back=mainMenu) {
 }
 function mainMenu() {
   const content=show('Меню',undefined,{drawer:true})
-  const help=action('Как пользоваться',()=>openGuide(mainMenu))
+  const help=action('Инструкция в картинках',()=>openGuide(mainMenu))
   const files=action('Пробные файлы',()=>demoFiles(mainMenu))
   const demoMode=action(demo?'Выйти из демо':'Открыть демо',toggleDemo)
   if (!group || group.pending) {
-    content.append(help,files)
-    if (demoMode) content.append(demoMode)
+    if (!unavailableForDemo()) {
+      demoMode.className='primary'
+      const preview=node('div','')
+      preview.className='demo-entry'
+      preview.append(node('h3','Демогруппа ИВТ-21'),node('p','Посмотри расписание, попробуй роли студента и старосты. Все данные вымышлены.'),demoMode)
+      content.append(preview)
+    }
+    content.append(help)
+    if (!group) content.append(files)
     content.append(supportLink())
     if (hasTelegram && !demo && !loading && !loadIssue) content.append(action('Участие и данные',()=>accountSettings(mainMenu)))
     return
@@ -1404,7 +1388,7 @@ function mainMenu() {
     el('modal').close()
     toggleRegistrationDemo()
   }),files)
-  profile.append(demoMode)
+  if (demo) profile.append(demoMode)
   const routes=node('nav','')
   routes.className='drawer-routes'
   routes.setAttribute('aria-label','Разделы группы')
@@ -1417,6 +1401,19 @@ function mainMenu() {
     if (view===section) button.setAttribute('aria-current','page')
     if (section==='news' && el('newsTab').dataset.unread) button.append(badge(el('newsTab').dataset.unread,'urgent-badge'))
     routes.append(button)
+  }
+  if (!guideSeen(welcomeGuideKey(group,demo))) {
+    const intro=node('section','')
+    intro.className='guide-intro'
+    const text=node('div','')
+    text.append(node('h2','Впервые здесь?'),node('p','Покажем на примерах, куда нажимать.'))
+    const controls=node('div','')
+    controls.className='guide-actions'
+    const start=action('Показать',()=>openGuide(mainMenu))
+    start.className='primary'
+    controls.append(start,action('Убрать',()=>{dismissGuide();mainMenu()}))
+    intro.append(text,controls)
+    content.append(intro)
   }
   content.append(routes,node('h3','Учёба'),study,node('h3','Группа'),groupLinks,node('h3','Профиль и помощь'),profile,supportLink())
 }
@@ -1923,7 +1920,7 @@ el('reload').onclick=()=>refreshApplication(true)
 function notificationSettings(back) {
   const content=show('Уведомления',back)
   content.append(node('p',demo?'В демо можно проверить настройки. Сообщения отправляются в учебной группе.':
-    'Чтобы получать сообщения, нажми «Старт» в личке бота.'))
+    'Учебные уведомления включены по умолчанию. Чтобы получать сообщения, нажми «Старт» в личке бота.'))
   for (const [label, setting, command] of [
     ['Замены и срочные объявления группы','alerts','schedule_alerts'],
     ['Напоминания о сроках сдачи','deadlineAlerts','deadline_alerts'],
@@ -1944,6 +1941,12 @@ function notificationSettings(back) {
     })
     button.setAttribute('aria-pressed',String(!!group[setting]))
     content.append(button)
+  }
+  if (!demo && tg.isVersionAtLeast?.('6.9') && !tg.initDataUnsafe?.user?.allows_write_to_pm) {
+    content.append(action('Разрешить сообщения в Telegram',async()=>{
+      const allowed=await askForTelegramMessages()
+      notice(allowed?'Разрешение получено.':'Открой личку бота и нажми «Старт».')
+    }))
   }
   content.append(action('Проверить доставку',()=>notificationTest(()=>notificationSettings(back))))
 }
@@ -2012,8 +2015,6 @@ el('deskStudy').onclick=()=>openStudy()
 el('deskAttendance').onclick=()=>openAttendance().list()
 el('deskSettings').onclick=()=>openGuide(mainMenu)
 el('welcomeGuide').onclick=()=>openGuide()
-el('startGuide').onclick=()=>{dismissGuide();openGuide()}
-el('skipGuide').onclick=dismissGuide
 el('profileShortcut').onclick=()=>openProfile()
 for (const section of ['schedule','calendar','news'])
   el(section+'Tab').onclick=()=>{if (section==='news' && view!==section) newsArchived=false;view=section;render()}
@@ -2212,7 +2213,11 @@ async function start() {
   }
 }
 el('retry').onclick=start
+function unavailableForDemo() {
+  return !!group || loading || !!loadIssue || el('registerButton').disabled
+}
 function toggleDemo() {
+  if (!demo && unavailableForDemo()) return
   el('modal').close()
   registrationDemo=false
   newsArchived=false
@@ -2220,7 +2225,6 @@ function toggleDemo() {
   demo=!demo
   start()
 }
-el('mode').onclick=toggleDemo
 el('leaveDemo').onclick=toggleDemo
 start()
 async function refreshApplication(manual=false) {
