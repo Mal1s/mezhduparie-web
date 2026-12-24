@@ -61,13 +61,31 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       content.append(node('p',value.manager
         ? 'Открой пару, чтобы запустить опрос или заполнить журнал. Другую дату можно выбрать в расписании.'
         : 'Здесь видны твои ответы на опросы и отметки старосты после пары.'))
-      content.append(action('Моя посещаемость',()=>report({personal:true})))
-      if (value.manager) content.append(action('Сводка по группе',()=>report()))
-      if (value.automatic?.canEdit) content.append(action('Автозапуск · '+offsets[value.automatic.lead],()=>settings(value.automatic)))
+      const routes=node('section','')
+      routes.className='academic-section'
+      routes.append(node('h3','Статистика и управление'))
+      function route(icon,title,description,handler) {
+        const button=action('',handler)
+        button.className='academic-route'
+        const copy=node('span','')
+        copy.append(node('strong',title),node('small',description))
+        button.append(node('span',icon),copy,node('span','›'))
+        routes.append(button)
+      }
+      route('◉','Моя посещаемость','Процент, предметы и история',()=>report({personal:true}))
+      if (value.manager) route('▥','Сводка по группе','Журнал и статистика студентов',()=>report())
+      if (value.automatic?.canEdit) route('◷','Автозапуск',offsets[value.automatic.lead],()=>settings(value.automatic))
+      content.append(routes,node('h3','Пары и отметки'))
       if (!value.lessons.length) content.append(node('small','Опросов и отметок пока нет.'))
       for (const lesson of value.lessons) {
         const status=lesson.open?'Опрос открыт':factLabels[lesson.fact] || answerLabels[lesson.answer]
-        content.append(action([dateOf(lesson),lesson.title,status].filter(Boolean).join(' · '),()=>pair(lesson,list)))
+        const button=action('',()=>pair(lesson,list))
+        button.className='academic-route'
+        const copy=node('span','')
+        copy.append(node('strong',lesson.title),node('small',dateOf(lesson)))
+        if (status) copy.append(node('small',status))
+        button.append(node('span','▤'),copy,node('span','›'))
+        content.append(button)
       }
     })
   }
@@ -142,8 +160,11 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
         content.append(node('small','По выбранным условиям завершённых пар пока нет.'))
         return
       }
-      if (value.manager) content.append(node('small','Итого по отметкам студентов.'))
-      else drawPersonal(content,value,change)
+      if (value.manager) {
+        const hero=rateCard('Посещаемость группы',attendanceRate(value.totals),value.totals)
+        hero.classList.add('academic-attendance-hero')
+        content.append(hero,node('small','Опоздания входят в посещения. Уважительные причины и отсутствие отметки не учитываются в проценте.'))
+      } else drawPersonal(content,value,change)
       const summary=node('dl','')
       summary.className='attendance-totals'
       for (const [status,text] of Object.entries(reportLabels)) {
@@ -155,16 +176,25 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       content.append(summary)
       if (value.totals.unmarked) content.append(node('small','«Без отметки» означает, что запись в журнале пока пустая. В пропуски входят только отметки об отсутствии.'))
       if (value.rows.length) {
-        const details=node('details','')
-        details.append(node('summary','По студентам'))
-        for (const row of value.rows) {
-          const entry=node('div','')
-          entry.className='study-entry'
-          entry.append(node('strong',row.name),node('p',Object.entries(reportLabels)
-            .filter(([status])=>row[status]).map(([status,text])=>text+' '+row[status]).join(' · ')))
-          details.append(entry)
-        }
-        content.append(details)
+        content.append(action('Журнал студентов · '+value.rows.length,()=>{
+          const page=show('Журнал студентов',()=>report(fields,back))
+          const wrap=node('div','')
+          wrap.className='academic-table-wrap'
+          const table=node('table','')
+          table.className='academic-table'
+          const head=node('thead',''), heading=node('tr','')
+          for (const title of ['Студент','На паре','Опозд.','Проп.','Уваж.','Без отметки','%']) heading.append(node('th',title))
+          head.append(heading)
+          const body=node('tbody','')
+          for (const row of value.rows) {
+            const tr=node('tr',''), rate=attendanceRate(row).rate
+            for (const cell of [row.name,row.present,row.late,row.absent,row.excused,row.unmarked,rate===null?'—':rate+'%']) tr.append(node('td',String(cell)))
+            body.append(tr)
+          }
+          table.append(head,body)
+          wrap.append(table)
+          page.append(wrap)
+        }))
       }
       content.append(action('Скачать сводку в CSV',async()=>{
         try { await saveAttendanceReport(value) }
@@ -186,7 +216,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       totalButton.setAttribute('aria-expanded',String(!counts.hidden))
     })
     totalButton.type='button'
-    totalButton.className='attendance-subject-link'
+    totalButton.className='attendance-subject-link academic-attendance-hero'
     totalButton.setAttribute('aria-expanded','false')
     totalButton.setAttribute('aria-controls','attendance-rate-detail')
     counts.id='attendance-rate-detail'
