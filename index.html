@@ -61,7 +61,7 @@
 <section id="board" hidden>
 <aside class="section-rail">
 <nav id="sections" aria-label="Разделы"><button id="scheduleTab"><span class="route-mark route-schedule" aria-hidden="true"></span>Расписание</button><button id="calendarTab"><span class="route-mark route-calendar" aria-hidden="true"></span>Календарь</button><button id="newsTab"><span class="route-mark route-news" aria-hidden="true"></span>Объявления</button></nav>
-<div id="deskLinks"><button id="deskStudy">Оценки и архив</button><button id="deskAttendance">Посещаемость</button><button id="deskSettings">Инструкция</button></div>
+<div id="deskLinks"><button id="deskStudy">Оценки</button><button id="deskArchive">Архив</button><button id="deskAttendance">Посещаемость</button><button id="deskSettings">Инструкция</button></div>
 </aside>
 <div class="board-content">
 <div class="group-bar">
@@ -94,8 +94,9 @@
 </section>
 <footer id="info"></footer>
 <footer><a id="supportLink" class="support-link" href="https://t.me/mezhduparie_pmr_bot?start=support">Связаться с администратором</a></footer>
+<nav id="homeNav" class="academic-nav" aria-label="Основные разделы" hidden></nav>
 </main>
-<dialog id="modal" aria-labelledby="dialogTitle"><div class="line dialog-header"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle" tabindex="-1"></h2><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div></dialog>
+<dialog id="modal" aria-labelledby="dialogTitle"><div class="line dialog-header"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle" tabindex="-1"></h2><button id="sectionMenu" aria-label="Меню" hidden><span class="menu-icon" aria-hidden="true"></span></button><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div><nav id="sectionNav" class="academic-nav" aria-label="Основные разделы" hidden></nav></dialog>
 <p id="status" role="status" hidden></p>
 <script type="module" src="./app.js?v=48"></script>
 </body></html>

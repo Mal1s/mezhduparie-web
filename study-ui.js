@@ -1,8 +1,9 @@
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {openGradeGrid} from './grade-grid.js?v=19'
-import {gradeProgress} from './grade-progress.js?v=30'
+import {gradeProgress,gradeSummary} from './grade-progress.js?v=48'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
+const formatNumber=value=>new Intl.NumberFormat('ru',{maximumFractionDigits:2}).format(value)
 const subjectKey=value=>value.normalize('NFKC').replace(/\s+/gu,' ').trim().toLocaleLowerCase('ru')
 
 function gradeTone(grade) {
@@ -28,63 +29,98 @@ export function personalStudy(snapshot) {
 }
 
 export function showStudy({show,node,action,group:groupData,back,save,preview,history,notice,contact,gradebookLink,
-  personal=false,enterGrades=false}) {
+  personal=false,enterGrades=false,archive=false,active:direct=false,openReport,openNewsArchive}) {
   const group=()=>personal?personalStudy(groupData()):groupData()
   const snapshot=group()
   const terms=snapshot.study || []
   const active=terms.find(term=>!term.closedAt)
   if (enterGrades && snapshot.manager && active)
     openGradeGrid({show,node,action,group,save,preview,notice,termId:active.id,back})
-  else if (personal && active) viewTerm(active.id,true)
+  else if ((personal || direct) && active) viewTerm(active.id,true)
   else goBack()
 
   function goBack() {
     const snapshot=group()
     const terms=snapshot.study || []
-    const content=show(personal?'Мои оценки':'Учёба и архив',back)
+    const content=show(archive?'Архив':personal?'Мои оценки':'Учёба и архив',back,archive?'archive':'grades')
     const journal=gradebookLink?.(snapshot.gradebookUrl)
-    if (journal) content.append(journal)
-    if (!terms.length) content.append(node('p','Семестров с оценками пока нет.'))
-    if (snapshot.owner && snapshot.id && !terms.some(term=>!term.closedAt)) {
+    if (journal && !archive) content.append(journal)
+    if (archive && openNewsArchive) {
+      const shortcuts=node('div','')
+      shortcuts.className='archive-shortcuts'
+      shortcuts.append(action('Объявления',openNewsArchive),action('Посещаемость',()=>openReport({},goBack)))
+      content.append(shortcuts,node('h3','Завершённые семестры'))
+    }
+    if (!terms.length && !archive) content.append(node('p','Семестров с оценками пока нет.'))
+    if (!archive && snapshot.owner && snapshot.id && !terms.some(term=>!term.closedAt)) {
       content.append(action('Начать семестр',()=>form('Новый семестр',
         '<label>Название<input name="name" required maxlength="60" placeholder="Например, осень 2026"></label>',
         'Начать',values=>save('start_term',values))))
     }
     const groups=[['Текущий семестр',terms.filter(term=>!term.closedAt)],['Архив',terms.filter(term=>term.closedAt).reverse()]]
+    if (archive && !groups[1][1].length) content.append(node('p','Завершённых семестров пока нет.'))
     for (const [heading,items] of groups) {
-      if (!items.length) continue
+      if (!items.length || archive && heading!=='Архив') continue
       const section=node('section','')
       section.className='academic-section'
-      section.append(node('h3',heading))
+      if (!archive) section.append(node('h3',heading))
+      if (items.length>3) {
+        const filter=node('input','')
+        filter.type='search'
+        filter.placeholder='Найти семестр'
+        filter.setAttribute('aria-label','Найти семестр')
+        const empty=node('p','Семестр не найден')
+        empty.hidden=true
+        filter.oninput=()=>{
+          const query=filter.value.trim().toLocaleLowerCase('ru')
+          for (const card of section.querySelectorAll('.academic-route')) card.hidden=!card.textContent.toLocaleLowerCase('ru').includes(query)
+          empty.hidden=!!section.querySelector('.academic-route:not([hidden])')
+        }
+        section.append(filter,empty)
+      }
       for (const term of items) {
         const card=action('',()=>viewTerm(term.id))
         card.className='academic-route'
         const copy=node('span','')
-        copy.append(node('strong',term.name),node('small',term.deleted?'Оценки удалены':term.grades.length+' записей · '+new Set(term.grades.map(row=>row.subject)).size+' предметов'))
+        const count=new Set(term.grades.map(row=>row.subject)).size
+        copy.append(node('strong',term.name),node('small',term.deleted?'Оценки удалены':'Предметы · '+count+'   /   Оценки · '+term.grades.length))
+        if (term.closedAt) {
+          card.classList.add('archive-card')
+          if (term.deleteAt && !term.deleted) copy.append(node('small','Скачать до '+date(term.deleteAt)))
+        }
         card.append(node('span',term.closedAt?'▤':'◷'),copy,node('span','›'))
         section.append(card)
       }
       content.append(section)
     }
   }
-  function viewTerm(id,fromProfile=false) {
+  function viewTerm(id,fromProfile=false,selected={}) {
     const current=group()
     const term=current.study.find(term=>term.id===id)
-    const panel=show(fromProfile?'Мои оценки':term.name,fromProfile?back:goBack)
+    const tab=term.closedAt?'archive':'grades'
+    const panel=show(fromProfile?(personal?'Мои оценки':'Оценки'):term.name,fromProfile?back:goBack,tab)
     if (fromProfile) {
       const journal=gradebookLink?.(current.gradebookUrl)
       if (journal) panel.append(journal)
-      panel.append(node('small',term.name))
-      if (current.study.length>1) panel.append(action('Все семестры',goBack))
+      const termBar=node('div','')
+      termBar.className='term-bar'
+      termBar.append(node('strong',term.name))
+      if (current.study.length>1) termBar.append(action('Все семестры',goBack))
+      panel.append(termBar)
+    }
+    if (term.closedAt && openReport && Number.isFinite(term.createdAt)) {
+      panel.append(action('Посещаемость за семестр',()=>openReport({period:term.id,personal},()=>viewTerm(id,fromProfile))))
     }
     if (term.deleted || (term.deleteAt && term.deleteAt<=Date.now())) {
       panel.append(node('p','Срок хранения оценок истёк.'))
       return
     }
     if (term.deleteAt) panel.append(node('p','Архив будет удалён '+date(term.deleteAt)+'. До этой даты его можно скачать.'))
-    if (current.manager) panel.append(action('История изменений',()=>showHistory(id)))
+    const exports=node('div','')
+    exports.className='academic-exports'
+    if (current.manager) exports.append(action('История изменений',()=>showHistory(id)))
     if (term.grades.length) {
-      panel.append(gradePdfControls({action,notice,label:'Подготовить PDF с оценками',
+      exports.append(gradePdfControls({action,notice,label:'Подготовить PDF с оценками',
         isAvailable:()=>!term.deleteAt || term.deleteAt>Date.now(),
         input:()=>({group:current.code,term:term.name,
           rows:term.grades.map(row=>({...row,title:row.title+(row.basis==='automatic'?' · Автомат':''),
@@ -117,11 +153,19 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         studentFilter.add(new Option(name,id)))
       student.append(studentFilter)
       filters.append(subject,work,student)
-      panel.append(filters)
+      const options=node('details','')
+      options.className='academic-filters'
+      options.open=!!selected.subject || !!selected.student
+      options.append(node('summary','Фильтры · предмет, работа, студент'),filters)
+      panel.append(options)
       subjectFilter.onchange=()=>{fillWorks();draw()}
       workFilter.onchange=draw
       studentFilter.onchange=draw
+      subjectFilter.value=selected.subject || ''
+      studentFilter.value=selected.student || ''
       fillWorks()
+      workFilter.value=selected.work || ''
+      if (workFilter.selectedIndex<0) workFilter.value=''
     }
     function fillWorks(){
       const subject=subjectFilter.value
@@ -141,7 +185,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       const visible=term.grades.filter(entry=>(!subjectFilter?.value || entry.subject===subjectFilter.value) &&
         (!studentFilter?.value || entry.student===studentFilter.value) &&
         (!workFilter?.value || entry.kind!=='result' && entry.title===workFilter.value))
-      overview.replaceChildren(node('h3','Успеваемость'))
+      overview.replaceChildren()
       const metrics=node('div','')
       metrics.className='academic-metrics'
       for (const [label,value] of [['Предметы',new Set(visible.map(row=>row.subject)).size],['Работы',visible.filter(row=>row.kind!=='result').length],['Итоги',visible.filter(row=>row.kind==='result').length]]) {
@@ -150,15 +194,24 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         metrics.append(metric)
       }
       overview.append(metrics)
-      const average=sameScaleAverage(visible)
-      if (average && (!current.manager || studentFilter?.value)) overview.append(node('p','Средний балл · '+average))
+      const averages=current.manager && !studentFilter?.value?[]:gradeSummary(visible)
+      if (averages.length===1) {
+        const {average,scale}=averages[0]
+        const ring=node('div','')
+        ring.className='score-ring'
+        ring.style.setProperty('--score',100*average/Number(scale)+'%')
+        ring.append(node('strong',formatNumber(average)+' / '+scale),node('small','Средний балл'))
+        overview.prepend(ring)
+      } else if (averages.length>1) {
+        const byScale=node('div','')
+        byScale.className='grade-scales'
+        byScale.append(node('strong','Средний балл по шкалам'))
+        for (const {average,scale} of averages) byScale.append(node('span',formatNumber(average)+' из '+scale))
+        overview.prepend(byScale)
+      }
       const shownRules=new Set()
       for (const subject of sortedSubjects) {
         if (subjectFilter?.value && subjectFilter.value!==subject) continue
-        const section=node('section','')
-        section.className='study-entry grade-subject'
-        const heading=node('h3',subject)
-        section.append(heading)
         const entries=term.grades.filter(entry=>entry.subject===subject && (!studentFilter?.value || entry.student===studentFilter.value) &&
           (!workFilter?.value || entry.kind!=='result' && entry.title===workFilter.value))
           .sort((a,b)=>a.title.localeCompare(b.title,'ru') ||
@@ -167,34 +220,67 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         const rule=shownRules.has(key)?null:rules.get(key)
         if (!entries.length && (!rule || studentFilter?.value || workFilter?.value)) continue
         if (rule) shownRules.add(key)
-        const average=!current.manager ? sameScaleAverage(entries) : null
-        if (average) section.append(node('small','Среднее по работам · '+average))
-        if (!current.manager && !entries.some(entry=>entry.kind==='result'))
-          section.append(node('small','Итог пока не выставлен.'))
-        const detail=node('div','')
-        detail.className='academic-grade-detail'
-        if (rule) detail.append(ruleCard(term,rule,current.manager))
-        for (const entry of [...entries.filter(row=>row.kind==='result'),...entries.filter(row=>row.kind!=='result')]) {
-          const item=node('div','')
-          item.className='grade-line'+(entry.kind==='result'?' grade-final':'')
-          const mark=node('strong',entry.value)
-          mark.className='badge grade-value '+gradeTone(entry)
-          item.append(node('span',[entry.title,entry.basis==='automatic'?'Автомат подтверждён':'',
-            current.studyMembers?.[entry.student]].filter(Boolean).join(' · ')),mark)
-          detail.append(item)
+        const section=node('section','')
+        section.className='grade-subject'
+        const selectedFilters={subject:subjectFilter?.value,student:studentFilter?.value,work:workFilter?.value}
+        const individual=!current.manager || !!selectedFilters.student
+        const scales=individual?gradeSummary(entries):[]
+        const latest=entries.filter(row=>row.kind!=='result' && row.recordedAt)
+          .sort((a,b)=>b.recordedAt-a.recordedAt)[0]
+        const openSubject=()=>{
+          if (term.deleteAt && term.deleteAt<=Date.now()) return viewTerm(id,fromProfile)
+          const page=show(subject,()=>viewTerm(id,fromProfile,selectedFilters),tab)
+          const detail=node('div','')
+          detail.className='academic-grade-detail'
+          const teacher=current.items?.find(item=>item.kind==='lesson' && item.title===subject && item.teacher)?.teacher
+          page.append(node('small',[term.name,teacher].filter(Boolean).join(' · ')))
+          if (rule) detail.append(ruleCard(term,rule,current.manager))
+          if (scales.length) {
+            const headline=node('div','')
+            headline.className='subject-average'
+            for (const {average,scale} of scales) headline.append(node('strong','Средний балл · '+formatNumber(average)+' из '+scale))
+            detail.append(headline)
+          }
+          if (individual && scales.length && !selectedFilters.work) {
+            const button=action('Динамика оценок',()=>showProgress(id,subject,fromProfile,openSubject,entries))
+            button.className='progress-link'
+            detail.append(button)
+          }
+          const ordered=[...entries.filter(row=>row.kind==='result'),...entries.filter(row=>row.kind!=='result')]
+          for (const entry of ordered) {
+            const item=node('div','')
+            item.className='grade-line'+(entry.kind==='result'?' grade-final':'')
+            const mark=node('strong',entry.value)
+            mark.className='badge grade-value '+gradeTone(entry)
+            const description=node('div','')
+            description.append(node('strong',entry.title))
+            const meta=[current.studyMembers?.[entry.student],entry.recordedAt && date(entry.recordedAt),
+              entry.basis==='automatic'?'Автомат подтверждён':''].filter(Boolean)
+            if (meta.length) description.append(node('small',meta.join(' · ')))
+            item.append(description,mark)
+            detail.append(item)
+          }
+          page.append(detail)
         }
-        if (!current.manager && gradeProgress(entries).byScale.length) {
-          const button=action('Динамика оценок',()=>showProgress(id,subject,fromProfile))
-          button.className='progress-link'
-          detail.append(button)
-        }
-        const route=action('',()=>{
-          const page=show(subject,()=>viewTerm(id,fromProfile))
-          page.append(node('small',term.name),detail.cloneNode(false))
-          page.lastElementChild.replaceWith(detail)
-        })
+        const route=action('',openSubject)
         route.className='academic-subject-open'
-        route.append(node('span',entries.length+' записей'),node('strong','Подробнее ›'))
+        const title=node('strong',subject)
+        const summary=node('span','')
+        summary.className='score-label'
+        summary.textContent=scales.length===1 ? formatNumber(scales[0].average)+' / '+scales[0].scale :
+          individual && entries.length===1?entries[0].value:'›'
+        route.append(title,summary)
+        if (scales.length===1) {
+          const bar=node('span','')
+          bar.className='score-track'
+          bar.style.setProperty('--score',100*scales[0].average/Number(scales[0].scale)+'%')
+          bar.setAttribute('aria-hidden','true')
+          route.append(bar)
+        }
+        const metadata=['Оценки · '+entries.length]
+        if (individual && latest && entries.length>1) metadata.push('Последняя · '+latest.value)
+        if (rule) metadata.push('Условия автомата')
+        route.append(node('small',metadata.join('  /  ')))
         section.append(route)
         list.append(section)
       }
@@ -202,6 +288,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     }
     draw()
     panel.append(list)
+    if (exports.childElementCount) panel.append(exports)
     if (!current.manager && sortedSubjects.length && contact && !groupData().owner)
       panel.append(action('Задать вопрос об оценках или автомате',()=>contact('grades',()=>viewTerm(id,fromProfile))))
     if (term.closedAt || !current.manager) return
@@ -213,19 +300,18 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         termId:id,kind:'result',back:()=>viewTerm(id)})),
       action('Добавить условия автомата',()=>editRule(term)))
     tools.querySelector('button').classList.add('primary')
-    panel.prepend(tools)
+    panel.append(tools)
     if (current.owner && current.id) panel.append(action('Завершить семестр',()=>closeForm(id)))
   }
 
-  function showProgress(id,subject,fromProfile) {
+  function showProgress(id,subject,fromProfile,returnTo,entries) {
     const current=group()
     const term=current.study.find(term=>term.id===id)
     if (term.deleted || (term.deleteAt && term.deleteAt<=Date.now())) return viewTerm(id,fromProfile)
-    const entries=term.grades.filter(grade=>grade.student===current.uid && grade.subject===subject)
     const {byScale,other}=gradeProgress(entries)
     const initial=byScale.reduce((best,series)=>!best || series.dated.length>best.dated.length ||
       series.dated.length===best.dated.length && series.total>best.total?series:best,null)
-    const panel=show('Динамика оценок',()=>viewTerm(id,fromProfile))
+    const panel=show('Динамика оценок',returnTo,term.closedAt?'archive':'grades')
     panel.append(node('h3',subject),node('small',term.name))
     const section=node('section','')
     section.className='grade-progress'
@@ -253,10 +339,23 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       section.append(node('p','Среднее · '+number.format(series.average)+' из '+series.scale+' · Работ: '+series.total))
       if (!series.dated.length) section.append(node('small','У этих оценок нет даты записи.'))
       else {
+        const bars=node('div','')
+        bars.className='score-chart'
+        const caption=node('p','')
+        caption.setAttribute('aria-live','polite')
         const chart=node('ol','')
         chart.className='grade-plot'
         chart.setAttribute('aria-label','Оценки по дате записи')
         for (const mark of series.dated.slice(-8)) {
+          const label=mark.title+' · '+day.format(mark.recordedAt)+' · '+number.format(mark.value)+' из '+series.scale
+          const point=action(number.format(mark.value),()=>{
+            for (const other of bars.children) other.setAttribute('aria-pressed',String(other===point))
+            caption.textContent=label
+          })
+          point.setAttribute('aria-label',label)
+          point.setAttribute('aria-pressed','false')
+          point.style.setProperty('--score',100*mark.value/Number(series.scale)+'%')
+          bars.append(point)
           const row=node('li','')
           const score=node('strong',number.format(mark.value)+' из '+series.scale)
           const meter=node('meter','')
@@ -267,7 +366,8 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           row.append(node('b',mark.title),score,node('small',day.format(mark.recordedAt)),meter)
           chart.append(row)
         }
-        section.append(node('small',series.dated.length>8?'Последние 8 работ по дате записи':'Работы по дате записи'),chart)
+        section.append(node('small',series.dated.length>8?'Последние 8 работ по дате записи':'Работы по дате записи'),bars,caption,chart)
+        bars.lastElementChild.click()
         if (series.undated) section.append(node('small','Без даты записи: '+series.undated+'. Они учтены в среднем.'))
       }
     }

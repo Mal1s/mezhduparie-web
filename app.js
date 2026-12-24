@@ -167,7 +167,10 @@ function newsCard(item) {
 }
 function show(title,back,{drawer=false}={}) {
   const heading=el('dialogTitle')
-  el('modal').classList.remove('work-dialog')
+  el('status').hidden=true
+  el('modal').classList.remove('work-dialog','academic-screen')
+  el('sectionNav').hidden=true
+  el('sectionMenu').hidden=true
   heading.textContent=title
   el('back').hidden=!back
   el('back').onclick=back || null
@@ -177,9 +180,47 @@ function show(title,back,{drawer=false}={}) {
   if (hasTelegram && tg.isVersionAtLeast?.('6.1')) tg.BackButton?.show()
   if (!el('modal').open) el('modal').showModal()
   el('modal').scrollTop=0
+  el('content').scrollTop=0
   heading.focus({preventScroll:true})
   return el('content')
 }
+function academicScreen(section) {
+  return (title,back,tab=section)=>{
+    const content=show(title,back)
+    el('modal').classList.add('academic-screen')
+    el('modal').dataset.section=tab
+    el('sectionNav').hidden=false
+    el('sectionMenu').hidden=false
+    for (const button of el('sectionNav').children) {
+      if (button.dataset.page===tab) button.setAttribute('aria-current','page')
+      else button.removeAttribute('aria-current')
+    }
+    return content
+  }
+}
+function setupNavigation() {
+  const home=()=>openGuideBoard('schedule')
+  const routes=[
+    ['home','Главная',home],
+    ['grades','Оценки',()=>openStudy({active:true,back:home})],
+    ['attendance','Посещаемость',()=>openAttendance(home).list()],
+    ['archive','Архив',()=>openStudy({archive:true,back:home})],
+    ['profile','Профиль',()=>openProfile(home)]
+  ]
+  for (const nav of [el('homeNav'),el('sectionNav')]) {
+    for (const [page,label,run] of routes) {
+      const button=action(label,run)
+      button.dataset.page=page
+      const mark=node('span','')
+      mark.className='nav-mark'
+      mark.setAttribute('aria-hidden','true')
+      button.prepend(mark)
+      if (page==='home' && nav===el('homeNav')) button.setAttribute('aria-current','page')
+      nav.append(button)
+    }
+  }
+}
+setupNavigation()
 function preference(key,value) {
   if (value!==undefined) {
     pageMemory.set(key,value)
@@ -229,6 +270,7 @@ function render() {
   el('welcome').hidden=(!!group || unavailable) && !registrationDemo
   el('applicationClosed').hidden=!applicationClosed || demo || !!group
   el('board').hidden=!group || !!group.pending || registrationDemo
+  el('homeNav').hidden=el('board').hidden
   el('pending').hidden=!group?.pending
   el('profileShortcut').hidden=!group || !!group.pending || registrationDemo
   if (group && !group.pending) setAvatar(el('profileShortcut'),group.name,demo?'':telegramPhoto)
@@ -1219,11 +1261,11 @@ function openGuide(back,role=guideRole(group),index=0) {
   }
   content.append(label,card,controls)
 }
-function openGuideBoard(section) {
+function openGuideBoard(section,archive=false) {
   el('modal').close()
   registrationDemo=false
   view=section
-  if (section==='news') newsArchived=false
+  if (section==='news') newsArchived=archive
   selected=today
   render()
   el(section+'Tab').focus()
@@ -1456,7 +1498,7 @@ function setAvatar(container,name,photo) {
   container.append(image)
 }
 function openProfile(back=mainMenu) {
-  const content=show('Мой профиль',back)
+  const content=academicScreen('profile')('Мой профиль',back)
   const returnTo=()=>openProfile(back)
   const identity=node('div','')
   identity.className='profile-identity'
@@ -1653,8 +1695,10 @@ function openFollowups(back=mainMenu) {
         members:Object.entries(group.studyMembers).map(([id,name])=>({id,name}))}}
     }})
 }
-function openStudy({personal=false,back=mainMenu,enterGrades=false}={}) {
-  showStudy({show,node,action,notice,back,personal,enterGrades,contact:openLeaderMail,gradebookLink,
+function openStudy({personal=false,back=mainMenu,enterGrades=false,archive=false,active=false}={}) {
+  showStudy({show:academicScreen('grades'),node,action,notice,back,personal,enterGrades,archive,active,contact:openLeaderMail,gradebookLink,
+    openNewsArchive:()=>openGuideBoard('news',true),
+    openReport:(fields,returnTo)=>openAttendance(returnTo).report({...fields,personal:fields.personal || !group.manager},returnTo),
     group:()=>!demo ? group : {...group,studyMembers:group.manager?group.studyMembers:{},
       study:group.study.filter(term=>!term.deleteAt || term.deleteAt>Date.now())
         .map(term=>({...term,grades:term.grades.filter(row=>group.manager || row.student===group.uid)
@@ -1986,7 +2030,7 @@ function notificationTest(back) {
   content.append(detail,send,openChat,status)
 }
 function openAttendance(back=mainMenu) {
-  return attendanceScreen({show,node,action,notice,dateLabel,mainMenu:back,demo,contact:openLeaderMail,
+  return attendanceScreen({show:academicScreen('attendance'),node,action,notice,dateLabel,mainMenu:back,demo,contact:openLeaderMail,
     async request(command,fields) {
       if (demo) return demoAttendance(command,fields,group,today)
       return privateGroupAction(command,fields)
@@ -2011,7 +2055,9 @@ if (hasTelegram && tg.isVersionAtLeast?.('6.1') && tg.BackButton) {
   })
 }
 el('menu').onclick=mainMenu
-el('deskStudy').onclick=()=>openStudy()
+el('sectionMenu').onclick=mainMenu
+el('deskStudy').onclick=()=>openStudy({active:true,back:()=>el('modal').close()})
+el('deskArchive').onclick=()=>openStudy({archive:true,back:()=>el('modal').close()})
 el('deskAttendance').onclick=()=>openAttendance().list()
 el('deskSettings').onclick=()=>openGuide(mainMenu)
 el('welcomeGuide').onclick=()=>openGuide()
