@@ -840,3 +840,37 @@ dialog #status {position:sticky;bottom:0;left:auto;transform:none;width:auto;mar
   .week-card {padding-inline:6px}
     .attendance-options button {padding-inline:4px}
 }
+
+
+/* Academic workspace: shared navigation, statistics and detail screens. */
+.academic-section,.academic-overview,.academic-tools {display:grid;gap:12px;margin:12px 0;padding:16px;border:1px solid var(--border);border-radius:20px;background:var(--surface)}
+.academic-section h3,.academic-overview h3,.academic-tools h3 {margin:0;font-size:1.05rem}
+button.academic-route {display:grid;grid-template-columns:44px minmax(0,1fr) 18px;gap:12px;align-items:center;text-align:left;width:100%;min-height:76px;padding:12px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--ink)}
+.academic-route > span:first-child {display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent);font-size:1.4rem}
+.academic-route > span:nth-child(2) {display:grid;gap:4px;overflow-wrap:anywhere}
+.academic-route > span:last-child {color:var(--accent);font-size:1.5rem}
+.academic-route small,.academic-metrics small {color:var(--muted);font-size:.78rem}
+.academic-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.academic-metrics > div {display:grid;gap:4px;padding:12px 8px;background:var(--accent-soft);border-radius:14px;min-width:0}
+.academic-metrics strong {color:var(--accent);font-size:clamp(1.35rem,5vw,2rem);font-variant-numeric:tabular-nums}
+.academic-overview p {margin:0;font-weight:650}
+.academic-tools {grid-template-columns:repeat(2,minmax(0,1fr))}
+.academic-tools h3,.academic-tools button.primary {grid-column:1/-1}
+.academic-tools button {min-height:48px;white-space:normal}
+.academic-subjects .grade-subject {border:1px solid var(--border);border-radius:16px;padding:15px;background:var(--surface)}
+.academic-subjects .grade-subject h3 {margin:0 0 6px}
+button.academic-subject-open {display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;background:var(--accent-soft);color:var(--accent);margin-top:12px;min-height:48px;border-radius:12px}
+.academic-grade-detail {display:grid;gap:8px}
+.academic-grade-detail .grade-line {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px;border:1px solid var(--border);border-radius:12px}
+.academic-grade-detail .grade-value {min-width:44px;text-align:center;padding:8px;font-size:1.05rem}
+.academic-attendance-hero {border:1px solid var(--border);border-radius:20px;padding:18px;background:var(--surface)}
+.academic-attendance-hero .attendance-ring {flex-basis:96px;width:96px;height:96px;font-size:1.4rem}
+.academic-attendance-hero .attendance-ring::before {inset:9px}
+.academic-table-wrap {overflow:auto;border:1px solid var(--border);border-radius:14px;max-width:100%}
+.academic-table {border-collapse:separate;border-spacing:0;width:100%;font-size:.875rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.academic-table th,.academic-table td {padding:12px 10px;text-align:center;border-bottom:1px solid var(--border)}
+.academic-table th {background:var(--accent-soft);color:var(--accent)}
+.academic-table th:first-child,.academic-table td:first-child {position:sticky;left:0;text-align:left;background:var(--surface);white-space:normal;min-width:120px;max-width:180px}
+.academic-table tr:last-child td {border-bottom:0}
+.academic-route:focus-visible,.academic-subject-open:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+@media(min-width:760px){.academic-subjects {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.academic-section,.academic-overview,.academic-tools{padding:20px}}
