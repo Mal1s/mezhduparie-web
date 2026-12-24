@@ -1,5 +1,9 @@
 const scales=['5','10','100']
 
+export function gradeSummary(entries) {
+  return gradeProgress(entries).byScale.map(({scale,average,total})=>({scale,average,total}))
+}
+
 export function gradeProgress(entries) {
   const grouped=new Map()
   let other=0
