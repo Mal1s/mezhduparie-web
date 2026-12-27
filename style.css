@@ -327,6 +327,9 @@ dialog #status {position:sticky;bottom:0;left:auto;transform:none;width:auto;mar
 .grade-grid label {grid-template-columns:minmax(0,1fr) min(8rem,38%);align-items:center}
 .grade-grid input {padding:8px}
 .grade-change {margin:0}
+.grade-comparison {display:flex;flex-wrap:wrap;align-items:center;gap:7px;overflow-wrap:anywhere}
+.grade-comparison span {min-width:0}
+.academic-subject-open .grade-scales {grid-column:1/-1}
 .grade-filters label:last-child {grid-column:1/-1}
 .grade-final {background:var(--accent-soft);border-radius:10px;padding:8px;margin:6px 0;border-top:0;font-weight:650}
 .progress-link {margin-top:8px;background:var(--accent-soft);color:var(--accent)}
@@ -629,9 +632,39 @@ dialog #status {position:sticky;bottom:0;left:auto;transform:none;width:auto;mar
   background:var(--surface);border:1px solid var(--border);border-radius:24px;
   box-shadow:0 8px 28px var(--small-shadow);
 }
-#welcome h1 {max-width:16ch}
+#welcome h1 {max-width:none;font-size:clamp(1.38rem,5.6vw,2rem);line-height:1.13;letter-spacing:-.04em;margin:0}
+#welcomeIntro p {color:var(--muted);margin:10px 0 18px;font-size:.97rem}
+.welcome-actions {display:grid;gap:9px}
+.welcome-actions > :is(a,button) {
+  display:flex;align-items:center;gap:14px;width:100%;text-align:left;text-decoration:none;
+  padding:13px 15px;border:1px solid var(--border);border-radius:16px;background:var(--field);
+  color:var(--ink);font-weight:750;line-height:1.25;font-size:1.05rem;
+  transition:background-color .15s,transform .15s;
+}
+.welcome-actions > :is(a,button) > :first-child {
+  display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;
+  font-size:1.35rem;background:var(--surface);color:var(--accent);
+}
+.welcome-actions small {display:block;margin-top:3px;font-size:.84rem;font-weight:500;color:var(--muted)}
+.welcome-actions #startDemo {background:#075545;color:#fff;border-color:transparent}
+#startDemo small {color:#dcf4e8}
+#startDemo > :first-child {background:#e3ef26;color:#12382d;font-size:1rem}
+.welcome-actions > a:hover {background:var(--accent-soft)}
+.welcome-actions #startDemo:hover {background:#076653}
+.welcome-actions > :active {transform:scale(.985)}
+.welcome-actions > :focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+#registrationBack {margin-bottom:14px}
+.scale-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:8px}
+.scale-options label {display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--border);border-radius:14px;cursor:pointer}
+.scale-options input {width:18px;height:18px;margin:0;accent-color:var(--section)}
+.scale-options label:has(:checked) {background:var(--section-soft);border-color:var(--section);color:var(--section)}
+@media (max-width:380px),(max-height:700px) {
+  #welcome .welcome-cover {height:84px;margin-bottom:12px}
+  .welcome-actions > :is(a,button) {padding:10px;gap:9px;font-size:.97rem}
+  #welcomeIntro p {font-size:.88rem;margin:8px 0 12px}
+}
 #welcome > p {color:var(--muted)}
-#welcomeGuide {margin:10px 0}
+#welcomeGuide {display:block;margin:10px auto 0;background:transparent;color:var(--accent);border:0}
 .telegram-identity {display:flex;align-items:center;gap:10px;font-weight:650}
 .registration-mode {
   display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.6rem),1fr));gap:5px;

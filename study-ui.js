@@ -1,6 +1,6 @@
 import {gradePdfControls} from './grade-pdf.js?v=32'
-import {openGradeGrid} from './grade-grid.js?v=50'
-import {formatAverage,gradeProgress,gradeSummary,gradeTone,scoreTone} from './grade-progress.js?v=50'
+import {openGradeGrid,scaleLabels} from './grade-grid.js?v=51'
+import {formatAverage,markLabel,gradeProgress,gradeSummary,gradeTone,scoreTone} from './grade-progress.js?v=51'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
 const subjectKey=value=>value.normalize('NFKC').replace(/\s+/gu,' ').trim().toLocaleLowerCase('ru')
@@ -112,7 +112,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       exports.append(gradePdfControls({action,notice,label:'Подготовить PDF с оценками',
         isAvailable:()=>!term.deleteAt || term.deleteAt>Date.now(),
         input:()=>({group:current.code,term:term.name,
-          rows:term.grades.map(row=>({...row,title:row.title+(row.basis==='automatic'?' · Автомат':''),
+          rows:term.grades.map(row=>({...row,value:markLabel(row.value,row.scale),title:row.title+(row.basis==='automatic'?' · Автомат':''),
             person:current.studyMembers?.[row.student] || current.name}))})}))
     }
     if (!term.grades.length) panel.append(node('p','Оценок в этом семестре пока нет.'))
@@ -248,7 +248,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           for (const entry of ordered) {
             const item=node('div','')
             item.className='grade-line'+(entry.kind==='result'?' grade-final':'')
-            const mark=node('strong',entry.value)
+            const mark=node('strong',markLabel(entry.value,entry.scale))
             mark.className='badge grade-value'
             mark.dataset.level=gradeTone(entry)
             const description=node('div','')
@@ -267,8 +267,18 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         const summary=node('span','')
         summary.className='score-label'
         summary.textContent=scales.length===1 ? formatAverage(scales[0].average,scales[0].scale)+' / '+scales[0].scale :
-          individual && entries.length===1?entries[0].value:'›'
+          individual && entries.length===1?markLabel(entries[0].value,entries[0].scale):'›'
         route.append(title,summary)
+        if (scales.length>1) {
+          const badges=node('span','')
+          badges.className='grade-scales'
+          for (const {average,scale} of scales) {
+            const badge=node('span',markLabel(formatAverage(average,scale),scale))
+            badge.dataset.level=scoreTone(average,Number(scale))
+            badges.append(badge)
+          }
+          route.append(badges)
+        }
         if (scales.length===1) {
           summary.dataset.level=scoreTone(scales[0].average,Number(scales[0].scale))
           const bar=node('span','')
@@ -280,7 +290,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         }
         if (!scales.length && individual && entries.length===1) summary.dataset.level=gradeTone(entries[0])
         const metadata=['Оценки · '+entries.length]
-        if (individual && latest && entries.length>1) metadata.push('Последняя · '+latest.value)
+        if (individual && latest && entries.length>1) metadata.push('Последняя · '+markLabel(latest.value,latest.scale))
         if (rule) metadata.push('Условия автомата')
         route.append(node('small',metadata.join('  /  ')))
         section.append(route)
@@ -301,9 +311,54 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       action('Выставить итоги',()=>openGradeGrid({show,node,action,group,save,preview,notice,
         termId:id,kind:'result',back:()=>viewTerm(id)})),
       action('Добавить условия автомата',()=>editRule(term)))
+    if (current.owner) tools.append(action('Шкала группы · '+scaleLabels[current.gradeScale || 'mixed'],()=>scaleSettings(id)))
     tools.querySelector('button').classList.add('primary')
     panel.append(tools)
     if (current.owner && current.id) panel.append(action('Завершить семестр',()=>closeForm(id)))
+  }
+
+  function scaleSettings(id) {
+    const back=()=>viewTerm(id)
+    const panel=show('Шкала группы',back,'grades')
+    const initial=group().gradeScale || 'mixed'
+    panel.append(node('p','Выбери шкалу для новых работ. Староста и заместитель могут изменить её при вводе. Сохранённые оценки останутся на своих шкалах.'))
+    const form=node('form','')
+    const options=node('div','')
+    options.className='scale-options'
+    for (const scale of ['mixed','5','10','100','pass','any']) {
+      const row=node('label',scaleLabels[scale])
+      const radio=node('input','')
+      radio.type='radio'
+      radio.name='scale'
+      radio.value=scale
+      radio.checked=scale===initial
+      row.prepend(radio)
+      options.append(row)
+    }
+    const note=node('p','')
+    const submit=node('button','Сохранить')
+    submit.className='primary'
+    submit.type='submit'
+    form.append(options,note,submit)
+    form.onchange=()=>{
+      const scale=form.elements.scale.value
+      submit.disabled=scale===initial
+      note.textContent=scale==='mixed'?'Выбирай шкалу для каждой работы. Например, тест из 100 баллов и ответ из 5. Средние считаются отдельно.':
+        scale==='pass'?'Зачёт и незачёт сохраняются без среднего балла.':
+        scale==='any'?'Можно вводить текст и числа. Такие записи не входят в средний балл.':
+        'Для новых работ сразу выбрана шкала от 0 до '+scale+' баллов.'
+    }
+    form.onchange()
+    form.onsubmit=async event=>{
+      event.preventDefault()
+      submit.disabled=true
+      try {
+        await save('grade_scale',{scale:form.elements.scale.value})
+        if (form.isConnected && form.closest('dialog')?.open) back()
+        notice('Шкала группы сохранена')
+      } catch(error) {submit.disabled=false;notice(error.message)}
+    }
+    panel.append(form)
   }
 
   function showProgress(id,subject,fromProfile,returnTo,entries) {
@@ -443,8 +498,8 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       for (const entry of entries) {
         const item=node('article','')
         item.className='study-entry'
-        const before=(entry.from ?? 'Нет оценки')+(entry.fromBasis==='automatic'?' · автомат':'')
-        const after=entry.to+(entry.toBasis==='automatic'?' · автомат':'')
+        const before=(entry.from===null?'Нет оценки':markLabel(entry.from,entry.fromScale))+(entry.fromBasis==='automatic'?' · автомат':'')
+        const after=markLabel(entry.to,entry.toScale)+(entry.toBasis==='automatic'?' · автомат':'')
         item.append(node('strong',entry.student),node('p',entry.subject+' · '+entry.title),
           node('p',before+' → '+after),node('small',entry.actor+' · '+dateTime.format(entry.at)))
         list.append(item)

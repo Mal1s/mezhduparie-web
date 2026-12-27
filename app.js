@@ -1,10 +1,10 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
 import {openScheduleImport} from './import-ui.js?v=40'
-import {showStudy} from './study-ui.js?v=50'
+import {showStudy} from './study-ui.js?v=51'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=50'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=51'
 import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -14,7 +14,7 @@ import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recor
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=47'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
 import {prepareLessonChange} from './quick-lesson.js?v=43'
-import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=50'
+import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=51'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -77,7 +77,10 @@ const registration=el('registration')
 const registrationName=fullNameFields()
 el('registrationName').replaceWith(registrationName)
 const inviteParam=tg?.initDataUnsafe?.start_param || ''
+let registrationOpen=hasTelegram && ['create','join'].includes(inviteParam)
+if (inviteParam==='create') registration.elements.mode.value='create'
 if (/^join_[a-f0-9-]{36}_[a-f0-9-]{36}$/.test(inviteParam)) {
+  registrationOpen=true
   registration.elements.invite.value=inviteParam.slice(5).replace('_','.')
 }
 const systemTheme=window.matchMedia('(prefers-color-scheme: dark)')
@@ -260,10 +263,16 @@ function render() {
   const date=localDate(group?.timeZone || deviceTimeZone)
   if (selected === today) selected=date
   today=date
-  el('demoHint').hidden=registrationDemo || unavailableForDemo()
+  const filling=registrationDemo || registrationOpen && hasTelegram && !group
+  el('welcomeIntro').hidden=filling
+  el('registrationBack').hidden=!filling || registrationDemo
+  el('welcomeGuide').hidden=filling
+  if (hasTelegram && tg.isVersionAtLeast?.('6.1') && !el('modal').open) {
+    if (filling) tg.BackButton?.show()
+    else tg.BackButton?.hide()
+  }
   el('leaveDemo').hidden=!demo || registrationDemo
-  el('openTelegram').hidden=hasTelegram || demo
-  registration.hidden=!hasTelegram && !registrationDemo
+  registration.hidden=!filling
   const unavailable=!demo && (loading || !!loadIssue)
   el('loadState').hidden=!unavailable
   el('loadMessage').textContent=loading?'Загружаем группу…':loadIssue
@@ -275,7 +284,7 @@ function render() {
   el('pending').hidden=!group?.pending
   el('profileShortcut').hidden=!group || !!group.pending || registrationDemo
   if (group && !group.pending) setAvatar(el('profileShortcut'),group.name,demo?'':telegramPhoto)
-  const showTelegram=hasTelegram && !demo && !unavailable && !group
+  const showTelegram=filling && hasTelegram && !demo && !unavailable && !group
   el('telegramIdentity').hidden=!showTelegram
   if (showTelegram) {
     const account=node('span','')
@@ -1720,7 +1729,7 @@ function openStudy({personal=false,back=mainMenu,enterGrades=false,archive=false
       const entries=fields.entries.map(entry=>{
         const before=term.grades.find(row=>row.subject===fields.subject && row.title===title &&
           row.student===entry.student && (row.kind==='result')===result)
-        return {...entry,name:group.studyMembers[entry.student],previous:before?.value ?? null,previousBasis:before?.basis ?? null}
+        return {...entry,previousScale:before?.scale || 'any',name:group.studyMembers[entry.student],previous:before?.value ?? null,previousBasis:before?.basis ?? null}
       })
       return {preview:{...fields,title,entries}}
     },
@@ -1731,6 +1740,11 @@ function openStudy({personal=false,back=mainMenu,enterGrades=false,archive=false
       }
       if (!group.manager) throw new Error('Доступно старосте и заму')
       const term=group.study.find(item=>item.id===fields.term)
+      if (command==='grade_scale') {
+        if (!group.owner) throw new Error('Шкалу группы выбирает староста')
+        group.gradeScale=fields.scale
+        return group
+      }
       if (command==='start_term' || command==='close_term') {
         if (!group.owner) throw new Error('Семестры ведёт староста')
         if (command==='start_term') {
@@ -1770,7 +1784,7 @@ function openStudy({personal=false,back=mainMenu,enterGrades=false,archive=false
         const result=fields.kind==='result'
         const current=term.grades.find(row=>row.subject===fields.subject && row.title===fields.title &&
           row.student===student && (row.kind==='result')===result)
-        const event={at:Date.now(),from:current?.value ?? null,to:value,
+        const event={at:Date.now(),fromScale:current?.scale || 'any',toScale:fields.scale,from:current?.value ?? null,to:value,
           fromBasis:current?.basis ?? null,toBasis:result?fields.basis:null}
         const entry={student,value,subject:fields.subject,title:fields.title,scale:fields.scale,
           recordedAt:current?current.recordedAt:event.at,
@@ -1913,7 +1927,24 @@ function registrationMode() {
 function toggleRegistrationDemo() {
   registrationDemo=!registrationDemo
   render()
-  el(registrationDemo?'welcomeGuide':'menu').focus()
+  el(registrationDemo?'endRegistrationDemo':'menu').focus()
+}
+el('startDemo').onclick=toggleDemo
+for (const [id,mode] of [['startCreate','create'],['startJoin','join']]) {
+  if (hasTelegram) el(id).onclick=event=>{
+    event.preventDefault()
+    registrationOpen=true
+    registration.elements.mode.value=mode
+    registrationMode()
+    render()
+    el('registrationBack').focus()
+  }
+}
+el('registrationBack').onclick=()=>{
+  if (el('registerButton').disabled) return
+  registrationOpen=false
+  render()
+  el(registration.elements.mode.value==='create'?'startCreate':'startJoin').focus()
 }
 el('endRegistrationDemo').onclick=toggleRegistrationDemo
 for (const mode of registration.elements.mode) mode.onchange=registrationMode
@@ -1949,6 +1980,7 @@ async function register(event) {
     const result=await request(command,values)
     if (attempt===loadAttempt) {
       group=result
+      registrationOpen=false
       applicationClosed=false
       el('applicationStatus').hidden=true
       render()
@@ -2047,12 +2079,16 @@ el('today').onclick=()=>{selected=today;render()}
 el('close').onclick=()=>el('modal').close()
 if (hasTelegram && tg.isVersionAtLeast?.('6.1') && tg.BackButton) {
   tg.BackButton.onClick(()=>{
-    if (!el('modal').open) return
+    if (!el('modal').open) {
+      if (registrationDemo) toggleRegistrationDemo()
+      else if (registrationOpen && !group) el('registrationBack').click()
+      return
+    }
     if (el('back').hidden) el('modal').close()
     else el('back').click()
   })
   el('modal').addEventListener('close',()=>{
-    if (!el('modal').open) tg.BackButton.hide()
+    if (!el('modal').open && !registrationDemo && !(registrationOpen && !group)) tg.BackButton.hide()
   })
 }
 el('menu').onclick=mainMenu

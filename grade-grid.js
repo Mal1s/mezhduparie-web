@@ -1,6 +1,6 @@
-import {gradeTone} from './grade-progress.js?v=50'
+import {gradeTone,markLabel} from './grade-progress.js?v=51'
 
-const scaleLabels={any:'Любая оценка',5:'Числа от 0 до 5',10:'Числа от 0 до 10',100:'Числа от 0 до 100',pass:'Зачёт / незачёт'}
+export const scaleLabels={mixed:'Смешанная',any:'Свободная запись',5:'5 баллов',10:'10 баллов',100:'100 баллов',pass:'Зачёт / незачёт'}
 const normalize=value=>value.trim().normalize('NFKC').replace(/\s+/gu,' ').toLocaleLowerCase('ru')
 
 function readCells(line,separator) {
@@ -74,7 +74,8 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     term.grades.filter(row=>row.kind!=='result')
   const works=[...new Map(source.map(row=>[result?row.subject:JSON.stringify([row.subject,row.title]),row])).values()]
     .sort((a,b)=>(a.subject+a.title).localeCompare(b.subject+b.title,'ru'))
-  const draft={subject:'',title:'',scale:'any',basis:'regular',values:new Map(),source:''}
+  const preferred=current.gradeScale || 'mixed'
+  const draft={subject:'',title:'',scale:preferred==='mixed'?'':preferred,basis:'regular',values:new Map(),source:''}
   editor()
 
   function editor() {
@@ -87,14 +88,17 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     form.innerHTML='<label>Предмет *<input name="subject" maxlength="80" required placeholder="Например, математика"></label>'+
       (result?'<label>Как выставлен итог<select name="basis"><option value="regular">Обычный итог</option><option value="automatic">Автомат</option></select></label>':
         '<label>Работа *<input name="title" maxlength="80" required placeholder="Например, контрольная № 1"></label>')+
-      '<label>Шкала<select name="scale"></select></label>'
+      '<label>Шкала работы *<select name="scale" required></select></label>'
     if (result) form.prepend(node('small','Введи утверждённые итоги. Пустые строки останутся без изменений.'))
     const fields=form.elements
     fields.subject.value=draft.subject
     if (result) fields.basis.value=draft.basis
     else fields.title.value=draft.title
-    for (const scale of ['any','5','10','100','pass']) fields.scale.add(new Option(scaleLabels[scale],scale))
+    fields.scale.add(new Option('Выбери шкалу',''))
+    for (const scale of ['5','10','100','pass','any']) fields.scale.add(new Option(scaleLabels[scale],scale))
     fields.scale.value=draft.scale
+    const scaleHelp=node('small','')
+    form.append(scaleHelp)
     if (works.length) {
       const label=node('label',result?'Выбрать предмет из журнала':'Заполнить существующую работу')
       const select=node('select','')
@@ -122,7 +126,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     const updatePlaceholders=()=>{
       const grades=term.grades.filter(row=>row.subject===fields.subject.value.trim() &&
         (result?row.kind==='result':row.kind!=='result' && row.title===fields.title.value.trim()))
-      const old=new Map(grades.map(row=>[row.student,row.value]))
+      const old=new Map(grades.map(row=>[row.student,markLabel(row.value,row.scale)]))
       inputs.forEach((input,id)=>{input.placeholder=old.has(id)?'Сейчас '+old.get(id):'—'})
     }
     roster.forEach(({id,name},index)=>{
@@ -138,7 +142,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
         const value=input.value.trim()
         if (value) input.dataset.level=gradeTone({value,scale})
         else delete input.dataset.level
-        const invalid=value && scale!=='any' && input.dataset.level==='unknown'
+        const invalid=value && scale && scale!=='any' && input.dataset.level==='unknown'
         input.setCustomValidity(!invalid?'':scale==='pass'?'Введи «зачёт» или «незачёт»':
           'Введи число от 0 до '+scale+' с точностью до двух знаков после запятой.')
         error.hidden=!invalid
@@ -163,8 +167,15 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       input.inputMode=['5','10','100'].includes(fields.scale.value)?'decimal':'text'
       input.oninput()
     })
-    fields.scale.onchange=setInputMode
-    setInputMode()
+    fields.scale.onchange=()=>{
+      const scale=fields.scale.value
+      scaleHelp.textContent=scale==='any'?'Текст и числа без шкалы не входят в средний балл.':
+        scale==='pass'?'Введи «зачёт» или «незачёт». Зачёты не входят в средний балл.':
+        scale?'От 0 до '+scale+' баллов. Шкала применяется только к заполненным строкам.':
+        'У каждой работы может быть своя шкала. Средние считаются отдельно.'
+      setInputMode()
+    }
+    fields.scale.onchange()
     updatePlaceholders()
     const tray=node('details','')
     const paste=node('textarea','')
@@ -229,18 +240,26 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     const content=show(result?'Проверка итогов':'Проверка оценок',editor)
     const adds=preview.entries.filter(row=>row.previous===null)
     const replacements=preview.entries.filter(row=>row.previous!==null &&
-      (row.previous!==row.value || result && row.previousBasis!==preview.basis))
+      (row.previous!==row.value || row.previousScale!==preview.scale || result && row.previousBasis!==preview.basis))
     const unchanged=preview.entries.length-adds.length-replacements.length
     content.append(node('p',preview.subject+' · '+preview.title+(preview.basis==='automatic'?' · Автомат':'')),
       node('small','Новых: '+adds.length+' · Замен: '+replacements.length+' · Без изменений: '+unchanged))
     for (const row of [...adds,...replacements]) {
       const line=node('p','')
       line.className='study-entry grade-change'
-      const before=row.previous+(row.previousBasis==='automatic'?' · автомат':'')
-      const next=row.value+(preview.basis==='automatic'?' · автомат':'')
-      const mark=node('span',row.previous===null?next:before+' → '+next)
+      const before=markLabel(row.previous,row.previousScale)+(row.previousBasis==='automatic'?' · автомат':'')
+      const next=markLabel(row.value,preview.scale)+(preview.basis==='automatic'?' · автомат':'')
+      const change=node('span','')
+      change.className='grade-comparison'
+      if (row.previous!==null) {
+        const previous=node('span',before)
+        previous.dataset.level=gradeTone({value:row.previous,scale:row.previousScale})
+        change.append(previous,' → ')
+      }
+      const mark=node('span',next)
       mark.dataset.level=gradeTone({value:row.value,scale:preview.scale})
-      line.append(node('strong',row.name),mark)
+      change.append(mark)
+      line.append(node('strong',row.name),change)
       content.append(line)
     }
     const checkbox=node('input','')
@@ -255,7 +274,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
         const rows=checkbox.checked?[...adds,...replacements]:adds
         const result=await save('record_grades',{...payload,subject:preview.subject,title:preview.title,
           replaceExisting:checkbox.checked,
-          entries:rows.map(row=>({student:row.student,value:row.value,expected:row.previous,expectedBasis:row.previousBasis}))})
+          entries:rows.map(row=>({student:row.student,value:row.value,expected:row.previous,expectedScale:row.previousScale,expectedBasis:row.previousBasis}))})
         if (!confirmSave.isConnected || !content.closest('dialog')?.open) return
         back()
         notice('Сохранено · новых '+result.gradeResult.added+' · замен '+result.gradeResult.replaced)
@@ -281,7 +300,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       const count=adds.length+(checkbox.checked?replacements.length:0)
       const label=result?'итоги':'оценки'
       confirmSave.textContent=count?(replacements.length && !checkbox.checked?'Сохранить новые '+label+' · ':'Сохранить '+label+' · ')+count:
-        'Подтверди замену для сохранения'
+        replacements.length?'Подтверди замену для сохранения':'Все оценки уже сохранены'
     }
     if (replacements.length) {
       const label=node('label',(result?'Заменить существующие итоги':'Заменить существующие оценки')+' · '+replacements.length)

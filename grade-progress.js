@@ -3,6 +3,10 @@ const decimal=new Intl.NumberFormat('ru',{maximumFractionDigits:2})
 const preciseDecimal=new Intl.NumberFormat('ru',{maximumFractionDigits:3})
 const numericMark=/^\d{1,3}(?:[.,]\d{1,2})?$/
 
+export function markLabel(value,scale) {
+  return scales.includes(scale)?value+' / '+scale:value
+}
+
 export function scoreTone(value,maximum=100) {
   if (!Number.isFinite(value) || !Number.isFinite(maximum) || maximum<=0 || value<0 || value>maximum) return 'unknown'
   if (value*100>=maximum*90) return 'full'
