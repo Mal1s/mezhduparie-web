@@ -1,9 +1,10 @@
+import {assessmentTypes,subjectKey,subjectSettings,subjectScale} from './subjects.js?v=52'
 import {gradePdfControls} from './grade-pdf.js?v=32'
-import {openGradeGrid,scaleLabels} from './grade-grid.js?v=51'
-import {formatAverage,markLabel,gradeProgress,gradeSummary,gradeTone,scoreTone} from './grade-progress.js?v=51'
+import {openGradeGrid,scaleLabels} from './grade-grid.js?v=52'
+import {formatAverage,markLabel,gradeProgress,gradeSummary,gradeTone,scoreTone} from './grade-progress.js?v=52'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
-const subjectKey=value=>value.normalize('NFKC').replace(/\s+/gu,' ').trim().toLocaleLowerCase('ru')
+
 
 export function sameScaleAverage(entries) {
   const marks=entries.filter(entry=>entry.kind!=='result')
@@ -18,20 +19,152 @@ export function personalStudy(snapshot) {
 }
 
 export function showStudy({show,node,action,group:groupData,back,save,preview,history,notice,contact,gradebookLink,
-  personal=false,enterGrades=false,archive=false,active:direct=false,openReport,openNewsArchive}) {
+  catalog=false,personal=false,enterGrades=false,archive=false,active:direct=false,openReport,openNewsArchive}) {
   const group=()=>personal?personalStudy(groupData()):groupData()
   const snapshot=group()
   const terms=snapshot.study || []
   const active=terms.find(term=>!term.closedAt)
-  if (enterGrades && snapshot.manager && active)
+  if (catalog) directory(back)
+  else if (enterGrades && snapshot.manager && active)
     openGradeGrid({show,node,action,group,save,preview,notice,termId:active.id,back})
   else if ((personal || direct) && active) viewTerm(active.id,true)
   else goBack()
+
+  function directoryButton(returnTo) {
+    const button=action('Предметы',()=>directory(returnTo))
+    button.className='directory-link'
+    return button
+  }
+
+  function subjectInfo(current,title) {
+    const settings=subjectSettings(current,title)
+    const badges=node('div','')
+    badges.className='course-tags'
+    const type=node('span',settings?.assessment || 'Форма сдачи не указана')
+    if (settings?.assessment) type.dataset.type=settings.assessment
+    badges.append(type,node('span',scaleLabels[subjectScale(current,title)]))
+    return badges
+  }
+
+  function directory(returnTo) {
+    const current=group()
+    const page=show('Предметы',returnTo)
+    const term=current.study.find(item=>!item.closedAt)
+    const names=new Map()
+    const add=title=>names.set(subjectKey(title),title)
+    for (const lesson of current.items || []) if (lesson.kind==='lesson' && !lesson.cancelled) add(lesson.title)
+    for (const row of term?.grades || []) add(row.subject)
+    for (const row of term?.automaticRules || []) add(row.subject)
+    for (const item of current.subjects || []) add(item.title)
+    const here=()=>directory(returnTo)
+    if (current.manager) {
+      const addButton=action('＋ Добавить предмет',()=>editSubject('',here))
+      addButton.className='primary'
+      page.append(addButton)
+    }
+    if (!names.size) page.append(node('p','Здесь появятся предметы из расписания и ведомости.'))
+    const list=node('div','')
+    list.className='course-list'
+    if (names.size>5) {
+      const search=node('input','')
+      search.type='search'
+      search.placeholder='Найти предмет'
+      search.setAttribute('aria-label',search.placeholder)
+      const empty=node('small','Совпадений нет')
+      empty.hidden=true
+      search.oninput=()=>{
+        for (const row of list.children) row.hidden=!subjectKey(row.firstChild.textContent).includes(subjectKey(search.value))
+        empty.hidden=!!list.querySelector('button:not([hidden])')
+      }
+      page.append(search,empty)
+    }
+    for (const title of [...names.values()].sort((a,b)=>a.localeCompare(b,'ru'))) {
+      const button=action('',()=>course(title,here))
+      button.className='course-row'
+      button.append(node('strong',title),node('span','›'),subjectInfo(current,title))
+      list.append(button)
+    }
+    page.append(list)
+  }
+
+  function course(title,returnTo) {
+    const current=group()
+    const term=current.study.find(item=>!item.closedAt)
+    const page=show(title,returnTo)
+    const settings=subjectSettings(current,title)
+    const here=()=>course(title,returnTo)
+    page.append(subjectInfo(current,title))
+    if (settings?.note) {
+      const note=node('p',settings.note)
+      note.className='course-note'
+      page.append(node('h3','От старосты'),note)
+    }
+    const matches=name=>subjectKey(name)===subjectKey(title)
+    const rule=term?.automaticRules?.find(row=>matches(row.subject))
+    if (rule) page.append(ruleCard(term,rule,false))
+    const grades=term?.grades.filter(row=>matches(row.subject) && row.student===current.uid) || []
+    page.append(node('h3','Мои оценки'))
+    if (!grades.length) page.append(node('small','За этот семестр оценок пока нет.'))
+    for (const grade of grades) {
+      const line=node('div','')
+      line.className='grade-line'
+      const mark=node('strong',markLabel(grade.value,grade.scale))
+      mark.className='grade-value'
+      mark.dataset.level=gradeTone(grade)
+      line.append(node('span',grade.title),mark)
+      page.append(line)
+    }
+    if (current.manager) {
+      if (term) page.append(action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,subject:title,termId:term.id,back:here})))
+      const settingsButton=action('Настроить предмет',()=>editSubject(title,here))
+      settingsButton.className='primary'
+      page.append(settingsButton)
+    }
+  }
+
+  function editSubject(title,returnTo) {
+    const current=group()
+    const existing=subjectSettings(current,title)
+    const page=show(title || 'Новый предмет',returnTo)
+    const form=node('form','')
+    form.innerHTML='<label>Предмет<input name="title" maxlength="80" required></label>'+
+      '<label>Форма сдачи<select name="assessment"></select></label>'+
+      '<label>Шкала новых работ<select name="scale"></select></label>'+
+      '<label>Информация для группы<textarea name="note" rows="4" maxlength="800" placeholder="Например, что принести на экзамен"></textarea></label>'
+    const fields=form.elements
+    fields.title.value=title
+    fields.title.readOnly=!!title
+    fields.assessment.add(new Option('Пока не указана',''))
+    for (const type of assessmentTypes) fields.assessment.add(new Option(type,type))
+    fields.assessment.value=existing?.assessment || ''
+    fields.scale.add(new Option('Как у группы · '+scaleLabels[current.gradeScale || 'mixed'],''))
+    for (const [id,label] of Object.entries(scaleLabels)) fields.scale.add(new Option(label,id))
+    fields.scale.value=existing?.scale || ''
+    fields.note.value=existing?.note || ''
+    const submit=node('button','Сохранить предмет')
+    submit.className='primary'
+    const error=node('small','')
+    error.setAttribute('role','alert')
+    form.append(error,submit)
+    form.onsubmit=async event=>{
+      event.preventDefault()
+      const name=fields.title.value.trim()
+      if (!name) {error.textContent='Укажи название предмета';return}
+      if (!title && subjectSettings(current,name)) {error.textContent='Предмет уже есть. Открой его в списке.';return}
+      submit.disabled=true
+      try {
+        await save('subject_save',{title:name,scale:fields.scale.value,assessment:fields.assessment.value,note:fields.note.value})
+        if (form.isConnected && form.closest('dialog')?.open) returnTo()
+      } catch (reason) {error.textContent=reason.message;submit.disabled=false}
+    }
+    page.append(form)
+  }
 
   function goBack() {
     const snapshot=group()
     const terms=snapshot.study || []
     const content=show(archive?'Архив':personal?'Мои оценки':'Учёба и архив',back,archive?'archive':'grades')
+    if (!archive) content.append(directoryButton(goBack))
     const journal=gradebookLink?.(snapshot.gradebookUrl)
     if (journal && !archive) content.append(journal)
     if (archive && openNewsArchive) {
@@ -88,6 +221,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     const term=current.study.find(term=>term.id===id)
     const tab=term.closedAt?'archive':'grades'
     const panel=show(fromProfile?(personal?'Мои оценки':'Оценки'):term.name,fromProfile?back:goBack,tab)
+    if (!term.closedAt) panel.append(directoryButton(()=>viewTerm(id,fromProfile,selected)))
     if (fromProfile) {
       const journal=gradebookLink?.(current.gradebookUrl)
       if (journal) panel.append(journal)
@@ -227,6 +361,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           const detail=node('div','')
           detail.className='academic-grade-detail'
           const teacher=current.items?.find(item=>item.kind==='lesson' && item.title===subject && item.teacher)?.teacher
+          if (!term.closedAt) page.append(subjectInfo(current,subject))
           page.append(node('small',[term.name,teacher].filter(Boolean).join(' · ')))
           if (rule) detail.append(ruleCard(term,rule,current.manager))
           if (scales.length) {

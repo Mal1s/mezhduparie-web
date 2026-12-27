@@ -70,6 +70,11 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
       {id:'debt-1',student:'sample5',name:people.sample5,subject:'Английский язык',work:'Устный зачёт по первому модулю',resolved:false},
       {id:'debt-2',student:'sample2',name:people.sample2,subject:'История',work:'Доклад на семинаре',resolved:true}
     ],
+    subjects:[
+      {title:'Линейная алгебра',assessment:'Экзамен',scale:'10',note:'На консультацию принеси решения двух последних самостоятельных работ.'},
+      {title:'История',assessment:'Зачёт',scale:'5',note:'Темы докладов выбираем на семинаре.'},
+      {title:'Информатика',assessment:'Практика',scale:'pass',note:'Сдать лабораторные работы и показать проект.'}
+    ],
     study:[
       {id:'sample-earlier',name:'Осенний семестр · архив',closedAt:Date.parse(date(-200)),grades:[
         grade('sample1','Экономика','Итог по предмету','4','5',-200,{kind:'result',basis:'manual'})]},

@@ -1,10 +1,11 @@
+import {saveSubject} from './subjects.js?v=52'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
 import {openScheduleImport} from './import-ui.js?v=40'
-import {showStudy} from './study-ui.js?v=51'
+import {showStudy} from './study-ui.js?v=52'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=51'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=52'
 import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -14,7 +15,7 @@ import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recor
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=47'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
 import {prepareLessonChange} from './quick-lesson.js?v=43'
-import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=51'
+import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=52'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -1280,12 +1281,20 @@ function openGuideBoard(section,archive=false) {
   render()
   el(section+'Tab').focus()
 }
+const workIcons={'Добавить пару':'＋','Импорт и копирование':'↥','Объявление':'✎','Посещаемость':'✓','Внести оценки':'＋','Предметы':'▤','Оценки и архив':'▥','План занятий':'◷','Учебные долги':'!'}
 function taskGroup(content,title,entries) {
   const grid=node('div','')
   grid.className='work-grid'
+  if (title==='Быстрые действия') grid.classList.add('quick-work')
   for (const [label,detail,run] of entries) {
     const button=action('',run)
     button.className='work-task'
+    if (Object.hasOwn(workIcons,label)) {
+      const icon=node('span',workIcons[label])
+      icon.className='work-icon'
+      icon.setAttribute('aria-hidden','true')
+      button.prepend(icon)
+    }
     const name=node('strong',label)
     button.append(name)
     if (detail) button.append(node('small',detail))
@@ -1331,6 +1340,7 @@ function workspacePanel(back=mainMenu) {
     const students=Object.keys(group.requests).length
     const learning=[
       ['Посещаемость','Опросы, отметки и отчёты',()=>openAttendance(here).list()],
+      ['Предметы','Шкалы, форма сдачи и заметки',()=>openStudy({catalog:true,back:here})],
       ['Внести оценки','Ведомость текущего семестра',()=>openStudy({back:here,enterGrades:true})],
       ['Оценки и архив','Итоги, семестры и PDF',()=>openStudy({back:here})],
       ['План занятий','Проведённые пары и остаток',()=>openLessonPlan(here)]
@@ -1422,7 +1432,7 @@ function mainMenu() {
   }
   const study=node('div','')
   study.className='menu-links'
-  study.append(action('Оценки и архив',openStudy),action('Посещаемость',()=>openAttendance().list()),
+  study.append(action('Предметы',()=>openStudy({catalog:true})),action('Оценки и архив',openStudy),action('Посещаемость',()=>openAttendance().list()),
     action('План занятий',openLessonPlan))
   if (group.owner) study.append(action('Учебные долги',openFollowups))
   const groupLinks=node('div','')
@@ -1528,7 +1538,7 @@ function openProfile(back=mainMenu) {
   }
   const links=node('div','')
   links.className='menu-links'
-  links.append(action('Мои оценки',()=>openStudy({personal:true,back:returnTo})),
+  links.append(action('Предметы',()=>openStudy({catalog:true,back:returnTo})),action('Мои оценки',()=>openStudy({personal:true,back:returnTo})),
     action('Моя посещаемость',()=>openAttendance().report({personal:true},returnTo)),
     action('Мои уведомления',()=>notificationSettings(returnTo)))
   content.append(identity,info,action('Изменить ФИО',()=>editProfileName(returnTo)),links)
@@ -1705,8 +1715,8 @@ function openFollowups(back=mainMenu) {
         members:Object.entries(group.studyMembers).map(([id,name])=>({id,name}))}}
     }})
 }
-function openStudy({personal=false,back=mainMenu,enterGrades=false,archive=false,active=false}={}) {
-  showStudy({show:academicScreen('grades'),node,action,notice,back,personal,enterGrades,archive,active,contact:openLeaderMail,gradebookLink,
+function openStudy({catalog=false,personal=false,back=mainMenu,enterGrades=false,archive=false,active=false}={}) {
+  showStudy({show:academicScreen('grades'),node,action,notice,back,catalog,personal,enterGrades,archive,active,contact:openLeaderMail,gradebookLink,
     openNewsArchive:()=>openGuideBoard('news',true),
     openReport:(fields,returnTo)=>openAttendance(returnTo).report({...fields,personal:fields.personal || !group.manager},returnTo),
     group:()=>!demo ? group : {...group,studyMembers:group.manager?group.studyMembers:{},
@@ -1740,6 +1750,10 @@ function openStudy({personal=false,back=mainMenu,enterGrades=false,archive=false
       }
       if (!group.manager) throw new Error('Доступно старосте и заму')
       const term=group.study.find(item=>item.id===fields.term)
+      if (command==='subject_save') {
+        saveSubject(group,fields)
+        return group
+      }
       if (command==='grade_scale') {
         if (!group.owner) throw new Error('Шкалу группы выбирает староста')
         group.gradeScale=fields.scale
@@ -1995,7 +2009,7 @@ async function register(event) {
 registration.onsubmit=register
 el('reload').onclick=()=>refreshApplication(true)
 function notificationSettings(back) {
-  const content=show('Уведомления',back)
+  const content=academicScreen('profile')('Уведомления',back)
   content.append(node('p',demo?'В демо можно проверить настройки. Сообщения отправляются в учебной группе.':
     'Учебные уведомления включены по умолчанию. Чтобы получать сообщения, нажми «Старт» в личке бота.'))
   for (const [label, setting, command] of [
@@ -2004,19 +2018,19 @@ function notificationSettings(back) {
     ['Опросы перед парами','attendanceAlerts','attendance_alerts'],
     ['Обновления Междупарья','productUpdates','product_updates']
   ]) {
-    const text=()=>label+' · '+(group[setting]?'включено':'выключено')
-    const button=action(text(),async event=>{
+    const button=action(label,async()=>{
       const buttons=[...content.querySelectorAll('button')]
       buttons.forEach(button=>button.disabled=true)
       try {
         if (demo) group[setting]=!group[setting]
         else group=await request(command,{enabled:!group[setting]})
-        event.target.textContent=text()
-        event.target.setAttribute('aria-pressed',String(!!group[setting]))
+        button.setAttribute('aria-checked',String(!!group[setting]))
       } catch(error) {notice(error.message)}
       finally {buttons.forEach(button=>button.disabled=false)}
     })
-    button.setAttribute('aria-pressed',String(!!group[setting]))
+    button.className='subscription-choice'
+    button.setAttribute('role','switch')
+    button.setAttribute('aria-checked',String(!!group[setting]))
     content.append(button)
   }
   if (!demo && tg.isVersionAtLeast?.('6.9') && !tg.initDataUnsafe?.user?.allows_write_to_pm) {
@@ -2028,7 +2042,7 @@ function notificationSettings(back) {
   content.append(action('Проверить доставку',()=>notificationTest(()=>notificationSettings(back))))
 }
 function notificationTest(back) {
-  const content=show('Проверка доставки',back)
+  const content=academicScreen('profile')('Проверка доставки',back)
   const detail=node('p','Отправь одно пробное сообщение себе. Подписки и расписание останутся прежними.')
   const status=node('p','')
   status.className='form-note'
@@ -2076,6 +2090,18 @@ function deliveryStatus(text,delivery) {
 el('prev').onclick=()=>{selected=offset(selected,-7);render()}
 el('next').onclick=()=>{selected=offset(selected,7);render()}
 el('today').onclick=()=>{selected=today;render()}
+function confirmJournalExit() {
+  const save=el('content').querySelector('.roll-save:not(:disabled)')
+  return !save || confirm('Выйти без сохранения отметок?')
+}
+for (const id of ['close','sectionMenu','sectionNav']) {
+  el(id).addEventListener('click',event=>{
+    if (event.target.closest('button') && !confirmJournalExit()) event.stopImmediatePropagation()
+  },true)
+}
+el('modal').addEventListener('cancel',event=>{
+  if (!confirmJournalExit()) event.preventDefault()
+})
 el('close').onclick=()=>el('modal').close()
 if (hasTelegram && tg.isVersionAtLeast?.('6.1') && tg.BackButton) {
   tg.BackButton.onClick(()=>{
@@ -2288,6 +2314,9 @@ async function start() {
       loading=false
       render()
       if (group && !group.pending && !loadIssue) {
+        if (launchScreen==='subjects') openStudy({catalog:true})
+        if (launchScreen==='grades') openStudy({personal:true})
+        if (launchScreen==='attendance') openAttendance().report({personal:true})
         if (launchScreen==='applications' && canReviewApplications()) applicationInbox(mainMenu)
         if (launchScreen==='notifications') notificationSettings(mainMenu)
         launchScreen=null

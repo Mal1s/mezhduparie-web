@@ -1,4 +1,5 @@
-import {gradeTone,markLabel} from './grade-progress.js?v=51'
+import {subjectScale} from './subjects.js?v=52'
+import {gradeTone,markLabel} from './grade-progress.js?v=52'
 
 export const scaleLabels={mixed:'Смешанная',any:'Свободная запись',5:'5 баллов',10:'10 баллов',100:'100 баллов',pass:'Зачёт / незачёт'}
 const normalize=value=>value.trim().normalize('NFKC').replace(/\s+/gu,' ').toLocaleLowerCase('ru')
@@ -65,7 +66,7 @@ const rosterRows=members=>Object.entries(members).sort(([,a],[,b])=>a.localeComp
 const safeSpreadsheetName=name=>/^\s*[=+\-@]/u.test(name)?"'"+name:name
 const templateCell=name=>'"'+safeSpreadsheetName(name).replace(/[\t\r\n]/g,' ').replaceAll('"','""')+'"'
 
-export function openGradeGrid({show,node,action,group,save,preview:inspect,notice,termId,back,kind='work'}) {
+export function openGradeGrid({show,node,action,group,save,preview:inspect,notice,termId,back,kind='work',subject=''}) {
   const current=group()
   const term=current.study.find(item=>item.id===termId)
   const roster=rosterRows(current.studyMembers)
@@ -74,8 +75,12 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     term.grades.filter(row=>row.kind!=='result')
   const works=[...new Map(source.map(row=>[result?row.subject:JSON.stringify([row.subject,row.title]),row])).values()]
     .sort((a,b)=>(a.subject+a.title).localeCompare(b.subject+b.title,'ru'))
-  const preferred=current.gradeScale || 'mixed'
-  const draft={subject:'',title:'',scale:preferred==='mixed'?'':preferred,basis:'regular',values:new Map(),source:''}
+  const initialScale=title=>{
+    const scale=subjectScale(current,title)
+    return scale==='mixed'?'':scale
+  }
+  const preferred=initialScale(subject)
+  const draft={subject,title:'',scale:preferred,basis:'regular',values:new Map(),source:''}
   editor()
 
   function editor() {
@@ -91,6 +96,13 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       '<label>Шкала работы *<select name="scale" required></select></label>'
     if (result) form.prepend(node('small','Введи утверждённые итоги. Пустые строки останутся без изменений.'))
     const fields=form.elements
+    const suggestions=node('datalist','')
+    suggestions.id='workSubjects'
+    const names=new Set([...(current.subjects || []).map(item=>item.title),...term.grades.map(row=>row.subject),
+      ...(current.items || []).filter(item=>item.kind==='lesson').map(item=>item.title)])
+    for (const name of names) suggestions.append(new Option(name,name))
+    fields.subject.setAttribute('list',suggestions.id)
+    form.append(suggestions)
     fields.subject.value=draft.subject
     if (result) fields.basis.value=draft.basis
     else fields.title.value=draft.title
@@ -112,7 +124,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
         }
         const work=works[Number(select.value)]
         Object.assign(draft,{subject:work.subject,title:result?'':work.title,
-          scale:!result || work.kind==='result'?work.scale || 'any':'any',
+          scale:!result || work.kind==='result'?work.scale || 'any':initialScale(work.subject),
           basis:work.basis || 'regular',source:''})
         draft.values.clear()
         editor()
@@ -161,7 +173,14 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       entries.append(label)
       inputs.set(id,input)
     })
-    fields.subject.oninput=updatePlaceholders
+    let chosen=!!draft.title || draft.values.size>0
+    fields.subject.oninput=()=>{
+      updatePlaceholders()
+      if (chosen || hasValues()) return
+      fields.scale.value=initialScale(fields.subject.value)
+      fields.scale.onchange()
+    }
+    fields.scale.addEventListener('change',()=>{chosen=true})
     if (fields.title) fields.title.oninput=updatePlaceholders
     const setInputMode=()=>inputs.forEach(input=>{
       input.inputMode=['5','10','100'].includes(fields.scale.value)?'decimal':'text'

@@ -937,7 +937,7 @@ dialog.academic-screen:not([open]) {display:none}
 }
 .academic-screen #dialogTitle {font-size:clamp(1.12rem,4.7vw,1.5rem);letter-spacing:-.025em}
 .academic-screen #content {
-  display:grid;align-content:start;overflow-y:auto;overscroll-behavior:contain;
+  display:grid;grid-auto-rows:max-content;align-content:start;overflow-y:auto;overscroll-behavior:contain;
   padding:18px max(14px,var(--safe-right)) 26px max(14px,var(--safe-left));
   gap:14px;min-height:0;min-width:0;scroll-padding:14px;overflow-anchor:none;
 }
@@ -1133,3 +1133,117 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
   .academic-tools {grid-template-columns:repeat(3,minmax(0,1fr))}
   .academic-tools button.primary {grid-column:auto}
 }
+
+/* Каталог и журнал */
+.academic-screen #content :is(h3,strong,small,p,label,button) {overflow-wrap:anywhere}
+.academic-screen #content h3 {margin:0;line-height:1.3}
+.academic-screen #content > button:not(.academic-route) {min-height:48px}
+.academic-screen #content > button:not(.primary,.academic-route,.roll-open,.directory-link,.progress-link) {
+  border:1px solid var(--border);border-radius:14px;color:var(--section);background:var(--surface);
+}
+#content .directory-link {display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:var(--section-soft);color:var(--section);border:0}
+.directory-link::after {content:'›';font-size:1.4rem}
+.course-list,.roll-list {display:grid;gap:12px;align-items:start}
+#content .course-row,#content .roll-open {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 12px;
+  padding:16px;text-align:left;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:17px;
+}
+#content .course-row > span,#content .roll-open > span {color:var(--section);font-size:1.4rem;grid-column:2;grid-row:1/3}
+.course-tags {display:flex;gap:7px;flex-wrap:wrap;grid-column:1/-1}
+.course-row .course-tags {grid-column:1}
+.course-tags span,.roll-status {
+  display:inline-block;padding:6px 10px;border-radius:9px;line-height:1.3;font-size:.84rem;font-weight:700;
+  background:var(--field);color:var(--muted);overflow-wrap:anywhere;
+}
+.course-tags span:last-child {color:var(--grade);background:var(--grade-soft)}
+.course-tags [data-type] {background:var(--archive-soft);color:var(--archive)}
+.course-tags [data-type="Экзамен"] {background:var(--warning-bg);color:var(--warning-fg)}
+.course-tags [data-type="Зачёт"] {background:var(--success-bg);color:var(--success-fg)}
+.course-note {white-space:pre-wrap;padding:16px;border-inline-start:4px solid var(--section);border-radius:6px 14px 14px 6px;background:var(--section-soft)}
+#content .student-name {display:block;text-align:left;font-size:inherit;color:var(--section);background:transparent;padding:0;border:none;min-height:44px}
+.student-name::after {content:' ›';font-weight:800}
+#content .attendance-subject-link {padding:14px;background:var(--surface);border:1px solid var(--border);border-radius:16px}
+.attendance-subject-link .attendance-rate {display:grid;grid-template-columns:minmax(0,1fr) 64px;align-items:center}
+.attendance-subject-link .attendance-ring {grid-area:1/2}
+.attendance-subject-link small {margin-top:5px;font-weight:500}
+.lesson-summary,.roll-poll,.roll-list > section,.roll-response {
+  display:grid;gap:12px;padding:16px;background:var(--surface);border:1px solid var(--border);border-radius:18px;min-width:0;
+}
+.lesson-summary {background:var(--section-soft);gap:5px;border:none}
+.lesson-summary h3 {font-size:1.4rem}
+#content .roll-open {background:var(--section);color:var(--surface);border:none;gap:4px}
+#content .roll-open :is(span,small) {color:inherit}
+.roll-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.roll-personal,.roll-choices,.roll-counts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.roll-personal > div {display:grid;justify-items:start;gap:6px;align-content:start}
+.roll-personal small {font-weight:650}
+[data-status=yes],[data-status=present] {--mark-bg:var(--success-bg);--mark-fg:var(--success-fg)}
+[data-status=no],[data-status=absent] {--mark-bg:var(--danger-bg);--mark-fg:var(--danger-fg)}
+[data-status=late] {--mark-bg:var(--warning-bg);--mark-fg:var(--warning-fg)}
+[data-status=excused] {--mark-bg:var(--archive-soft);--mark-fg:var(--archive)}
+.roll-status,#content .roll-counts button,#content .roll-choices [aria-pressed=true] {
+  background:var(--mark-bg,var(--field));color:var(--mark-fg,var(--muted));
+}
+#content .roll-counts button {display:grid;gap:3px;padding:10px;border:none;opacity:1;align-content:center}
+.roll-counts strong {font-size:1.55rem;font-variant-numeric:tabular-nums}
+.roll-counts small {color:inherit;font-weight:650}
+.roll-response {grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.roll-response p {grid-column:1/-1;padding:10px 12px;border-radius:10px;background:var(--field)}
+#content .roll-choices button {display:flex;align-items:center;justify-content:center;min-height:46px;padding:9px 5px;font-size:.87rem;line-height:1.2}
+#content .roll-choices [aria-pressed=true] {border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
+.roll-choices [aria-pressed=true]::before {content:'✓';margin-right:5px}
+#content .roll-reset {justify-self:start;min-height:44px;padding:4px 0;background:transparent;color:var(--muted);border:0;font-size:.86rem}
+#content .roll-save {position:sticky;bottom:0;z-index:2;box-shadow:0 6px 0 8px var(--academic-page)}
+#content .roll-save:disabled {background:var(--field);color:var(--muted);opacity:1;border-color:var(--border)}
+#content .attendance-options button[aria-pressed=true] {background:var(--section);color:var(--surface)}
+@media (min-width:540px) {
+  .roll-counts,.roll-choices {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .course-list {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (hover:hover) {
+  #content :is(.course-row,.academic-route,.attendance-subject-link,.academic-subject-open,.roll-choices button):hover {border-color:var(--section)}
+  .student-name:hover {text-decoration:underline}
+}
+
+#content .academic-route {height:auto;min-height:74px}
+.academic-attendance-hero > span strong {font-size:clamp(.8rem,3.8vw,1rem)}
+#content .academic-attendance-hero .attendance-ring {font-size:clamp(1.25rem,6.6vw,1.65rem)}
+.academic-screen .profile-facts {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.academic-screen .profile-facts div {background:var(--surface);padding:13px;border:1px solid var(--border);border-radius:14px}
+.academic-screen .menu-links {display:grid;gap:8px}
+.academic-screen .menu-links button {min-height:50px;border-radius:14px;padding:12px 16px}
+#content .archive-shortcuts button {min-height:52px;border-radius:14px}
+#content .roll-save {bottom:-4px}
+#content:has(.roll-save) {scroll-padding-bottom:85px}
+#content details .attendance-filters {margin-top:12px}
+#content .attendance-tabs button {font-size:clamp(.74rem,3.4vw,.88rem)}
+#content .attendance-subject-link .attendance-ring {width:64px}
+#content .attendance-subject-link .attendance-rate > :last-child {grid-area:1/1}
+
+#content > button.subscription-choice {
+  display:flex;align-items:center;justify-content:space-between;text-align:left;gap:14px;
+  padding:15px 16px;font-size:1rem;color:var(--ink);
+}
+#content .subscription-choice::after {
+  content:'';flex:none;width:42px;height:24px;border-radius:20px;
+  background:radial-gradient(circle at 12px 12px,#fff 8px,transparent 9px) #697487;
+}
+#content .subscription-choice[aria-checked=true]::after {
+  background:radial-gradient(circle at 30px 12px,#fff 8px,transparent 9px) #087048;
+}
+
+.work-task:has(.work-icon) {grid-template-columns:36px minmax(0,1fr) auto;gap:4px 12px}
+.work-task:has(.work-icon) :is(strong,small) {grid-column:2}
+.work-task:has(.work-icon)::after {grid-column:3}
+.work-icon {display:grid;place-items:center;grid-row:1/3;align-self:center;background:var(--grade-soft);color:var(--grade);border-radius:11px;width:36px;height:36px;font-size:1.28rem}
+.quick-work .work-task {background:var(--accent-soft);border-color:transparent}
+.quick-work .work-icon {background:var(--accent);color:var(--on-accent)}
+.quick-work .work-task small {color:var(--ink)}
+.work-task:focus-visible {outline:3px solid var(--accent);outline-offset:2px}
+#items .news-card {display:grid;gap:9px}
+#items .news-card .badges {order:-1}
+#items .news-card > small {margin-top:0}
+#items .news-card > :is(h3,p,button) {margin:0}
+#items .news-card > button {justify-self:start}
+#items .row.event {border-inline-start:4px solid var(--archive)}
+#items .row.lesson {border-inline-start:4px solid var(--accent)}
