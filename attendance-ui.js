@@ -1,5 +1,5 @@
 import {saveFile} from './save-file.js?v=32'
-import {scoreTone} from './grade-progress.js?v=52'
+import {scoreTone} from './grade-progress.js?v=53'
 
 const answerLabels={yes:'Буду',late:'Опоздаю',no:'Не буду'}
 const factLabels={present:'На паре',late:'Опоздал(а)',absent:'Отсутствовал(а)',excused:'Уважительная причина'}
@@ -197,6 +197,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       content.append(explanation)
       if (!value.manager) drawPersonal(content,value,change,hero)
       if (value.rows.length) {
+        let lastSearch='',lastThreshold='0'
         const roster=()=>{
           const page=show('Журнал студентов',directRoster?back:()=>report(query,back))
           const wrap=node('div','')
@@ -209,7 +210,11 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           empty.hidden=true
           page.append(node('small',reportDate(value.from)+' — '+reportDate(value.to)))
           if (directRoster) page.append(action('Изменить период и фильтры',()=>report(query,back)))
-          page.append(find)
+          const threshold=node('select','')
+          threshold.setAttribute('aria-label','Количество пропусков за период')
+          threshold.add(new Option('Все студенты','0'))
+          for (const count of [1,2,3,5,10]) threshold.add(new Option('Пропуски · от '+count,String(count)))
+          page.append(find,threshold)
           const table=node('table','')
           table.className='academic-table'
           const head=node('thead',''), heading=node('tr','')
@@ -219,6 +224,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           const body=node('tbody','')
           for (const row of value.rows) {
             const tr=node('tr',''), {rate,tone}=attendanceRate(row)
+            tr.dataset.absent=String(row.absent)
             const name=node('th','')
             const open=action(row.name,()=>report({...query,period,subject,subgroup,student:row.id},roster))
             open.className='student-name'
@@ -238,10 +244,17 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           table.append(head,body)
           wrap.append(table)
           find.oninput=()=>{
+            lastSearch=find.value
+            lastThreshold=threshold.value
             const search=find.value.trim().toLocaleLowerCase('ru')
-            for (const row of body.rows) row.hidden=!row.cells[0].textContent.toLocaleLowerCase('ru').includes(search)
+            for (const row of body.rows) row.hidden=Number(row.dataset.absent)<Number(threshold.value) ||
+              !row.cells[0].textContent.toLocaleLowerCase('ru').includes(search)
             empty.hidden=Array.from(body.rows).some(row=>!row.hidden)
           }
+          threshold.onchange=find.oninput
+          find.value=lastSearch
+          threshold.value=lastThreshold
+          find.oninput()
           page.append(wrap,empty)
         }
         if (directRoster) return roster()
@@ -545,6 +558,8 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
 
       function editJournal() {
         const edits=new Map()
+        const entries=[]
+        const batch=new Set()
         const page=show('Журнал пары',()=>{
           if (!edits.size || confirm('Выйти без сохранения отметок?')) pair(lesson,back)
         })
@@ -557,7 +572,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
         list.className='roll-list'
         const save=action('',async()=>{
           if (!edits.size) return
-          const controls=page.querySelectorAll('button,input')
+          const controls=page.querySelectorAll('button:enabled,input:enabled')
           controls.forEach(control=>control.disabled=true)
           try {
             const result=await request('attendance_record',{lessonId:lesson.id,entries:Object.fromEntries(edits),revision:value.revision})
@@ -570,7 +585,27 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           }
         })
         save.className='primary roll-save'
+        const fill=action('',()=>{
+          const missing=entries.filter(entry=>!entry.status)
+          for (const entry of missing) {
+            entry.choose('present')
+            batch.add(entry)
+          }
+          sync()
+        })
+        const undo=action('Отменить заполнение',()=>{
+          for (const entry of [...batch]) entry.choose('')
+          batch.clear()
+          sync()
+        })
+        const bulk=node('div','')
+        bulk.className='roll-bulk'
+        bulk.append(fill,undo)
         function sync() {
+          const missing=entries.filter(entry=>!entry.status).length
+          fill.disabled=!missing || !!search.value.trim()
+          fill.textContent=search.value.trim()?'Очисти поиск для общей отметки':missing?'Остальные на паре · '+missing:'Все отмечены'
+          undo.hidden=!batch.size
           save.disabled=!edits.size
           save.textContent=edits.size?'Сохранить изменения · '+edits.size:'Нет изменений'
         }
@@ -583,7 +618,11 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           choices.setAttribute('aria-label',student.name)
           const reset=action('Снять отметку',()=>choose(''))
           reset.className='roll-reset'
+          const entry={status:student.fact,choose}
+          entries.push(entry)
           function choose(status) {
+            batch.delete(entry)
+            entry.status=status
             if (status===student.fact) edits.delete(student.id)
             else edits.set(student.id,status)
             for (const button of choices.children)
@@ -605,10 +644,11 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
         const empty=node('p','Студент не найден')
         empty.hidden=true
         search.oninput=()=>{
+          sync()
           for (const row of list.children) row.hidden=!row.firstChild.textContent.toLowerCase().includes(search.value.trim().toLowerCase())
           empty.hidden=!!list.querySelector('section:not([hidden])')
         }
-        page.append(search,list,empty,save)
+        page.append(search,bulk,list,empty,save)
       }
     }
   }

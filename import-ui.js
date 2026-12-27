@@ -2,31 +2,49 @@ import {parseSchedule,suggestOriginal} from './import-parser.js?v=13'
 import {extractFile} from './import-file.js'
 
 export function openScheduleImport({content,day,subgroups,lessons,commit,example=''}) {
-  content.innerHTML='<form class="import-source"><label>Что в файле<select name="mode"><option value="add">Новое расписание</option><option value="changes">Замены и отмены</option></select></label><label>Фото, PDF или таблица<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><details><summary>Вставить или проверить текст</summary><label>Текст расписания<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label></details><button class="primary">Получить черновик</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
+  content.innerHTML='<form class="import-source"><label>Что добавляем<select name="mode"><option value="add">Новое расписание</option><option value="changes">Замены и отмены</option></select></label><label>Файл расписания<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><details><summary>Вставить текст вручную</summary><label>Текст расписания<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label></details><button class="primary">Получить черновик</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
   const form=content.querySelector('form')
   const draft=content.querySelector('.import-draft')
   const message=form.querySelector('[role=status]')
   const source=form.elements.source
   form.elements.date.value=day
   const file=form.elements.file
+  const picker=file.closest('label')
+  picker.className='upload-zone'
+  const hint=document.createElement('small')
+  hint.textContent='Фото, PDF, Excel или текст. Сначала покажем черновик.'
+  const choose=document.createElement('span')
+  choose.className='upload-choice'
+  const updateName=()=>{choose.textContent=file.files[0]?.name || 'Выбрать файл'}
+  updateName()
+  picker.append(choose,hint)
+  picker.after(source.closest('details'))
 
   const clearDraft=()=>{draft.hidden=true;draft.replaceChildren()}
   form.elements.file.onchange=()=>{
+    updateName()
     source.value=''
+    source.closest('details').open=false
     clearDraft()
     message.textContent=''
   }
   const resetReview=()=>{clearDraft();message.textContent=''}
-  source.oninput=resetReview
+  source.oninput=()=>{
+    if (source.value.trim()) file.value=''
+    updateName()
+    resetReview()
+  }
   form.elements.date.onchange=resetReview
   form.elements.mode.onchange=resetReview
   const sampleButton=document.createElement('button')
   if (example) {
     sampleButton.type='button'
     sampleButton.textContent='Подставить учебный пример'
-    form.prepend(sampleButton)
+    sampleButton.className='sample-import'
+    picker.before(sampleButton)
     sampleButton.onclick=()=>{
       file.value=''
+      updateName()
       form.elements.mode.value='add'
       source.value=example
       source.closest('details').open=true
@@ -36,7 +54,7 @@ export function openScheduleImport({content,day,subgroups,lessons,commit,example
   }
   form.onsubmit=async event=>{
     event.preventDefault()
-    const submit=event.submitter
+    const submit=event.submitter || form.querySelector('.primary')
     const controls=[submit,file,form.elements.date,form.elements.mode,source,sampleButton]
     controls.forEach(control=>control.disabled=true)
     clearDraft()
@@ -76,6 +94,12 @@ export function openScheduleImport({content,day,subgroups,lessons,commit,example
     draft.hidden=false
     const heading=document.createElement('h3')
     heading.textContent='Черновик расписания'
+    heading.tabIndex=-1
+    requestAnimationFrame(()=>{
+      if (!heading.isConnected || draft.hidden) return
+      heading.focus({preventScroll:true})
+      heading.scrollIntoView({block:'start'})
+    })
     const note=document.createElement('p')
     note.textContent='Отметь свои пары и проверь время. До сохранения расписание не меняется.'
     const review=document.createElement('form')

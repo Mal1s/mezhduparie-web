@@ -1,7 +1,7 @@
-import {assessmentTypes,subjectKey,subjectSettings,subjectScale} from './subjects.js?v=52'
+import {assessmentTypes,subjectKey,subjectSettings,subjectScale} from './subjects.js?v=53'
 import {gradePdfControls} from './grade-pdf.js?v=32'
-import {openGradeGrid,scaleLabels} from './grade-grid.js?v=52'
-import {formatAverage,markLabel,gradeProgress,gradeSummary,gradeTone,scoreTone} from './grade-progress.js?v=52'
+import {openGradeGrid,scaleLabels} from './grade-grid.js?v=53'
+import {formatAverage,markLabel,gradeProgress,gradeSummary,gradeTone,scoreTone} from './grade-progress.js?v=53'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
 
@@ -94,6 +94,25 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     const settings=subjectSettings(current,title)
     const here=()=>course(title,returnTo)
     page.append(subjectInfo(current,title))
+    const facts=node('dl','')
+    facts.className='course-facts'
+    for (const [key,label] of [['teacher','Преподаватель'],['room','Аудитория'],['examDate','Сдача'],['retakeDate','Пересдача'],['consultation','Консультация']]) {
+      const value=settings?.[key]
+      if (!value) continue
+      const row=node('div','')
+      row.className=key
+      row.append(node('dt',label),node('dd',key.endsWith('Date')?value.split('-').reverse().join('.'):value))
+      facts.append(row)
+    }
+    if (facts.childElementCount) page.append(facts)
+    if (settings?.materials?.startsWith('https://')) {
+      const link=node('a','Открыть материалы ↗')
+      link.className='course-materials'
+      link.href=settings.materials
+      link.target='_blank'
+      link.rel='noopener noreferrer'
+      page.append(link)
+    }
     if (settings?.note) {
       const note=node('p',settings.note)
       note.className='course-note'
@@ -131,7 +150,17 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       '<label>Форма сдачи<select name="assessment"></select></label>'+
       '<label>Шкала новых работ<select name="scale"></select></label>'+
       '<label>Информация для группы<textarea name="note" rows="4" maxlength="800" placeholder="Например, что принести на экзамен"></textarea></label>'
+    form.className='course-editor'
+    const extra=['teacher','room','examDate','retakeDate','consultation','materials']
+    const details=node('details','')
+    details.innerHTML='<summary>Преподаватель и аудитория</summary><label>Преподаватель<input name="teacher" maxlength="80"></label><label>Аудитория<input name="room" maxlength="100"></label>'
+    const dates=node('details','')
+    dates.innerHTML='<summary>Сдача и пересдача</summary><label>Дата сдачи<input type="date" name="examDate"></label><label>Дата пересдачи<input type="date" name="retakeDate"></label>'
+    const resources=node('details','')
+    resources.innerHTML='<summary>Консультация и материалы</summary><label>Когда и где проходит консультация<textarea name="consultation" rows="2" maxlength="300"></textarea></label><label>Ссылка на материалы<input type="url" name="materials" maxlength="500" placeholder="https://"></label>'
+    form.append(details,dates,resources)
     const fields=form.elements
+    for (const key of extra) fields[key].value=existing?.[key] || ''
     fields.title.value=title
     fields.title.readOnly=!!title
     fields.assessment.add(new Option('Пока не указана',''))
@@ -153,7 +182,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       if (!title && subjectSettings(current,name)) {error.textContent='Предмет уже есть. Открой его в списке.';return}
       submit.disabled=true
       try {
-        await save('subject_save',{title:name,scale:fields.scale.value,assessment:fields.assessment.value,note:fields.note.value})
+        await save('subject_save',{...Object.fromEntries(new FormData(form)),title:name})
         if (form.isConnected && form.closest('dialog')?.open) returnTo()
       } catch (reason) {error.textContent=reason.message;submit.disabled=false}
     }

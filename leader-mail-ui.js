@@ -15,25 +15,36 @@ export async function showLeaderMail({show,node,action,request,notice,back,topic
   }
 
   function paint(mail,initialTopic) {
-    content.replaceChildren()
+    show(initialTopic?'Новое письмо':'Письма старосте',initialTopic?()=>paint(mail):back)
     content.append(node('p',mail.inbox?'Здесь личные вопросы участников группы. Ответ виден только автору.':
       'Письмо прочитает староста группы. Ответ появится здесь.'))
     if (!mail.inbox && !initialTopic) content.append(action('Написать письмо',()=>paint(mail,'other')))
-    if (!mail.inbox && initialTopic) composer(initialTopic)
+    if (!mail.inbox && initialTopic) return composer(initialTopic)
     if (!mail.items.length) content.append(node('small',mail.inbox?'Входящих писем пока нет.':'Отправленных писем пока нет.'))
     else {
       const list=node('div','')
       list.className='study-list'
       for (const item of mail.items) {
-        const details=node('details','')
-        details.className='study-entry leader-letter'
-        const state=item.reply?'Ответ получен':mail.inbox?'Ждёт ответа':'Ждёт ответа старосты'
-        details.append(node('summary',[topics[item.topic],item.name,state].filter(Boolean).join(' · ')),
-          node('small',shortDate(item.at)),node('p',item.body))
-        if (item.reply) details.append(node('strong','Ответ старосты'),node('p',item.reply.body),
-          node('small',shortDate(item.reply.at)))
-        else if (mail.inbox) addForm(details,'Ответ на письмо','Отправить ответ','leader_mail_reply',{id:item.id})
-        list.append(details)
+        const button=action('',()=>{
+          show(topics[item.topic] || 'Письмо',()=>paint(mail))
+          const thread=node('article','')
+          thread.className='mail-thread'
+          thread.append(node('strong',item.name || 'Моё письмо'),node('small',shortDate(item.at)),node('p',item.body))
+          content.append(thread)
+          if (item.reply) {
+            const answer=node('article','')
+            answer.className='mail-thread answered'
+            answer.append(node('strong','Ответ старосты'),node('small',shortDate(item.reply.at)),node('p',item.reply.body))
+            content.append(answer)
+          } else if (mail.inbox) addForm(content,'Ответ на письмо','Отправить ответ','leader_mail_reply',{id:item.id})
+          else content.append(node('small','Письмо отправлено. Здесь появится ответ старосты.'))
+        })
+        button.className='mail-preview'
+        const state=node('b',item.reply?'Есть ответ':'Ждёт ответа')
+        state.className=item.reply?'answered':'waiting'
+        button.append(node('strong',topics[item.topic] || 'Другое'),state,node('span',item.body),
+          node('small',[item.name,shortDate(item.at)].filter(Boolean).join(' · ')))
+        list.append(button)
       }
       content.append(list)
     }
@@ -52,6 +63,8 @@ export async function showLeaderMail({show,node,action,request,notice,back,topic
   function addForm(parent,label,buttonText,command,fields,topicSelect) {
     const form=node('form','')
     const input=node('textarea','')
+    input.placeholder=topicSelect?'Задай вопрос старосте…':'Напиши ответ студенту…'
+    form.className='mail-form'
     input.required=true
     input.maxLength=800
     input.rows=3

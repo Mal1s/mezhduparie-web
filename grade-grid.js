@@ -1,5 +1,5 @@
-import {subjectScale} from './subjects.js?v=52'
-import {gradeTone,markLabel} from './grade-progress.js?v=52'
+import {subjectScale} from './subjects.js?v=53'
+import {gradeTone,markLabel} from './grade-progress.js?v=53'
 
 export const scaleLabels={mixed:'Смешанная',any:'Свободная запись',5:'5 баллов',10:'10 баллов',100:'100 баллов',pass:'Зачёт / незачёт'}
 const normalize=value=>value.trim().normalize('NFKC').replace(/\s+/gu,' ').toLocaleLowerCase('ru')

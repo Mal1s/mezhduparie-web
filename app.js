@@ -1,12 +1,12 @@
-import {saveSubject} from './subjects.js?v=52'
+import {saveSubject,subjectSettings} from './subjects.js?v=53'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
-import {openScheduleImport} from './import-ui.js?v=40'
-import {showStudy} from './study-ui.js?v=52'
+import {openScheduleImport} from './import-ui.js?v=53'
+import {showStudy} from './study-ui.js?v=53'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=52'
-import {showLeaderMail} from './leader-mail-ui.js'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=53'
+import {showLeaderMail} from './leader-mail-ui.js?v=53'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp} from './next-up.js?v=28'
@@ -15,7 +15,7 @@ import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recor
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=47'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
 import {prepareLessonChange} from './quick-lesson.js?v=43'
-import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=52'
+import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=53'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -639,14 +639,35 @@ el('upcoming').onclick=()=>{
   }
 }
 function editor(item={},back,onSaved) {
-  const content=show(item.id?'Изменить запись':view==='calendar'?'Новое событие':'Новая пара',back || (()=>el('modal').close()))
+  const content=workScreen(item.id?'Изменить запись':view==='calendar'?'Новое событие':'Новая пара',back || (()=>el('modal').close()))
   content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Тип записи<select name="kind"><option value="lesson">Пара</option><option value="event">Событие</option></select></label><label>Название *<input name="title" maxlength="80" required></label><label>Дата *<input type="date" name="date" required></label><div class="time-fields"><label>Начало *<input type="time" name="time" required></label><label><span id="end-label">Окончание *</span><input type="time" name="endTime"></label></div><details><summary>Дополнительно</summary><label>Аудитория или место<input name="room" maxlength="100"></label><label>Описание<textarea name="description" maxlength="1000" placeholder="Например, что взять с собой"></textarea></label><div id="lesson-fields"><label>Формат<select name="format"><option value="">Не указан</option><option value="lecture">Лекция</option><option value="practice">Практика</option><option value="lab">Лабораторная</option><option value="seminar">Семинар</option><option value="other">Другое</option></select></label><label>Преподаватель<input name="teacher" maxlength="80"></label></div></details><label><span><input name="cancelled" type="checkbox"> Отменено</span></label><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
+  form.className='lesson-editor'
+  const fields=form.elements
+  form.querySelector('details').before(fields.room.closest('label'))
+  form.querySelector('summary').textContent='Преподаватель, формат и описание'
+  const options=node('datalist','')
+  options.id='subject-options'
+  const names=new Set([...(group.subjects || []),...group.items.filter(i=>i.kind==='lesson')].map(i=>i.title))
+  for (const name of names) options.append(new Option(name,name))
+  form.append(options)
+  const manual=new Set()
+  for (const key of ['teacher','room']) fields[key].oninput=()=>manual.add(key)
+  function suggest() {
+    if (item.id) return
+    const course=fields.kind.value==='lesson' && subjectSettings(group,fields.title.value)
+    for (const key of ['teacher','room']) if (!manual.has(key)) fields[key].value=course?.[key] || ''
+  }
+  fields.title.addEventListener('input',suggest)
   const defaults={date:selected,time:'08:30',kind:view==='calendar'?'event':'lesson'}
   for (const key of ['date','time','title','room','kind','endTime','teacher','description','format'])
     form.elements[key].value=item[key] ?? defaults[key] ?? ''
   function updateFields() {
     const lesson=form.elements.kind.value==='lesson'
+    if (lesson) fields.title.setAttribute('list',options.id)
+    else fields.title.removeAttribute('list')
+    form.querySelector('summary').textContent=lesson?'Преподаватель, формат и описание':'Описание события'
+    suggest()
     form.elements.endTime.required=lesson
     content.querySelector('#end-label').textContent=lesson?'Окончание *':'Окончание'
     content.querySelector('#lesson-fields').hidden=!lesson
@@ -655,6 +676,7 @@ function editor(item={},back,onSaved) {
   form.elements.kind.onchange=updateFields
   updateFields()
   form.elements.cancelled.checked=!!item.cancelled
+  fields.cancelled.closest('label').hidden=!item.id
   if (!demo) {
     const submit=form.querySelector('button')
     const options=node('select','')
@@ -1013,29 +1035,45 @@ function canReviewApplications() {
 }
 
 function manage(back) {
-  const content=show('Группа · '+group.code,typeof back==='function'?back:mainMenu)
-  content.append(node('p','Участников · '+group.count))
+  const content=workScreen('Группа · '+group.code,typeof back==='function'?back:mainMenu)
+  const here=()=>manage(back)
+  const members=[]
   if (canReviewApplications()) {
     const count=Object.keys(group.requests).length
-    content.append(action(count?'Заявки на вступление · '+count:'Заявки на вступление',()=>applicationInbox(()=>manage(back))))
+    members.push(['Заявки на вступление',count?'На рассмотрении · '+count:'Новых заявок нет',()=>applicationInbox(here)])
   }
-  if (group.owner) content.append(action('Настройки группы',settings))
-  if (group.owner) content.append(action('Настроить электронный журнал',editGradebookLink))
-  if (group.owner && !demo) content.append(action('Подгруппы и звонки',scheduleSettings))
-  if (group.owner && !demo) content.append(action('Общий чат Telegram',chatSettings))
+  if (group.manager && (demo || group.invitesOpen)) members.push(['Пригласить студента','Создать одноразовую ссылку',()=>invitation(here)])
+  taskGroup(content,'Участники · '+group.count,members)
+  if (!demo && !group.invitesOpen) content.append(node('p','Приём заявок закрыт'))
+  const setup=[]
+  if (group.owner) setup.push(['Настройки группы','Приём заявок и функции',settings],
+    ['Электронный журнал','Настроить ссылку',editGradebookLink])
+  if (group.owner && !demo) setup.push(['Подгруппы и звонки','Состав и время пар',scheduleSettings],
+    ['Общий чат Telegram','Подключение бота',chatSettings])
+  taskGroup(content,'Параметры',setup)
   if (demo) {
-    if (group.manager) content.append(action('Пригласить студента',()=>invitation(()=>manage(back))),
-      action('Пример общего чата',()=>demoCommonChat(()=>manage(back))))
-    content.append(action(group.owner?'Посмотреть как студент':'Стать старостой',()=>{
+    const examples=[]
+    if (group.manager) examples.push(['Пример общего чата','Команды и ответы бота',()=>demoCommonChat(here)])
+    examples.push([group.owner?'Посмотреть как студент':'Стать старостой','Сменить роль в демо',()=>{
       selectDemoRole(group,group.owner?'student':'owner')
       el('modal').close()
       render()
-    }))
+    }])
+    taskGroup(content,'Демо',examples)
     return
   }
-  if (!group.invitesOpen) content.append(node('p','Приём заявок закрыт'))
-  else content.append(action('Пригласить студента',()=>invitation(manage)))
   if (group.owner && group.count > 1) {
+    const find=node('input','')
+    find.type='search'
+    find.placeholder='Найти по имени или фамилии'
+    find.setAttribute('aria-label',find.placeholder)
+    const empty=node('small','Совпадений нет')
+    empty.hidden=true
+    find.oninput=()=>{
+      for (const card of content.querySelectorAll('.member-editor')) card.hidden=!card.dataset.name.includes(find.value.trim().toLowerCase())
+      empty.hidden=!!content.querySelector('.member-editor:not([hidden])')
+    }
+    content.append(node('h3','Роли и подгруппы'),find,empty)
     content.append(node('small','Помощник редактирует пары и события. Зам также принимает заявки и выдаёт коды.'))
     for (const [student,name] of Object.entries(group.members)) {
       if (student === group.uid) continue
@@ -1061,7 +1099,11 @@ function manage(back) {
         }
       }
       label.append(select)
-      content.append(label)
+      const card=node('section','')
+      card.className='member-editor'
+      card.dataset.name=name.toLowerCase()
+      card.append(label)
+      content.append(card)
       if (group.subgroups.length) {
         const subgroup=node('select','')
         subgroup.setAttribute('aria-label','Подгруппа · '+name)
@@ -1074,7 +1116,7 @@ function manage(back) {
           catch(error) {subgroup.value=group.memberSubgroups[student] || '';notice(error.message)}
           finally {subgroup.disabled=false}
         }
-        content.append(subgroup)
+        card.append(subgroup)
       }
     }
   }
@@ -1824,7 +1866,7 @@ async function privateGroupAction(command,fields) {
   return result
 }
 function openLeaderMail(topic,back=mainMenu) {
-  return showLeaderMail({show,node,action,notice,back,topic,
+  return showLeaderMail({show:academicScreen('profile'),node,action,notice,back,topic,
     async request(command,fields) {
       if (!demo) return privateGroupAction(command,fields)
       const items=group.demoMail ??= []
@@ -2257,7 +2299,7 @@ function openScheduleCopy(week,back) {
   }
 }
 function scheduleImport(back,onSaved) { return openScheduleImport({
-  content:show('Импорт расписания',back),day:selected,subgroups:group.subgroups || [],
+  content:workScreen('Импорт расписания',back),day:selected,subgroups:group.subgroups || [],
   example:demo?'19:00–20:30 Проектная практика ауд. 101\n20:40–21:25 Консультация ауд. 204':'',
   lessons:group.items.filter(item=>item.kind==='lesson'),
   async commit(rows,notify) {
@@ -2314,6 +2356,10 @@ async function start() {
       loading=false
       render()
       if (group && !group.pending && !loadIssue) {
+        if (launchScreen==='workspace' && group.canEdit) workspacePanel(mainMenu)
+        if (launchScreen==='import' && group.canEdit) scheduleImport(mainMenu)
+        if (launchScreen==='journal' && group.manager) openAttendance(mainMenu).report({period:'month',roster:true})
+        if (launchScreen==='gradeEntry' && group.manager) openStudy({enterGrades:true})
         if (launchScreen==='subjects') openStudy({catalog:true})
         if (launchScreen==='grades') openStudy({personal:true})
         if (launchScreen==='attendance') openAttendance().report({personal:true})

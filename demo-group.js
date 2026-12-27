@@ -71,7 +71,8 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
       {id:'debt-2',student:'sample2',name:people.sample2,subject:'История',work:'Доклад на семинаре',resolved:true}
     ],
     subjects:[
-      {title:'Линейная алгебра',assessment:'Экзамен',scale:'10',note:'На консультацию принеси решения двух последних самостоятельных работ.'},
+      {title:'Линейная алгебра',assessment:'Экзамен',scale:'10',teacher:'Павлова Елена Игоревна',room:'312',examDate:date(12),retakeDate:date(19),
+        consultation:'Среда, 15:30 · аудитория 312',materials:'https://ru.wikipedia.org/wiki/Линейная_алгебра',note:'На консультацию принеси решения двух последних самостоятельных работ.'},
       {title:'История',assessment:'Зачёт',scale:'5',note:'Темы докладов выбираем на семинаре.'},
       {title:'Информатика',assessment:'Практика',scale:'pass',note:'Сдать лабораторные работы и показать проект.'}
     ],
