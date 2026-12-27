@@ -1,10 +1,10 @@
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js'
 import {openScheduleImport} from './import-ui.js?v=40'
-import {showStudy} from './study-ui.js?v=49'
+import {showStudy} from './study-ui.js?v=50'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=49'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=50'
 import {showLeaderMail} from './leader-mail-ui.js'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -14,7 +14,7 @@ import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recor
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=47'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
 import {prepareLessonChange} from './quick-lesson.js?v=43'
-import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=49'
+import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=50'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp

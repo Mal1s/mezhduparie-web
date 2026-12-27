@@ -1,4 +1,7 @@
 const scales=['5','10','100']
+const decimal=new Intl.NumberFormat('ru',{maximumFractionDigits:2})
+const preciseDecimal=new Intl.NumberFormat('ru',{maximumFractionDigits:3})
+const numericMark=/^\d{1,3}(?:[.,]\d{1,2})?$/
 
 export function scoreTone(value,maximum=100) {
   if (!Number.isFinite(value) || !Number.isFinite(maximum) || maximum<=0 || value<0 || value>maximum) return 'unknown'
@@ -8,12 +11,37 @@ export function scoreTone(value,maximum=100) {
   return 'low'
 }
 
-export function gradeTone({value,scale}) {
+function passMark(value) {
   const mark=String(value).trim().toLocaleLowerCase('ru').replaceAll('ё','е')
   if (mark==='зачет') return 'full'
   if (mark==='незачет') return 'low'
-  if (!scales.includes(scale) || !/^\d+(?:[.,]\d+)?$/.test(mark)) return 'unknown'
-  return scoreTone(Number(mark.replace(',','.')),Number(scale))
+  return 'unknown'
+}
+
+function numericValue(value,scale) {
+  const raw=String(value).trim()
+  if (!scales.includes(scale) || !numericMark.test(raw)) return null
+  const number=Number(raw.replace(',','.'))
+  return number<=Number(scale)?number:null
+}
+
+export function gradeTone({value,scale}) {
+  if (scale==='pass' || scale==='any') return passMark(value)
+  const number=numericValue(value,scale)
+  return number===null?'unknown':scoreTone(number,Number(scale))
+}
+
+export function formatAverage(average,scale) {
+  const maximum=Number(scale)
+  const level=scoreTone(average,maximum)
+  const rounded=Math.round(average*100)/100
+  if (scoreTone(rounded,maximum)===level && (rounded!==maximum || average===maximum))
+    return decimal.format(average)
+  // Keep the label on the same side of the threshold as the unrounded score.
+  const precise=Math.round(average*1000)/1000
+  if (scoreTone(precise,maximum)===level && precise!==maximum)
+    return preciseDecimal.format(average)
+  return '< '+decimal.format(rounded)
 }
 
 export function gradeSummary(entries) {
@@ -25,9 +53,8 @@ export function gradeProgress(entries) {
   let other=0
   for (const entry of entries) {
     if (entry.kind==='result') continue
-    const value=Number(entry.value.replace(',','.'))
-    if (!scales.includes(entry.scale) || !/^\d+(?:[.,]\d+)?$/.test(entry.value) ||
-      value<0 || value>Number(entry.scale)) {
+    const value=numericValue(entry.value,entry.scale)
+    if (value===null) {
       other++
       continue
     }
@@ -39,7 +66,9 @@ export function gradeProgress(entries) {
     const dated=marks.filter(mark=>Number.isSafeInteger(mark.recordedAt) && mark.recordedAt>0 &&
       Number.isFinite(new Date(mark.recordedAt).getTime()))
       .sort((a,b)=>a.recordedAt-b.recordedAt || a.title.localeCompare(b.title,'ru'))
-    const average=marks.reduce((total,row)=>total+row.value,0)/marks.length
+    // The gradebook accepts at most two decimal places. Sum hundredths before dividing.
+    const hundredths=marks.reduce((total,row)=>total+Math.round(row.value*100),0)
+    const average=hundredths/(marks.length*100)
     return {scale,average,total:marks.length,undated:marks.length-dated.length,dated}
   })
   return {byScale,other}

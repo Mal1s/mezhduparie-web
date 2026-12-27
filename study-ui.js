@@ -1,16 +1,15 @@
 import {gradePdfControls} from './grade-pdf.js?v=32'
-import {openGradeGrid} from './grade-grid.js?v=49'
-import {gradeProgress,gradeSummary,gradeTone,scoreTone} from './grade-progress.js?v=49'
+import {openGradeGrid} from './grade-grid.js?v=50'
+import {formatAverage,gradeProgress,gradeSummary,gradeTone,scoreTone} from './grade-progress.js?v=50'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
-const formatNumber=value=>new Intl.NumberFormat('ru',{maximumFractionDigits:2}).format(value)
 const subjectKey=value=>value.normalize('NFKC').replace(/\s+/gu,' ').trim().toLocaleLowerCase('ru')
 
 export function sameScaleAverage(entries) {
   const marks=entries.filter(entry=>entry.kind!=='result')
   const [summary]=gradeSummary(marks)
   if (marks.length<2 || summary?.total!==marks.length) return null
-  return formatNumber(summary.average)+' из '+summary.scale
+  return formatAverage(summary.average,summary.scale)+' из '+summary.scale
 }
 
 export function personalStudy(snapshot) {
@@ -191,14 +190,14 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         ring.className='score-ring'
         ring.dataset.level=scoreTone(average,Number(scale))
         ring.style.setProperty('--score',100*average/Number(scale)+'%')
-        ring.append(node('strong',formatNumber(average)+' / '+scale),node('small','Средний балл'))
+        ring.append(node('strong',formatAverage(average,scale)+' / '+scale),node('small','Средний балл'))
         overview.prepend(ring)
       } else if (averages.length>1) {
         const byScale=node('div','')
         byScale.className='grade-scales'
         byScale.append(node('strong','Средний балл по шкалам'))
         for (const {average,scale} of averages) {
-          const score=node('span',formatNumber(average)+' из '+scale)
+          const score=node('span',formatAverage(average,scale)+' из '+scale)
           score.dataset.level=scoreTone(average,Number(scale))
           byScale.append(score)
         }
@@ -234,7 +233,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
             const headline=node('div','')
             headline.className='subject-average'
             for (const {average,scale} of scales) {
-              const score=node('strong','Средний балл · '+formatNumber(average)+' из '+scale)
+              const score=node('strong','Средний балл · '+formatAverage(average,scale)+' из '+scale)
               score.dataset.level=scoreTone(average,Number(scale))
               headline.append(score)
             }
@@ -267,7 +266,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         const title=node('strong',subject)
         const summary=node('span','')
         summary.className='score-label'
-        summary.textContent=scales.length===1 ? formatNumber(scales[0].average)+' / '+scales[0].scale :
+        summary.textContent=scales.length===1 ? formatAverage(scales[0].average,scales[0].scale)+' / '+scales[0].scale :
           individual && entries.length===1?entries[0].value:'›'
         route.append(title,summary)
         if (scales.length===1) {
@@ -339,7 +338,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       }
       const number=new Intl.NumberFormat('ru',{maximumFractionDigits:2})
       const day=new Intl.DateTimeFormat('ru',{dateStyle:'medium',timeZone:current.timeZone || undefined})
-      const summary=node('p','Среднее · '+number.format(series.average)+' из '+series.scale+' · Работ: '+series.total)
+      const summary=node('p','Среднее · '+formatAverage(series.average,series.scale)+' из '+series.scale+' · Работ: '+series.total)
       summary.dataset.level=scoreTone(series.average,Number(series.scale))
       section.append(summary)
       if (!series.dated.length) section.append(node('small','У этих оценок нет даты записи.'))
@@ -373,7 +372,12 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           row.append(node('b',mark.title),score,node('small',day.format(mark.recordedAt)),meter)
           chart.append(row)
         }
-        section.append(node('small',series.dated.length>8?'Последние 8 работ по дате записи':'Работы по дате записи'),bars,caption,chart)
+        const hint=node('small',series.dated.length>8?'Последние 8 работ по дате записи':'Работы по дате записи')
+        section.append(hint,bars,caption,chart)
+        if (bars.scrollWidth>bars.clientWidth) {
+          hint.textContent+=' · Листай по горизонтали'
+          bars.scrollLeft=bars.scrollWidth
+        }
         bars.lastElementChild.click()
         if (series.undated) section.append(node('small','Без даты записи: '+series.undated+'. Они учтены в среднем.'))
       }

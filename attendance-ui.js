@@ -1,5 +1,5 @@
 import {saveFile} from './save-file.js?v=32'
-import {scoreTone} from './grade-progress.js?v=49'
+import {scoreTone} from './grade-progress.js?v=50'
 
 const answerLabels={yes:'Буду',late:'Опоздаю',no:'Не буду'}
 const factLabels={present:'На паре',late:'Опоздал(а)',absent:'Отсутствовал(а)',excused:'Уважительная причина'}

@@ -939,7 +939,7 @@ button.academic-route.archive-card {border-inline-start:4px solid var(--archive)
 .academic-overview:has(.score-ring) {grid-template-columns:128px minmax(0,1fr);gap:16px}
 .score-ring {display:grid;place-content:center;text-align:center;gap:4px;position:relative;isolation:isolate;width:128px;aspect-ratio:1;border-radius:50%;background:conic-gradient(var(--level-line) var(--score),var(--ring-track) 0)}
 .score-ring::before {content:"";position:absolute;inset:10px;border-radius:50%;background:var(--surface);z-index:-1}
-.score-ring strong {font-size:1.25rem;letter-spacing:-.04em}
+.score-ring strong {font-size:clamp(1rem,4.6vw,1.25rem);letter-spacing:-.04em;white-space:nowrap}
 .score-ring small {font-size:.75rem}
 .academic-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .academic-metrics > div {display:grid;gap:4px;min-width:0}
@@ -952,8 +952,8 @@ button.academic-route.archive-card {border-inline-start:4px solid var(--archive)
 .grade-scales span {color:var(--section);font-size:1.35rem;font-weight:700}
 .academic-tools,.academic-exports,.archive-shortcuts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #content .archive-shortcuts button {color:var(--archive);background:var(--archive-soft);border-color:transparent}
-#content .score-chart {display:flex;gap:6px;min-height:155px;border-radius:16px;padding:14px;background:var(--grade-soft)}
-#content .score-chart button {flex:1;display:grid;grid-template-rows:1fr auto;align-items:end;gap:4px;padding:0;background:transparent;color:var(--grade);border:0;min-width:0;font-size:.8rem}
+#content .score-chart {display:flex;gap:6px;min-height:155px;border-radius:16px;padding:14px;background:var(--grade-soft);overflow-x:auto;scroll-padding-inline:12px}
+#content .score-chart button {flex:1 0 52px;display:grid;grid-template-rows:1fr auto;align-items:end;gap:4px;padding:0;background:transparent;color:var(--grade);border:0;min-width:0;white-space:nowrap;font-variant-numeric:tabular-nums}
 .score-chart button::before {content:'';height:max(3px,var(--score));width:min(50px,75%);justify-self:center;background:var(--level-line);border-radius:7px 7px 2px 2px}
 .score-chart button[aria-pressed=true]::before {outline:2px solid var(--level-ink);outline-offset:3px}
 .score-chart button[aria-pressed=true] {font-weight:800}
@@ -1039,6 +1039,8 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .subject-average {padding:0;background:transparent}
 .grade-progress p[data-level] {padding:12px 14px}
 #content .score-chart button[data-level] {color:var(--level-ink);font-size:.875rem;font-weight:750}
+.score-chart button::before,.score-track::before {box-shadow:inset 0 0 0 1px var(--level-ink)}
+.grade-plot strong {font-variant-numeric:tabular-nums}
 .academic-table td[data-level] {font-size:1.1rem}
 .academic-table td[data-level=full],.grade-value[data-level=full],.score-label[data-level=full] {
   background:#086342;color:#fff;
@@ -1060,6 +1062,8 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
   font-variant-numeric:tabular-nums;text-align:center;border-radius:10px;padding:8px;
 }
 .grade-grid input[data-level] {border-color:var(--level-line)}
+.grade-grid input[aria-invalid=true] {border-color:var(--danger-mark);color:var(--danger-fg);background:var(--danger-bg)}
+.grade-grid label small {grid-column:1/-1;color:var(--danger-fg)}
 .attendance-ring[data-level=low] {background-color:var(--level-line)}
 @media (max-width:42rem) {
   .academic-table,.academic-table tbody {display:block}

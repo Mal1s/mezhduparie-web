@@ -1,4 +1,4 @@
-import {gradeTone} from './grade-progress.js?v=49'
+import {gradeTone} from './grade-progress.js?v=50'
 
 const scaleLabels={any:'Любая оценка',5:'Числа от 0 до 5',10:'Числа от 0 до 10',100:'Числа от 0 до 100',pass:'Зачёт / незачёт'}
 const normalize=value=>value.trim().normalize('NFKC').replace(/\s+/gu,' ').toLocaleLowerCase('ru')
@@ -128,12 +128,23 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     roster.forEach(({id,name},index)=>{
       const label=node('label',(index+1)+'. '+name)
       const input=node('input','')
+      const error=node('small','')
+      error.hidden=true
       input.maxLength=16
       input.autocomplete='off'
       input.value=draft.values.get(id) || ''
       input.oninput=()=>{
-        if (input.value.trim()) input.dataset.level=gradeTone({value:input.value,scale:fields.scale.value})
+        const scale=fields.scale.value
+        const value=input.value.trim()
+        if (value) input.dataset.level=gradeTone({value,scale})
         else delete input.dataset.level
+        const invalid=value && scale!=='any' && input.dataset.level==='unknown'
+        input.setCustomValidity(!invalid?'':scale==='pass'?'Введи «зачёт» или «незачёт»':
+          'Введи число от 0 до '+scale+' с точностью до двух знаков после запятой.')
+        error.hidden=!invalid
+        error.textContent=input.validationMessage
+        if (invalid) input.setAttribute('aria-invalid','true')
+        else input.removeAttribute('aria-invalid')
       }
       input.onkeydown=event=>{
         if (event.key!=='Enter') return
@@ -142,7 +153,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
         if (next) inputs.get(next.id).focus()
         else form.querySelector('button[type=submit]').focus()
       }
-      label.append(input)
+      label.append(input,error)
       entries.append(label)
       inputs.set(id,input)
     })
