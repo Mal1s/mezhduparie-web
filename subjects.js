@@ -44,3 +44,37 @@ export function saveSubject(group,fields) {
     group.subjects.push(record)
   }
 }
+
+export const baseBands={'5':[3,4,4.5],'10':[6,8,9],'100':[60,80,90]}
+export function checkBands(bands) {
+  const result={}
+  for (const scale of Object.keys(baseBands)) {
+    const row=bands?.[scale]
+    if (!Array.isArray(row) || row.length!==3 || row.some((v,i)=>!Number.isFinite(v) || v<=0 || v>Number(scale) ||
+      Math.abs(v*100-Math.round(v*100))>1e-8 || (i && v<=row[i-1])))
+      throw new RangeError('Шкала '+scale+' · введи три возрастающих порога от 0,01 до '+scale)
+    result[scale]=[...row]
+  }
+  return result
+}
+export function personalRule(term,members,{student,subject,criteria}) {
+  if (!term || term.closedAt || !Object.hasOwn(members,student) || typeof student!=='string') throw new RangeError('Проверь семестр и участника')
+  if (typeof subject!=='string' || subject.length>80 || !subject.trim() || typeof criteria!=='string' || criteria.length>400)
+    throw new RangeError('Проверь предмет и условия (до 400 символов)')
+  const rows=(term.individual || []).filter(r=>r.student!==student || subjectKey(r.subject)!==subjectKey(subject))
+  if (criteria.trim()) rows.push({student,subject:subject.trim(),criteria:criteria.trim()})
+  if (rows.length>300) throw new RangeError('В семестре уже 300 индивидуальных условий')
+  term.individual=rows
+}
+export const actions={
+  subject_save:'Карточка предмета',grade_scale:'Шкала группы',grade_bands:'Цвета оценок',personal_rule:'Индивидуальные условия',
+  automatic_rule_save:'Условия автомата',automatic_rule_remove:'Удаление условий',save:'Расписание',import_schedule:'Импорт расписания',
+  discard_import:'Отмена импорта',restore_import:'Восстановление импорта',copy_week:'Копирование недели',copy_day:'Копирование дня',
+  publish_news:'Объявление',start_term:'Начало семестра',close_term:'Закрытие семестра',grades:'Ведомость оценок',
+  role:'Назначение роли',approve:'Приём участника',settings:'Настройки группы',attendance_record:'Отметки посещаемости',
+  schedule_settings:'Звонки и подгруппы',member_subgroup:'Подгруппа участника'
+}
+export function logAction(data,uid,owner,kind) {
+  if (!Object.hasOwn(actions,kind) || (uid!==owner && data.roles?.[uid]!=='deputy')) return
+  data.activity=[{uid,kind,role:uid===owner?'Староста':'Заместитель',at:Date.now()},...(data.activity || [])].slice(0,100)
+}

@@ -1,5 +1,6 @@
-export async function showStudyFollowups({show,node,action,request,notice,back,openStudy}) {
+export async function showStudyFollowups({demo,show,node,action,request,notice,back,openStudy}) {
   const content=show('Учебные долги',back)
+  let subject=''
   const status=node('p','Загружаем список…')
   content.append(status)
   const visible=element=>element.isConnected && content.closest('dialog')?.open
@@ -17,17 +18,28 @@ export async function showStudyFollowups({show,node,action,request,notice,back,o
     content.append(node('strong',value.term.name))
     if (draft) addForm(value,draft)
     else content.append(action('Отметить долг',()=>paint(value,{})))
-    const open=value.rows.filter(row=>!row.resolved)
-    const resolved=value.rows.filter(row=>row.resolved)
+    const subjects=[...new Set([...value.rows,...value.suggestions].map(r=>r.subject))]
+    const select=node('select','')
+    select.setAttribute('aria-label','Фильтр по предмету')
+    select.add(new Option('Все предметы',''))
+    for(const name of subjects) select.add(new Option(name,name))
+    select.value=subjects.includes(subject)?subject:''
+    subject=select.value
+    select.onchange=()=>{subject=select.value;paint(value)}
+    if(subjects.length) content.append(select)
+    const matches=row=>!subject || subject===row.subject
+    const suggested=value.suggestions.filter(matches)
+    const open=value.rows.filter(row=>!row.resolved && matches(row))
+    const resolved=value.rows.filter(row=>row.resolved && matches(row))
     content.append(node('h3','Открытые долги · '+open.length))
     if (!open.length) content.append(node('small','Открытых долгов пока нет.'))
     for (const row of open) content.append(card(value,row))
-    if (value.suggestions.length) {
+    if (suggested.length) {
       const suggestions=node('details','')
-      suggestions.append(node('summary','Проверить незачёты · '+value.suggestions.length),
-        node('p','Это оценки «Незачёт» из ведомости. Отметь долг, если работа ещё не закрыта.'))
-      for (const item of value.suggestions)
-        suggestions.append(action([item.name,item.subject,item.work].join(' · '),()=>paint(value,item)))
+      suggestions.append(node('summary','Кому нужна помощь · '+suggested.length),
+        node('p','Низкие оценки и незачёты. Запись станет долгом только после твоего подтверждения.'))
+      for (const item of suggested)
+        suggestions.append(action([item.name,item.subject,item.work,item.value].filter(Boolean).join(' · '),()=>paint(value,item)))
       content.append(suggestions)
     }
     if (resolved.length) {
@@ -41,7 +53,8 @@ export async function showStudyFollowups({show,node,action,request,notice,back,o
   async function save(button,command,fields) {
     button.disabled=true
     try {
-      const {followup}=await request(command,fields)
+      const {followup,delivered,simulated}=await request(command,fields)
+      if (command==='study_remind') notice(simulated?'Демо · Сообщение не отправлено':delivered?'Напоминание отправлено':'Доставка не подтверждена. Повтор через сутки.')
       if (visible(button)) paint(followup)
     } catch(error) {notice(error.message)}
     finally {button.disabled=false}
@@ -53,6 +66,15 @@ export async function showStudyFollowups({show,node,action,request,notice,back,o
     const button=action(row.resolved?'Открыть снова':'Отметить как закрытый',()=>
       save(button,'study_followup_status',{term:value.term.id,id:row.id,resolved:!row.resolved}))
     item.append(node('strong',row.name),node('p',row.subject+' · '+row.work),button)
+    if (!row.resolved) {
+      const limited=Date.now()-row.lastReminder<86400000
+      const remind=action(limited?'Повтор после '+new Date(row.lastReminder+86400000).toLocaleString('ru',{dateStyle:'short',timeStyle:'short'}):'Напомнить лично',()=>{
+        if (confirm((demo?'Демо · Без отправки. ':'')+'Напомнить лично?\n'+row.name+'\n'+row.subject+' · '+row.work))
+          save(remind,'study_remind',{id:row.id,term:value.term.id,confirmed:true})
+      })
+      remind.disabled=limited
+      item.append(remind)
+    }
     return item
   }
 

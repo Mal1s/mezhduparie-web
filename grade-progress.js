@@ -7,8 +7,10 @@ export function markLabel(value,scale) {
   return scales.includes(scale)?value+' / '+scale:value
 }
 
-export function scoreTone(value,maximum=100) {
+export function scoreTone(value,maximum=100,bands) {
   if (!Number.isFinite(value) || !Number.isFinite(maximum) || maximum<=0 || value<0 || value>maximum) return 'unknown'
+  const limits=bands?.[maximum]
+  if (limits) return value>=limits[2]?'full':value>=limits[1]?'high':value>=limits[0]?'medium':'low'
   if (value*100>=maximum*90) return 'full'
   if (value*100>=maximum*80) return 'high'
   if (value*100>=maximum*60) return 'medium'
@@ -29,21 +31,21 @@ function numericValue(value,scale) {
   return number<=Number(scale)?number:null
 }
 
-export function gradeTone({value,scale}) {
+export function gradeTone({value,scale},bands) {
   if (scale==='pass' || scale==='any') return passMark(value)
   const number=numericValue(value,scale)
-  return number===null?'unknown':scoreTone(number,Number(scale))
+  return number===null?'unknown':scoreTone(number,Number(scale),bands)
 }
 
-export function formatAverage(average,scale) {
+export function formatAverage(average,scale,bands) {
   const maximum=Number(scale)
-  const level=scoreTone(average,maximum)
+  const level=scoreTone(average,maximum,bands)
   const rounded=Math.round(average*100)/100
-  if (scoreTone(rounded,maximum)===level && (rounded!==maximum || average===maximum))
+  if (scoreTone(rounded,maximum,bands)===level && (rounded!==maximum || average===maximum))
     return decimal.format(average)
   // Keep the label on the same side of the threshold as the unrounded score.
   const precise=Math.round(average*1000)/1000
-  if (scoreTone(precise,maximum)===level && precise!==maximum)
+  if (scoreTone(precise,maximum,bands)===level && precise!==maximum)
     return preciseDecimal.format(average)
   return '< '+decimal.format(rounded)
 }

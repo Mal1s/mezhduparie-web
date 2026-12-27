@@ -53,6 +53,7 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
     ({student,subject,title,value,scale,recordedAt:Date.parse(date(days)),...extra})
   const group={
     id:'demo-group',code:'ИВТ-21',name:people.sample1,institution:'Учебный кампус «Горизонт»',timeZone,
+    activity:[{kind:'subject_save',role:'Староста',name:people.sample1,at:now-600000},{kind:'grades',role:'Заместитель',name:people.sample2,at:now-3600000}],
     uid:'sample1',items,news:stories.map((item,index)=>({...item,
       publishedAt:new Date(Date.parse(today+'T12:00:00Z')-(index===stories.length-1?21:1)*86400000).toISOString()})),requests:{sample4:'Соколова Алина Игоревна'},count:Object.keys(people).length,
     invitesOpen:true,
@@ -83,6 +84,7 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
         grade('sample1','Линейная алгебра','Итог по предмету','9','10',-35,{kind:'result',basis:'automatic'}),
         grade('sample1','Информатика','Практикум','Зачёт','pass',-40)]},
       {id:'sample-current',name:'Текущий семестр',
+        individual:[{student:'sample1',subject:'Линейная алгебра',criteria:'Сдать самостоятельную № 3 и защитить проект на консультации.'}],
         lessonPlan:{period:{from:date(-25),to:date(60)},rows:[
           {id:'plan-algebra',subject:'Линейная алгебра',format:'lecture',subgroup:'',unit:'pairs',amount:12,source:'Учебный план'},
           {id:'plan-informatics',subject:'Информатика',format:'lab',subgroup:'',unit:'hours',amount:24,hoursPerPair:2,source:'План практикума'},

@@ -1,6 +1,6 @@
 const timePattern=/^(?:[01]\d|2[0-3]):[0-5]\d$/
 
-export function prepareLessonChange(lesson,{mode,date,time,endTime,room,notify}) {
+export function prepareLessonChange(lesson,{mode,date,time,endTime,room,teacher,notify}) {
   if (mode!=='move' && mode!==(lesson.cancelled?'restore':'cancel')) return {error:'Проверь выбранное действие.'}
   const next={...lesson,cancelled:mode==='cancel',notify:notify===true}
   if (mode==='move') {
@@ -9,9 +9,10 @@ export function prepareLessonChange(lesson,{mode,date,time,endTime,room,notify})
       return {error:'Укажи дату пары.'}
     if (!timePattern.test(time) || !timePattern.test(endTime) || time>=endTime)
       return {error:'Укажи время начала и окончания. Окончание должно быть позже начала.'}
+    if (teacher!==undefined) next.teacher=teacher.trim()
     Object.assign(next,{date,time,endTime,room:room.trim()})
   }
-  if (['date','time','endTime','room','cancelled'].every(key=>(next[key] || '')===(lesson[key] || '')))
+  if (['date','time','endTime','room','teacher','cancelled'].every(key=>(next[key] || '')===(lesson[key] || '')))
     return {error:'Пока ничего не изменилось.'}
   if (!next.endTime) delete next.endTime
   return {next}

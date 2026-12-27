@@ -1,21 +1,22 @@
-import {saveSubject,subjectSettings} from './subjects.js?v=53'
+import {examEvents} from './study-tools.js?v=54'
+import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
-import {showStudyFollowups} from './study-followups.js'
-import {openScheduleImport} from './import-ui.js?v=53'
-import {showStudy} from './study-ui.js?v=53'
+import {showStudyFollowups} from './study-followups.js?v=54'
+import {openScheduleImport} from './import-ui.js?v=54'
+import {showStudy} from './study-ui.js?v=54'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=53'
-import {showLeaderMail} from './leader-mail-ui.js?v=53'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=54'
+import {showLeaderMail} from './leader-mail-ui.js?v=54'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp} from './next-up.js?v=28'
 import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
   restoreScheduleCopy,undoScheduleCopy} from './schedule-copy.js?v=35'
-import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=47'
+import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=54'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
-import {prepareLessonChange} from './quick-lesson.js?v=43'
-import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=53'
+import {prepareLessonChange} from './quick-lesson.js?v=54'
+import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=54'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -306,7 +307,7 @@ function render() {
   if (!group || unavailable) return
   const editable=group.canEdit
   const canPublish=group.manager
-  const boardItems=visibleBoardItems()
+  const boardItems=[...visibleBoardItems(),...examEvents(group,today)]
   for (const section of ['schedule','calendar','news'])
     el(section+'Tab').setAttribute('aria-pressed',String(section===view))
   el('workspace').hidden=!editable
@@ -363,6 +364,11 @@ function render() {
     button.append(node('b',Number(date.slice(8))))
     const dot=node('em','')
     dot.style.opacity=boardItems.some(item=>item.date===date && (view!=='calendar' || item.kind==='event'))?1:0
+    const exams=boardItems.filter(item=>item.date===date && item.exam)
+    if (exams.length) {
+      dot.className=exams.some(e=>e.exam==='examDate')?'exam-dot':'retake-dot'
+      button.setAttribute('aria-label',dateLabel(date)+' · '+exams.map(e=>e.title).join(', '))
+    }
     button.append(dot)
     button.classList.toggle('selected',selected===date)
     if (selected===date) activeDay=button
@@ -420,7 +426,7 @@ function render() {
     }
     const times=node('div','')
     times.className='lesson-times'
-    const start=node('time',item.time)
+    const start=node('time',item.exam?'День':item.time)
     start.dateTime=item.time
     times.append(start)
     if (item.endTime) {
@@ -432,7 +438,8 @@ function render() {
     arrow.className='row-arrow'
     arrow.setAttribute('aria-hidden','true')
     row.append(times,details,arrow)
-    row.onclick=()=>openScheduleItem(item)
+    if (item.exam) row.classList.add(item.exam)
+    row.onclick=()=>item.exam?openStudy({courseTitle:item.course,back:()=>openCalendarDay(item.date)}):openScheduleItem(item)
     list.append(row)
   }
 }
@@ -521,7 +528,7 @@ function itemDetails(item,linked,editable,canPublish) {
     node('small',[formats[item.format],item.room,item.teacher,item.subgroup,item.cancelled && 'Отменено'].filter(Boolean).join(' · ')))
   if (item.description) content.append(node('p',item.description))
   if (editable && item.kind==='lesson') {
-    const quick=action(item.cancelled?'Восстановить пару':'Перенос или отмена',()=>quickLessonChange(item,back))
+    const quick=action(item.cancelled?'Восстановить пару':'Быстрая замена или отмена',()=>quickLessonChange(item,back))
     quick.className='primary'
     content.append(quick)
   }
@@ -546,7 +553,7 @@ function quickLessonChange(item,back,onSaved=openScheduleItem) {
     '<div class="quick-lesson-fields"><label>Дата<input name="date" type="date"></label>'+
     '<div class="time-fields"><label>Начало<input name="time" type="time"></label>'+
     '<label>Окончание<input name="endTime" type="time"></label></div>'+
-    '<label>Аудитория<input name="room" maxlength="100"></label></div>'+
+    '<label>Аудитория<input name="room" maxlength="100"></label><label>Преподаватель<input name="teacher" maxlength="80"></label></div>'+
     '<div class="quick-lesson-preview"><div><strong>Было</strong><p data-preview="before"></p></div>'+
     '<div><strong>Станет</strong><p data-preview="after"></p></div></div>'+
     '<label class="attendance-opt-in"><input name="notify" type="checkbox" checked> Сообщить подписанным студентам в личку</label>'+
@@ -556,13 +563,13 @@ function quickLessonChange(item,back,onSaved=openScheduleItem) {
   const dateFields=form.querySelector('.quick-lesson-fields')
   const save=form.querySelector('button')
   const status=form.querySelector('[role=status]')
-  fields.mode.add(new Option(item.cancelled?'Восстановить пару':'Перенести пару или сменить аудиторию',item.cancelled?'restore':'move'))
+  fields.mode.add(new Option(item.cancelled?'Восстановить пару':'Изменить пару',item.cancelled?'restore':'move'))
   fields.mode.add(new Option(item.cancelled?'Перенести и восстановить':'Отменить пару',item.cancelled?'move':'cancel'))
-  for (const key of ['date','time','endTime','room']) fields[key].value=item[key] || ''
-  const describe=lesson=>[dateLabel(lesson.date),period(lesson),lesson.room || 'Аудитория не указана',lesson.cancelled?'Отменена':'']
+  for (const key of ['date','time','endTime','room','teacher']) fields[key].value=item[key] || ''
+  const describe=lesson=>[dateLabel(lesson.date),period(lesson),lesson.room || 'Аудитория не указана',lesson.teacher,lesson.cancelled?'Отменена':'']
     .filter(Boolean).join(' · ')
   const draft=()=>prepareLessonChange(previous,{mode:fields.mode.value,date:fields.date.value,
-    time:fields.time.value,endTime:fields.endTime.value,room:fields.room.value,notify:fields.notify.checked})
+    time:fields.time.value,endTime:fields.endTime.value,room:fields.room.value,teacher:fields.teacher.value,notify:fields.notify.checked})
   form.querySelector('[data-preview=before]').textContent=describe(previous)
   function preview() {
     const {next,error}=draft()
@@ -592,6 +599,7 @@ function quickLessonChange(item,back,onSaved=openScheduleItem) {
         if (index<0) throw new Error('Эта пара больше не найдена.')
         const {notify,...updated}=next
         group.items[index]=updated
+        demoLog("save")
         if (next.cancelled || previous.date!==next.date || previous.time!==next.time || previous.endTime!==next.endTime) {
           const record=group.demoAttendance?.[next.id]
           if (record) record.open=false
@@ -628,12 +636,12 @@ function openCalendarDay(date) {
 el('upcoming').onclick=()=>{
   const content=show('Ближайшие события')
   const limit=offset(today,30)
-  const events=visibleBoardItems().filter(item=>item.kind==='event' && !item.cancelled &&
+  const events=[...visibleBoardItems(),...examEvents(group,today)].filter(item=>item.kind==='event' && !item.cancelled &&
     item.date>=today && item.date<=limit).sort((a,b)=>
       (a.date+a.time).localeCompare(b.date+b.time))
   if (!events.length) content.append(node('p','На ближайшие 30 дней событий пока нет.'))
   for (const item of events) {
-    const button=action(dateLabel(item.date)+' · '+item.time+' · '+item.title,()=>openCalendarDay(item.date))
+    const button=action(dateLabel(item.date)+' · '+(item.time || item.room)+' · '+item.title,()=>openCalendarDay(item.date))
     button.className='upcoming-event'
     content.append(button)
   }
@@ -721,6 +729,7 @@ function editor(item={},back,onSaved) {
           other.kind==='lesson' && value.kind==='lesson' && !other.cancelled && !value.cancelled)) throw new Error('На это время уже есть пара')
         if (item.id) Object.assign(item,value)
         else group.items.push({...value,id:crypto.randomUUID()})
+        demoLog("save")
       } else group=await request('save',value)
       selected=value.date
       el('modal').close()
@@ -1283,11 +1292,11 @@ function openGuide(back,role=guideRole(group),index=0) {
   const card=node('article','')
   card.className='guide-step'
   card.append(node('small','Шаг '+(index+1)+' из '+steps.length),node('h3',step.title),node('p',step.text))
-  const screens={schedule:'schedule',calendar:'calendar',profile:'profile',setup:'workspace',import:'workspace',manage:role==='deputy'?'workspace':null}
+  const screens={study:'grades',attendance:'attendance',notifications:'notifications',schedule:'schedule',calendar:'calendar',profile:'profile',setup:'workspace',import:'workspace',manage:'workspace'}
   if (screens[step.target]) {
     const picture=node('img','')
     picture.className='guide-picture'
-    picture.src='./guide-'+screens[step.target]+'.png'
+    picture.src='./guide-'+screens[step.target]+'.png?v=54'
     picture.alt=step.title+'. '+step.text
     picture.onerror=()=>picture.remove()
     card.append(picture)
@@ -1391,7 +1400,8 @@ function workspacePanel(back=mainMenu) {
     taskGroup(content,'Учёба',learning)
     const groupTasks=[
       ['Заявки на вступление',students?'На рассмотрении · '+students:'Проверить новые заявки',()=>applicationInbox(here)],
-      ['Управление группой','Настройки и права участников',()=>manage(here)]
+      ['Управление группой','Настройки и права участников',()=>manage(here)],
+      ['История действий','Что меняли староста и заместитель',()=>openActivity(here)]
     ]
     if (group.invitesOpen) groupTasks.splice(1,0,['Пригласить студента','Одноразовая ссылка и код',()=>invitation(here)])
     else if (group.owner) groupTasks.splice(1,0,['Приём заявок закрыт','Настройки приглашений',settings])
@@ -1479,7 +1489,7 @@ function mainMenu() {
   if (group.owner) study.append(action('Учебные долги',openFollowups))
   const groupLinks=node('div','')
   groupLinks.className='menu-links'
-  groupLinks.append(action('Уведомления',()=>notificationSettings(mainMenu)),
+  groupLinks.append(action('Центр уведомлений',()=>center(mainMenu)),
     action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
   if (group.canEdit) groupLinks.prepend(action('Рабочий стол',()=>workspacePanel()))
   if (group.manager) groupLinks.append(action('Управление группой',manage))
@@ -1559,6 +1569,81 @@ function setAvatar(container,name,photo) {
   image.src=photo
   container.append(image)
 }
+function demoLog(kind) {
+  if (!demo || !group.manager || !Object.hasOwn(actions,kind)) return
+  group.activity=[{kind,name:group.name,role:groupRole(group),at:Date.now()},...(group.activity || [])].slice(0,100)
+}
+
+function openActivity(back) {
+  if (!group.manager) return
+  const page=workScreen('История действий',back)
+  const rows=group.activity || []
+  page.append(node('small','Последние 100 изменений группы. Оценки и личные сообщения здесь не показываются.'))
+  if (!rows.length) page.append(node('p','Здесь появятся изменения расписания, предметов и журнала.'))
+  const filter=node('select','')
+  filter.setAttribute('aria-label','Выбрать действие')
+  filter.add(new Option('Все действия',''))
+  for (const kind of new Set(rows.map(r=>r.kind))) filter.add(new Option(actions[kind],kind))
+  const list=node('div','')
+  list.className='activity-list'
+  filter.onchange=()=>{
+    list.replaceChildren()
+    for(const entry of rows.filter(r=>!filter.value || filter.value===r.kind)){
+      const line=node('article','')
+      line.append(node('strong',actions[entry.kind]),node('span',entry.name+' · '+entry.role),
+        node('small',new Date(entry.at).toLocaleString('ru',{dateStyle:'short',timeStyle:'short',timeZone:group.timeZone})))
+      list.append(line)
+    }
+  }
+  if(rows.length) {page.append(filter,list);filter.onchange()}
+}
+
+function center(back=mainMenu) {
+  const page=academicScreen('profile')('Центр уведомлений',back)
+  const here=()=>center(back)
+  const tabs=node('div','')
+  tabs.className='center-tabs'
+  const list=node('div','')
+  list.className='activity-list'
+  const upcoming=examEvents(group,today).filter(e=>e.date>=today)
+  const notices=visibleBoardNews().filter(recentNews)
+  const events=visibleBoardItems().filter(i=>i.kind==='event' && !i.cancelled && i.date>=today)
+  const key=accountKey()+':center-read'
+  const read=new Set((preference(key)||'').split('|').filter(Boolean))
+  const feed=[
+    ...notices.map(n=>({id:'n'+n.id+n.publishedAt,category:'Новости',type:n.urgent?'Срочно':newsTypes[n.type] || 'Объявление',label:n.title,detail:dateLabel(n.publishedAt),open:()=>{
+      const detail=academicScreen('profile')('Объявление',here)
+      detail.append(newsCard(n))
+    }})),
+    ...[...events,...upcoming].sort((a,b)=>a.date.localeCompare(b.date)).map(e=>({
+      id:'e'+encodeURIComponent(e.id)+e.date+e.time,category:'Календарь',type:e.exam?'Аттестация':'Событие',label:e.title,
+      detail:dateLabel(e.date)+' · '+(e.time || e.room),open:()=>openCalendarDay(e.date)})),
+    ...(group.study || []).filter(t=>!t.closedAt).flatMap(t=>t.grades.filter(g=>g.student===group.uid).map(g=>({
+      id:'g'+t.id+'-'+g.recordedAt+'-'+t.grades.indexOf(g),category:'Оценки',type:g.subject,
+      label:g.title+' · '+g.value,detail:'Открыть предмет',open:()=>openStudy({courseTitle:g.subject,back:here})})))
+  ]
+  const remember=()=>preference(key,feed.filter(r=>read.has(r.id)).map(r=>r.id).slice(0,1500).join('|'))
+  const mark=action('Прочитать все',()=>{for(const r of feed) read.add(r.id);remember();draw('Все')})
+  const filters=['Все','Новости','Календарь','Оценки']
+  function draw(name) {
+    list.replaceChildren()
+    for(const b of tabs.children) b.setAttribute('aria-pressed',String(b.textContent===name))
+    const pending=feed.filter(r=>!read.has(r.id)).length
+    mark.textContent=pending?'Прочитать все · '+pending:'Всё прочитано'
+    mark.disabled=!pending
+    for(const row of feed.filter(r=>name==='Все' || name===r.category)){
+      const button=action('',()=>{read.add(row.id);remember();row.open()})
+      button.className='center-row'
+      button.dataset.unread=String(!read.has(row.id))
+      button.append(node('small',row.type+(read.has(row.id)?'':' · Новое')),node('strong',row.label),node('span',row.detail))
+      list.append(button)
+    }
+    if(!list.children.length) list.append(node('p','Здесь пока нет уведомлений.'))
+  }
+  for(const name of filters) tabs.append(action(name,()=>draw(name)))
+  page.append(action('Настроить уведомления',()=>notificationSettings(here)),tabs,mark,list)
+  draw('Все')
+}
 function openProfile(back=mainMenu) {
   const content=academicScreen('profile')('Мой профиль',back)
   const returnTo=()=>openProfile(back)
@@ -1583,7 +1668,14 @@ function openProfile(back=mainMenu) {
   links.append(action('Предметы',()=>openStudy({catalog:true,back:returnTo})),action('Мои оценки',()=>openStudy({personal:true,back:returnTo})),
     action('Моя посещаемость',()=>openAttendance().report({personal:true},returnTo)),
     action('Мои уведомления',()=>notificationSettings(returnTo)))
-  content.append(identity,info,action('Изменить ФИО',()=>editProfileName(returnTo)),links)
+  const quick=node('div','')
+  quick.className='work-grid'
+  quick.append(action('Центр уведомлений',()=>center(returnTo)),action('Как пользоваться',()=>openGuide(returnTo)))
+  const theme=action('',()=>{el('theme').click();paintTheme()})
+  function paintTheme(){theme.textContent=document.documentElement.dataset.theme==='dark'?'Включить светлую тему':'Включить тёмную тему'}
+  paintTheme()
+  quick.append(theme,action('Изменить ФИО',()=>editProfileName(returnTo)))
+  content.append(identity,info,quick,node('h3','Учёба и подписки'),links)
   const journal=gradebookLink(group.gradebookUrl)
   if (journal) content.append(journal)
   content.append(supportLink(),action('Участие и данные',()=>accountSettings(returnTo)))
@@ -1744,21 +1836,26 @@ function openLessonPlan(back=mainMenu) {
     }})
 }
 function openFollowups(back=mainMenu) {
-  return showStudyFollowups({show,node,action,notice,back:typeof back==='function'?back:mainMenu,openStudy,
+  return showStudyFollowups({demo,show:workScreen,node,action,notice,back:typeof back==='function'?back:mainMenu,openStudy,
     async request(command,fields) {
       if (!demo) return privateGroupAction(command,fields)
       const rows=group.demoFollowups ??= []
       const suggestion={student:'sample3',name:group.studyMembers.sample3,subject:'Информатика',work:'Лабораторная № 2'}
       if (command==='study_followup_add') rows.unshift({id:crypto.randomUUID(),student:fields.student,
         name:group.studyMembers[fields.student],subject:fields.subject,work:fields.work,resolved:false})
+      if (command==='study_remind') {
+        const row=rows.find(r=>r.id===fields.id && !r.resolved)
+        if (!row) throw new RangeError('Работа закрыта')
+        row.lastReminder=Date.now()
+      }
       if (command==='study_followup_status') rows.find(row=>row.id===fields.id).resolved=fields.resolved
-      return {followup:{term:{id:'sample-current',name:'Текущий семестр'},rows,
+      return {simulated:true,followup:{term:{id:'sample-current',name:'Текущий семестр'},rows,
         suggestions:rows.some(row=>row.student===suggestion.student && row.work===suggestion.work)?[]:[suggestion],
         members:Object.entries(group.studyMembers).map(([id,name])=>({id,name}))}}
     }})
 }
-function openStudy({catalog=false,personal=false,back=mainMenu,enterGrades=false,archive=false,active=false}={}) {
-  showStudy({show:academicScreen('grades'),node,action,notice,back,catalog,personal,enterGrades,archive,active,contact:openLeaderMail,gradebookLink,
+function openStudy({courseTitle,catalog=false,personal=false,back=mainMenu,enterGrades=false,archive=false,active=false}={}) {
+  showStudy({today,courseTitle,show:academicScreen('grades'),node,action,notice,back,catalog,personal,enterGrades,archive,active,contact:openLeaderMail,gradebookLink,
     openNewsArchive:()=>openGuideBoard('news',true),
     openReport:(fields,returnTo)=>openAttendance(returnTo).report({...fields,personal:fields.personal || !group.manager},returnTo),
     group:()=>!demo ? group : {...group,studyMembers:group.manager?group.studyMembers:{},
@@ -1788,12 +1885,25 @@ function openStudy({catalog=false,personal=false,back=mainMenu,enterGrades=false
     async save(command,fields) {
       if (!demo) {
         group=await request(command,fields)
+        render()
         return group
       }
       if (!group.manager) throw new Error('Доступно старосте и заму')
       const term=group.study.find(item=>item.id===fields.term)
+      if (command==='grade_bands' && group.owner) {
+        group.gradeBands=checkBands(fields.bands)
+        demoLog(command)
+        return group
+      }
+      if (command==='personal_rule') {
+        personalRule(term,group.studyMembers,fields)
+        demoLog(command)
+        return group
+      }
       if (command==='subject_save') {
         saveSubject(group,fields)
+        demoLog(command)
+        render()
         return group
       }
       if (command==='grade_scale') {
@@ -1851,6 +1961,7 @@ function openStudy({catalog=false,personal=false,back=mainMenu,enterGrades=false
           gradeResult.added++
         }
       }
+      demoLog('grades')
       return {gradeResult}
     }})
 }
@@ -2052,7 +2163,7 @@ registration.onsubmit=register
 el('reload').onclick=()=>refreshApplication(true)
 function notificationSettings(back) {
   const content=academicScreen('profile')('Уведомления',back)
-  content.append(node('p',demo?'В демо можно проверить настройки. Сообщения отправляются в учебной группе.':
+  content.append(node('p',demo?'Демо · Настройки можно менять. Сообщения не отправляются.':
     'Учебные уведомления включены по умолчанию. Чтобы получать сообщения, нажми «Старт» в личке бота.'))
   for (const [label, setting, command] of [
     ['Замены и срочные объявления группы','alerts','schedule_alerts'],
@@ -2121,7 +2232,11 @@ function notificationTest(back) {
 function openAttendance(back=mainMenu) {
   return attendanceScreen({show:academicScreen('attendance'),node,action,notice,dateLabel,mainMenu:back,demo,contact:openLeaderMail,
     async request(command,fields) {
-      if (demo) return demoAttendance(command,fields,group,today)
+      if (demo) {
+        const response=demoAttendance(command,fields,group,today)
+        demoLog(command)
+        return response
+      }
       return privateGroupAction(command,fields)
     }})
 }

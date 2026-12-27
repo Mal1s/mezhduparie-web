@@ -1,7 +1,8 @@
-import {assessmentTypes,subjectKey,subjectSettings,subjectScale} from './subjects.js?v=53'
+import {calculator,editBands,editPersonal,countdown} from './study-tools.js?v=54'
+import {assessmentTypes,subjectKey,subjectSettings,subjectScale} from './subjects.js?v=54'
 import {gradePdfControls} from './grade-pdf.js?v=32'
-import {openGradeGrid,scaleLabels} from './grade-grid.js?v=53'
-import {formatAverage,markLabel,gradeProgress,gradeSummary,gradeTone,scoreTone} from './grade-progress.js?v=53'
+import {openGradeGrid,scaleLabels} from './grade-grid.js?v=54'
+import {formatAverage as formatScore,markLabel,gradeProgress,gradeSummary,gradeTone as markTone,scoreTone as tone} from './grade-progress.js?v=54'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
 
@@ -10,7 +11,7 @@ export function sameScaleAverage(entries) {
   const marks=entries.filter(entry=>entry.kind!=='result')
   const [summary]=gradeSummary(marks)
   if (marks.length<2 || summary?.total!==marks.length) return null
-  return formatAverage(summary.average,summary.scale)+' из '+summary.scale
+  return formatScore(summary.average,summary.scale)+' из '+summary.scale
 }
 
 export function personalStudy(snapshot) {
@@ -19,12 +20,16 @@ export function personalStudy(snapshot) {
 }
 
 export function showStudy({show,node,action,group:groupData,back,save,preview,history,notice,contact,gradebookLink,
-  catalog=false,personal=false,enterGrades=false,archive=false,active:direct=false,openReport,openNewsArchive}) {
+  today,courseTitle,catalog=false,personal=false,enterGrades=false,archive=false,active:direct=false,openReport,openNewsArchive}) {
   const group=()=>personal?personalStudy(groupData()):groupData()
   const snapshot=group()
   const terms=snapshot.study || []
   const active=terms.find(term=>!term.closedAt)
-  if (catalog) directory(back)
+  const scoreTone=(value,max)=>tone(value,max,groupData().gradeBands)
+  const gradeTone=row=>markTone(row,groupData().gradeBands)
+  const formatAverage=(value,max)=>formatScore(value,max,groupData().gradeBands)
+  if (courseTitle) course(courseTitle,back)
+  else if (catalog) directory(back)
   else if (enterGrades && snapshot.manager && active)
     openGradeGrid({show,node,action,group,save,preview,notice,termId:active.id,back})
   else if ((personal || direct) && active) viewTerm(active.id,true)
@@ -101,7 +106,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       if (!value) continue
       const row=node('div','')
       row.className=key
-      row.append(node('dt',label),node('dd',key.endsWith('Date')?value.split('-').reverse().join('.'):value))
+      row.append(node('dt',label),node('dd',key.endsWith('Date')?value.split('-').reverse().join('.')+' · '+countdown(value,today):value))
       facts.append(row)
     }
     if (facts.childElementCount) page.append(facts)
@@ -122,6 +127,19 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     const rule=term?.automaticRules?.find(row=>matches(row.subject))
     if (rule) page.append(ruleCard(term,rule,false))
     const grades=term?.grades.filter(row=>matches(row.subject) && row.student===current.uid) || []
+    const individual=term?.individual?.find(row=>row.student===current.uid && matches(row.subject))
+    if (individual) page.append(node('h3','Мои условия автомата'),node('p',individual.criteria))
+    const series=gradeProgress(grades).byScale
+    const numericScale=subjectScale(current,title)
+    const hasScores=series.length>0
+    if (!hasScores && ['5','10','100'].includes(numericScale)) series.push({scale:numericScale,total:0,average:0})
+    if (series.length) {
+      const links=node('div','')
+      links.className='work-grid'
+      links.append(action('Цель по оценкам',()=>calculator({show,node,back:here,series,title})))
+      if (hasScores) links.append(action('Динамика оценок',()=>showProgress(term.id,title,true,here,grades)))
+      page.append(links)
+    }
     page.append(node('h3','Мои оценки'))
     if (!grades.length) page.append(node('small','За этот семестр оценок пока нет.'))
     for (const grade of grades) {
@@ -135,6 +153,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     }
     if (current.manager) {
       if (term) page.append(action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,subject:title,termId:term.id,back:here})))
+      if (term) page.append(action('Индивидуальный автомат',()=>editPersonal({show,node,group:current,term,title,save,back:here})))
       const settingsButton=action('Настроить предмет',()=>editSubject(title,here))
       settingsButton.className='primary'
       page.append(settingsButton)
@@ -194,6 +213,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     const terms=snapshot.study || []
     const content=show(archive?'Архив':personal?'Мои оценки':'Учёба и архив',back,archive?'archive':'grades')
     if (!archive) content.append(directoryButton(goBack))
+    if (!archive && snapshot.owner) content.append(action('Цвета оценок',()=>editBands({show,node,action,group:snapshot,save,back:goBack})))
     const journal=gradebookLink?.(snapshot.gradebookUrl)
     if (journal && !archive) content.append(journal)
     if (archive && openNewsArchive) {
@@ -393,6 +413,9 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           if (!term.closedAt) page.append(subjectInfo(current,subject))
           page.append(node('small',[term.name,teacher].filter(Boolean).join(' · ')))
           if (rule) detail.append(ruleCard(term,rule,current.manager))
+          const personalCondition=term.individual?.find(row=>row.student===(selectedFilters.student || current.uid) && subjectKey(row.subject)===subjectKey(subject))
+          if (personalCondition && individual) detail.append(node('h3','Индивидуальные условия автомата'),node('p',personalCondition.criteria))
+          if (!term.closedAt) detail.append(action('Карточка предмета',()=>course(subject,openSubject)))
           if (scales.length) {
             const headline=node('div','')
             headline.className='subject-average'
@@ -475,6 +498,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       action('Выставить итоги',()=>openGradeGrid({show,node,action,group,save,preview,notice,
         termId:id,kind:'result',back:()=>viewTerm(id)})),
       action('Добавить условия автомата',()=>editRule(term)))
+    if (current.owner) tools.append(action('Цвета оценок',()=>editBands({show,node,action,group:current,save,back:()=>viewTerm(id,fromProfile,selected)})))
     if (current.owner) tools.append(action('Шкала группы · '+scaleLabels[current.gradeScale || 'mixed'],()=>scaleSettings(id)))
     tools.querySelector('button').classList.add('primary')
     panel.append(tools)
@@ -571,14 +595,23 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         chart.setAttribute('aria-label','Оценки по дате записи')
         for (const mark of series.dated.slice(-8)) {
           const label=mark.title+' · '+day.format(mark.recordedAt)+' · '+number.format(mark.value)+' из '+series.scale
+          const index=series.dated.indexOf(mark)
+          const delta=index?mark.value-series.dated[index-1].value:null
           const point=action(number.format(mark.value),()=>{
             for (const other of bars.children) other.setAttribute('aria-pressed',String(other===point))
-            caption.textContent=label
+            caption.textContent=label+(delta===null?'':delta===0?' · Без изменений':' · '+(delta>0?'+':'')+number.format(delta)+' к предыдущей работе')
           })
           point.setAttribute('aria-label',label)
           point.setAttribute('aria-pressed','false')
           point.dataset.level=gradeTone(mark)
           point.style.setProperty('--score',100*mark.value/Number(series.scale)+'%')
+          point.onkeydown=e=>{
+            if (!['ArrowLeft','ArrowRight'].includes(e.key)) return
+            e.preventDefault()
+            const next=e.key==='ArrowRight'?point.nextElementSibling:point.previousElementSibling
+            next?.focus()
+            next?.click()
+          }
           bars.append(point)
           const row=node('li','')
           const score=node('strong',number.format(mark.value)+' из '+series.scale)
@@ -592,7 +625,18 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           chart.append(row)
         }
         const hint=node('small',series.dated.length>8?'Последние 8 работ по дате записи':'Работы по дате записи')
-        section.append(hint,bars,caption,chart)
+        const all=action('Все работы · '+series.dated.length,()=>{
+          for(const row of chart.children) row.hidden=false
+          all.hidden=true
+        })
+        all.hidden=series.dated.length<=8
+        for(const mark of series.dated.slice(0,-8).reverse()){
+          const li=node('li','')
+          li.hidden=true
+          li.append(node('b',mark.title),node('strong',number.format(mark.value)+' из '+series.scale),node('small',day.format(mark.recordedAt)))
+          chart.prepend(li)
+        }
+        section.append(hint,bars,caption,all,chart)
         if (bars.scrollWidth>bars.clientWidth) {
           hint.textContent+=' · Листай по горизонтали'
           bars.scrollLeft=bars.scrollWidth

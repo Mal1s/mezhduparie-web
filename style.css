@@ -1284,3 +1284,37 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 @media (hover:hover) {
   #content :is(.mail-preview,.course-materials,.group-actions button,.roll-bulk button):enabled:hover {border-color:var(--section)}
 }
+
+/* Предметы и уведомления */
+#week .exam-dot,#week .retake-dot {height:5px;width:15px;border-radius:4px;background:var(--accent);outline:1px solid currentColor}
+#week .retake-dot {background:#ed9031}
+.row.examDate,.row.retakeDate {border-inline-start:5px solid var(--accent)}
+.row.retakeDate {border-color:#ed9031}
+.goal-form output {display:grid;gap:8px;padding:18px;border-radius:16px;background:var(--accent-soft);color:var(--ink);font-variant-numeric:tabular-nums}
+.goal-form output strong {font-size:1.28rem}
+#content .band-form fieldset {margin:0;min-width:0;padding:12px 8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border:1px solid var(--border);border-radius:14px}
+.band-form legend {font-weight:700;padding-inline:6px}
+#content .band-form label {font-size:.77rem;min-width:0;padding-top:6px;border-top:4px solid #ec9030}
+#content .band-form [data-level=high] {border-color:#90c53e}
+#content .band-form [data-level=full] {border-color:#108254}
+#content .band-form input {padding:8px;min-width:0;font-variant-numeric:tabular-nums}
+#content .bulk-grades {border:1px solid var(--border);background:var(--surface);padding:12px;border-radius:14px}
+.bulk-grades summary {min-height:44px;cursor:pointer;padding:9px 0;font-weight:650}
+.bulk-grades > :not(summary) {margin-top:8px;width:100%}
+.center-tabs {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+#content .center-tabs button[aria-pressed=true] {background:var(--accent);color:var(--on-accent)}
+.activity-list {display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#content .activity-list :is(article,button) {display:grid;gap:6px;padding:14px;text-align:left;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--ink);overflow-wrap:anywhere;white-space:normal}
+#content .activity-list button[data-unread=true] {border-inline-start:4px solid var(--section)}
+.activity-list span,.activity-list small {font-size:.875rem;color:var(--muted);font-weight:500}
+.activity-list button[data-unread=true] small {color:var(--section);font-weight:700}
+#content :is(.center-row,.center-tabs button,.bulk-grades button):focus-visible {outline:3px solid var(--section);outline-offset:2px}
+@media (hover:hover) {#content .activity-list button:hover {border-color:var(--section)}}
+@media (min-width:760px) {.activity-list {grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#content .followup-card {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:10px}
+#content .followup-card :is(strong,p) {grid-column:1/-1;margin:0;overflow-wrap:anywhere}
+#content .followup-card button {min-height:46px}
+#content .followup-open button:first-of-type {color:var(--on-accent);background:var(--accent)}
+#content .followup-open button:last-of-type {color:var(--ink);background:var(--surface);border:1px solid var(--border)}
+#content .quick-lesson-form button.primary {position:sticky;bottom:0}

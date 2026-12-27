@@ -1,5 +1,5 @@
-import {subjectScale} from './subjects.js?v=53'
-import {gradeTone,markLabel} from './grade-progress.js?v=53'
+import {subjectScale} from './subjects.js?v=54'
+import {gradeTone as tone,markLabel} from './grade-progress.js?v=54'
 
 export const scaleLabels={mixed:'Смешанная',any:'Свободная запись',5:'5 баллов',10:'10 баллов',100:'100 баллов',pass:'Зачёт / незачёт'}
 const normalize=value=>value.trim().normalize('NFKC').replace(/\s+/gu,' ').toLocaleLowerCase('ru')
@@ -69,6 +69,7 @@ const templateCell=name=>'"'+safeSpreadsheetName(name).replace(/[\t\r\n]/g,' ').
 export function openGradeGrid({show,node,action,group,save,preview:inspect,notice,termId,back,kind='work',subject=''}) {
   const current=group()
   const term=current.study.find(item=>item.id===termId)
+  const gradeTone=entry=>tone(entry,current.gradeBands)
   const roster=rosterRows(current.studyMembers)
   const result=kind==='result'
   const source=result?[...term.grades.filter(row=>row.kind!=='result'),...term.grades.filter(row=>row.kind==='result')]:
@@ -136,10 +137,13 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     entries.className='grade-grid'
     const inputs=new Map()
     const updatePlaceholders=()=>{
-      const grades=term.grades.filter(row=>row.subject===fields.subject.value.trim() &&
-        (result?row.kind==='result':row.kind!=='result' && row.title===fields.title.value.trim()))
+      const grades=term.grades.filter(row=>normalize(row.subject)===normalize(fields.subject.value) &&
+        (result?row.kind==='result':row.kind!=='result' && normalize(row.title)===normalize(fields.title.value)))
       const old=new Map(grades.map(row=>[row.student,markLabel(row.value,row.scale)]))
-      inputs.forEach((input,id)=>{input.placeholder=old.has(id)?'Сейчас '+old.get(id):'—'})
+      inputs.forEach((input,id)=>{
+        input.dataset.recorded=String(old.has(id))
+        input.placeholder=old.has(id)?'Сейчас '+old.get(id):'—'
+      })
     }
     roster.forEach(({id,name},index)=>{
       const label=node('label',(index+1)+'. '+name)
@@ -225,7 +229,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
           for (const [id,value] of pasted) {
             const input=inputs.get(id)
             input.value=value
-            input.oninput()
+            input.dispatchEvent(new Event('input'))
           }
           tray.open=false
           status.textContent='Заполнено строк: '+pasted.size+'. Проверь оценки перед сохранением.'
@@ -234,7 +238,40 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     const submit=node('button',result?'Проверить итоги':'Проверить оценки')
     submit.type='submit'
     submit.className='primary'
-    form.append(tray,status,node('small','Пустое поле оставляет прежнюю оценку. Enter переводит к следующему студенту.'),entries,submit)
+    const bulk=node('details','')
+    bulk.className='bulk-grades'
+    const common=node('input','')
+    common.maxLength=16
+    common.placeholder='Оценка для остальных'
+    common.setAttribute('aria-label',common.placeholder)
+    const auto=new Set()
+    const undo=helper('Отменить заполнение',()=>{
+      for (const input of auto) {input.value='';input.oninput()}
+      auto.clear()
+      undo.hidden=true
+      status.textContent='Ручные оценки сохранены в черновике.'
+    })
+    undo.hidden=true
+    for (const input of inputs.values()) input.addEventListener('input',()=>{auto.delete(input);undo.hidden=!auto.size})
+    bulk.append(node('summary','Одна оценка для нескольких студентов'),node('small','Сначала введи исключения вручную. Заполним только пустые строки без прежней оценки.'),common,
+      helper('Заполнить свободные строки',()=>{
+        const value=common.value.trim(),scale=fields.scale.value
+        if (!scale || !value || (scale!=='any' && gradeTone({value,scale})==='unknown')) {
+          status.textContent='Выбери шкалу и введи подходящую оценку.'
+          return
+        }
+        let count=0
+        for (const input of inputs.values()) {
+          if (input.value.trim() || input.dataset.recorded==='true') continue
+          input.value=value
+          input.oninput()
+          auto.add(input)
+          count++
+        }
+        undo.hidden=!auto.size
+        status.textContent=count?'Заполнено строк · '+count+'. Проверь список.':'Свободных строк нет.'
+      }),undo)
+    form.append(bulk,tray,status,node('small','Пустое поле оставляет прежнюю оценку. Enter переводит к следующему студенту.'),entries,submit)
     content.append(form)
     function hasValues(){return [...inputs.values()].some(input=>input.value.trim())}
     form.onsubmit=async event=>{
