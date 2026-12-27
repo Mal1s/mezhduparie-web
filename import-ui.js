@@ -1,7 +1,7 @@
-import {parseSchedule,suggestOriginal} from './import-parser.js?v=13'
-import {extractFile} from './import-file.js'
+import {parseSchedule,suggestOriginal} from './import-parser.js?v=55'
+import {extractFile} from './import-file.js?v=55'
 
-export function openScheduleImport({content,day,subgroups,lessons,commit,example=''}) {
+export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit,example=''}) {
   content.innerHTML='<form class="import-source"><label>Что добавляем<select name="mode"><option value="add">Новое расписание</option><option value="changes">Замены и отмены</option></select></label><label>Файл расписания<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><details><summary>Вставить текст вручную</summary><label>Текст расписания<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label></details><button class="primary">Получить черновик</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
   const form=content.querySelector('form')
   const draft=content.querySelector('.import-draft')
@@ -72,7 +72,7 @@ export function openScheduleImport({content,day,subgroups,lessons,commit,example
         message.textContent='Текста слишком много. Оставь в поле только нужные страницы или загрузи файл по частям.'
         return
       }
-      const rows=parseSchedule(source.value,form.elements.date.value)
+      const rows=parseSchedule(source.value,form.elements.date.value,weekOne)
       const changes=form.elements.mode.value==='changes'
       if (!rows.length && !changes) {
         source.closest('details').open=true
@@ -111,7 +111,14 @@ export function openScheduleImport({content,day,subgroups,lessons,commit,example
       const fields=document.createElement('fieldset')
       fields.className='import-row'
       fields.innerHTML='<legend></legend><label><span><input type="checkbox" name="take"> Применить строку</span></label><small class="import-original"></small><div class="import-target" hidden><label>Действие<select name="operation"><option value="edit">Изменить пару</option><option value="cancel">Отменить пару</option><option value="add">Добавить новую</option></select></label><label>Дата исходной пары<input name="originalDate" type="date"></label><label>Исходная пара<select name="target"></select></label><p class="import-comparison" aria-live="polite"></p></div><div class="import-values"><label>Название<input name="title" maxlength="80"></label><label>Дата<input name="date" type="date"></label><div class="time-fields"><label>Начало<input name="time" type="time"></label><label>Окончание<input name="endTime" type="time"></label></div><label>Аудитория<input name="room" maxlength="100"></label><label>Подгруппа<select name="subgroup"><option value="">Вся группа</option></select></label></div>'
-      fields.querySelector('legend').textContent='Строка '+(index+1)
+      const week=row.parity==='odd'?'Числитель':row.parity==='even'?'Знаменатель':''
+      fields.querySelector('legend').textContent='Строка '+(index+1)+(week?' · '+week:'')
+      if (week && !weekOne) {
+        const warning=document.createElement('small')
+        warning.textContent='Укажи дату вручную или задай первую нечётную неделю в настройках группы.'
+        fields.querySelector('.import-values').prepend(warning)
+        row.date=''
+      }
       fields.querySelector('.import-original').textContent=row.source
       const input=name=>fields.querySelector('[name="'+name+'"]')
       for (const name of ['title','date','time','endTime','room']) input(name).value=row[name]

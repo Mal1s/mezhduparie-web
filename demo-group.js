@@ -54,8 +54,10 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
   const group={
     id:'demo-group',code:'ИВТ-21',name:people.sample1,institution:'Учебный кампус «Горизонт»',timeZone,
     activity:[{kind:'subject_save',role:'Староста',name:people.sample1,at:now-600000},{kind:'grades',role:'Заместитель',name:people.sample2,at:now-3600000}],
+    weekOne:dayAt(today,-((new Date(today).getUTCDay()+6)%7)),
+    personal:{tasks:[{id:"sample-task",title:"Подготовить доклад",date:date(3),note:"Проверить источники и собрать слайды",done:false}],done:[],read:[]},
     uid:'sample1',items,news:stories.map((item,index)=>({...item,
-      publishedAt:new Date(Date.parse(today+'T12:00:00Z')-(index===stories.length-1?21:1)*86400000).toISOString()})),requests:{sample4:'Соколова Алина Игоревна'},count:Object.keys(people).length,
+      id:"news-"+index,publishedAt:new Date(Date.parse(today+'T12:00:00Z')-(index===stories.length-1?21:1)*86400000).toISOString()})),requests:{sample4:'Соколова Алина Игоревна'},count:Object.keys(people).length,
     invitesOpen:true,
     subgroups:['Подгруппа 1','Подгруппа 2'],subgroup:'Подгруппа 1',studyMembers:people,
     memberSubgroups:{sample1:'Подгруппа 1',sample2:'Подгруппа 1',sample3:'Подгруппа 2',sample5:'Подгруппа 2'},
@@ -112,6 +114,9 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
       sample3:index%2===0?'absent':'present',sample5:index%3===0?'absent':'present'},
     answers:{sample2:{status:'yes'},sample3:{status:'no',comment:'Был на консультации'}}
   }]))
+  const firstToday=items.find(item=>item.kind==='lesson' && item.date===today && !item.cancelled)
+  if (firstToday) group.demoAttendance[firstToday.id]={open:false,polled:true,answer:{status:'yes'},
+    facts:{sample1:'present',sample2:'present'},answers:{sample2:{status:'yes'},sample3:{status:'late'}}}
   const upcoming=items.find(item=>item.kind==='lesson' && item.date===tomorrow && !item.cancelled)
   if (upcoming) group.demoAttendance[upcoming.id]={open:true,polled:true,answer:null,facts:{},
     answers:{sample2:{status:'yes'},sample3:{status:'late',comment:'Подойду к 08:40'}}}

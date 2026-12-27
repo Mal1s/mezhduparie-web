@@ -19,18 +19,46 @@ function explicitDate(line) {
   return [year,month.padStart(2,'0'),day.padStart(2,'0')].join('-')
 }
 
-export function parseSchedule(text,fallbackDate) {
+const weekdays=['понедельник','вторник','среда','четверг','пятница','суббота','воскресенье']
+const dayMs=86400000
+const dayAt=stamp=>new Date(stamp).toISOString().slice(0,10)
+export function weekDate(date,weekOne,parity) {
+  if (!parity || !weekOne || !date) return date
+  const days=(Date.parse(date)-Date.parse(weekOne))/dayMs
+  if (!Number.isFinite(days)) return date
+  const week=Math.floor(days/7)
+  const shift=Math.max(0,-week)
+  const extra=(week+shift)%2===(parity==='odd'?0:1)?0:1
+  return dayAt(Date.parse(date)+(shift+extra)*7*dayMs)
+}
+
+export function parseSchedule(text,fallbackDate,weekOne='') {
   const lines=text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
   const rows=[]
   let date=fallbackDate
   let header
-  for (const source of lines) {
+  let parity=''
+  let weekday=-1
+  const monday=Date.parse(fallbackDate)-((new Date(fallbackDate).getUTCDay()+6)%7)*dayMs
+  for (const original of lines) {
+    const source=original.replace(/(\d)\s*[:：]\s*(\d{2})/g,'$1:$2').replace(/(\d)[OoОо](?=[:.]\d{2})/g,(_,digit)=>digit+'0')
+    const heading=source.toLowerCase().replaceAll('ё','е')
+    const tag=heading.match(/(?:^|[^а-я])(числитель|знаменатель|нечетная|четная)(?=\s|$|[.,:;|])/)
+    if (tag) parity=['числитель','нечетная'].includes(tag[1])?'odd':'even'
+    const day=weekdays.findIndex(d=>heading.includes(d))
+    if (day>=0) weekday=day
+    if (!tag && /^(?:все недели|каждую неделю|еженедельно)/i.test(heading)) {
+      parity=''
+      date=weekday<0?fallbackDate:dayAt(monday+weekday*dayMs)
+    }
+    if (tag || day>=0) date=weekDate(weekday<0?fallbackDate:dayAt(monday+weekday*dayMs),weekOne,parity)
+    const details=parity?{parity}:{}
     const values=cells(source)
     if (header) {
       const get=key=>values[header[key]] || ''
       const title=get('title').slice(0,80)
       const time=get('time')
-      if (title && time) rows.push({date:explicitDate(get('date')) || fallbackDate,
+      if (title && time) rows.push({date:explicitDate(get('date')) || date,...details,
         time:normalizeTime(time),endTime:normalizeTime(get('endTime')),title,room:get('room').slice(0,100),source})
       continue
     }
@@ -46,6 +74,11 @@ export function parseSchedule(text,fallbackDate) {
     const matches=[...withoutDate.matchAll(new RegExp(clock,'g'))]
     const cancellation=/\b(?:cancelled|canceled)\b|(?:^|[^а-яё])отмен(?:а|ено|ена|ены|яется)(?:$|[^а-яё])/i.test(source)
     if (!matches.length) {
+      const previous=rows.at(-1)
+      if (previous && !previous.title && !foundDate && !tag && day<0 && !cancellation && source.length<=80) {
+        previous.title=source
+        previous.source+=' '+source
+      }
       if (cancellation) rows.push({date,time:'',endTime:'',title:'',room:'',source,cancellation})
       continue
     }
@@ -53,12 +86,12 @@ export function parseSchedule(text,fallbackDate) {
     const second=matches[1]
     const hasEnd=second && /^[\s|;,\-–—−]+$/.test(withoutDate.slice(first.index+first[0].length,second.index))
     const last=hasEnd ? second : first
-    const rest=withoutDate.slice(last.index+last[0].length).replace(/^[\s|;,]+/,'').trim()
+    const rest=withoutDate.slice(last.index+last[0].length).replace(/(?:числитель|знаменатель|неч[её]тная|ч[её]тная)(?:\s+неделя)?/gi,'').replace(/^[\s|;,]+/,'').trim()
     const roomMatch=rest.match(/(?:^|\s)(?:аудитория|ауд\.?|каб\.?|кабинет|room)\s+.+$/i)
     const parts=rest.split(/\t+|\s*[;,|]\s*/)
     const title=(roomMatch ? rest.slice(0,roomMatch.index) : parts[0]).trim().slice(0,80)
     const room=(roomMatch ? roomMatch[0].trim() : parts[1] || '').slice(0,100)
-    rows.push({date,time:normalizeTime(first[0]),endTime:hasEnd?normalizeTime(second[0]):'',title,room,source,
+    rows.push({date,...details,time:normalizeTime(first[0]),endTime:hasEnd?normalizeTime(second[0]):'',title,room,source,
       ...(cancellation ? {cancellation} : {})})
   }
   return rows

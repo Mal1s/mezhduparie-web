@@ -1,13 +1,14 @@
+import {planner,dailyPanel} from './daily-ui.js?v=55'
 import {examEvents} from './study-tools.js?v=54'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js?v=54'
-import {openScheduleImport} from './import-ui.js?v=54'
+import {openScheduleImport} from './import-ui.js?v=55'
 import {showStudy} from './study-ui.js?v=54'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
 import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=54'
-import {showLeaderMail} from './leader-mail-ui.js?v=54'
+import {showLeaderMail} from './leader-mail-ui.js?v=55'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp} from './next-up.js?v=28'
@@ -16,7 +17,7 @@ import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recor
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=54'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
 import {prepareLessonChange} from './quick-lesson.js?v=54'
-import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=54'
+import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=55'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -151,6 +152,16 @@ function badge(text,style='') {
   element.className='badge '+style
   return element
 }
+function icon(button,name) {
+  const img=node('img','')
+  img.src='./'+name+'.png'
+  img.alt=''
+  img.width=24
+  img.height=24
+  button.classList.add('icon-action')
+  button.prepend(img)
+  return button
+}
 function newsCard(item) {
   const card=node('article','')
   card.className='row news-card'+(item.urgent && recentNews(item)?' urgent-card':'')
@@ -167,6 +178,19 @@ function newsCard(item) {
   if (event) {
     const label=event.cancelled?'Дедлайн отменён':'Сдать · '+dateLabel(event.date)+' в '+event.time
     card.append(action(label,()=>openCalendarDay(event.date)))
+  }
+  if (item.type==='homework') {
+    const done=group.personal.done.includes(item.id)
+    const toggle=action(done?'✓ Выполнено · вернуть':'Отметить выполненным',async()=>{
+      toggle.disabled=true
+      try {
+        await savePersonal('homework_done',{id:item.id,done:!done})
+        if(toggle.isConnected) toggle.replaceWith(newsCard(item).lastElementChild)
+        render()
+      } catch { /* savePersonal already shows the error. */ }
+      finally {toggle.disabled=false}
+    })
+    card.append(toggle)
   }
   return card
 }
@@ -249,8 +273,8 @@ function askForTelegramMessages() {
 function renderAlerts() {
   const inbox=el('urgentInbox')
   inbox.replaceChildren()
-  const last=Number(preference(accountKey()+':news-seen') || 0)
-  const urgent=visibleBoardNews().filter(item=>item.urgent && recentNews(item) && newsStamp(item)>last)
+  const read=new Set(group.personal.read)
+  const urgent=visibleBoardNews().filter(item=>item.urgent && recentNews(item) && !read.has('n'+item.id+item.publishedAt))
   inbox.hidden=!urgent.length || view==='news'
   if (!inbox.hidden) {
     const detail=node('div','')
@@ -311,10 +335,15 @@ function render() {
   for (const section of ['schedule','calendar','news'])
     el(section+'Tab').setAttribute('aria-pressed',String(section===view))
   el('workspace').hidden=!editable
+  el('daily').hidden=!group.manager
+  el('planner').hidden=group.manager
+  el('planner').onclick=()=>openPlanner()
+  el('daily').onclick=()=>openDaily()
   el('examples').hidden=!demo
   const pendingCount=canReviewApplications()?Object.keys(group.requests).length:0
   el('applicationsShortcut').hidden=!pendingCount
   el('applicationsShortcut').textContent='Заявки · '+pendingCount
+  group.personal ??= {read:[],tasks:[],done:[]}
   renderAlerts()
   el('add').hidden=view==='news' ? !canPublish : !editable
   el('add').textContent={schedule:'＋ Добавить пару',calendar:'＋ Событие',news:'＋ Объявление'}[view]
@@ -343,8 +372,7 @@ function render() {
     if (!news.length) list.append(node('p',newsArchived?'В архиве пока ничего нет.':'За последние 14 дней объявлений нет.'))
     for (const item of news) list.append(newsCard(item))
     if (!newsArchived && news.length) {
-      const newest=Math.max(...news.map(newsStamp))
-      if (newest>Number(preference(accountKey()+':news-seen') || 0)) preference(accountKey()+':news-seen',String(newest))
+      rememberRead(news.map(n=>'n'+n.id+n.publishedAt))
       renderAlerts()
     }
     return
@@ -1385,6 +1413,7 @@ function workspacePanel(back=mainMenu) {
     ['Добавить пару','Выбранный день · '+dateLabel(selected),()=>{view='schedule';editor({},here)}],
     ['Импорт и копирование','Загрузить файл или повторить расписание',()=>scheduleWork(here)]
   ]
+  if (group.manager) quick.unshift(['Пульт на сегодня','Опросы, журнал, заявки и письма',()=>openDaily(here)])
   if (group.manager) quick.push(['Объявление','Сообщить группе или поставить срок',()=>newsEditor(null,here)])
   taskGroup(content,'Быстрые действия',quick)
   if (group.manager) {
@@ -1489,7 +1518,7 @@ function mainMenu() {
   if (group.owner) study.append(action('Учебные долги',openFollowups))
   const groupLinks=node('div','')
   groupLinks.className='menu-links'
-  groupLinks.append(action('Центр уведомлений',()=>center(mainMenu)),
+  groupLinks.append(icon(action('Мои задачи',()=>openPlanner(mainMenu)),'planner'),icon(action('Центр уведомлений',()=>center(mainMenu)),'bell'),
     action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
   if (group.canEdit) groupLinks.prepend(action('Рабочий стол',()=>workspacePanel()))
   if (group.manager) groupLinks.append(action('Управление группой',manage))
@@ -1598,6 +1627,56 @@ function openActivity(back) {
   if(rows.length) {page.append(filter,list);filter.onchange()}
 }
 
+async function savePersonal(command,fields) {
+  const current=group
+  try {
+    if (demo) {
+      const personal=group.personal
+      const task=personal.tasks.find(t=>t.id===fields.id)
+      if (command==='task_add') personal.tasks.unshift({...fields,id:crypto.randomUUID(),done:false})
+      if (command==='task_edit') Object.assign(task,fields)
+      if (command==='task_delete') personal.tasks=personal.tasks.filter(t=>t!==task)
+      if (command==='task_done') task.done=fields.done
+      if (command==='homework_done') {
+        personal.done=personal.done.filter(id=>id!==fields.id)
+        if (fields.done) personal.done.push(fields.id)
+      }
+      if (command==='personal_read') personal.read=[...new Set([...fields.ids,...personal.read])].slice(0,1500)
+    } else {
+      const saved=await request(command,fields)
+      if (!demo && group?.id===current.id && saved.version>=group.version) group=saved
+    }
+    renderAlerts()
+  } catch(error) {
+    notice(error.message)
+    throw error
+  }
+}
+function rememberRead(ids) {
+  const known=new Set(group.personal.read)
+  const fresh=ids.filter(id=>!known.has(id)).slice(0,1500)
+  if (fresh.length) void savePersonal('personal_read',{ids:fresh}).catch(()=>{})
+}
+function openPlanner(back=mainMenu) {
+  planner({show:academicScreen('profile'),node,action,group:()=>group,save:savePersonal,back,news:visibleBoardNews,dateLabel,today})
+}
+function openDaily(back=mainMenu) {
+  if (!group.manager) return
+  dailyPanel({show:workScreen,node,action,back,applications:applicationInbox,letters:here=>openLeaderMail(undefined,here),
+    openLesson:(lesson,here)=>openAttendance(here).pair(lesson,here),
+    async load() {
+      if (!demo) return (await request('daily_panel')).panel
+      const lessons=group.items.filter(i=>i.kind==='lesson' && i.date===today && !i.cancelled)
+        .sort((a,b)=>a.time.localeCompare(b.time)).map(item=>{
+          const report=demoAttendance('attendance_get',{lessonId:item.id},group,today).attendance
+          return {...item,polled:report.polled,open:report.open,missing:report.students.filter(s=>!s.answer).map(s=>s.name),
+            unmarked:report.students.filter(s=>!s.fact).length}
+        })
+      const panel={lessons,requests:Object.keys(group.requests).length}
+      if (group.owner) panel.letters=group.demoMail.filter(m=>!m.readAt && !m.reply).length
+      return panel
+    }})
+}
 function center(back=mainMenu) {
   const page=academicScreen('profile')('Центр уведомлений',back)
   const here=()=>center(back)
@@ -1608,21 +1687,20 @@ function center(back=mainMenu) {
   const upcoming=examEvents(group,today).filter(e=>e.date>=today)
   const notices=visibleBoardNews().filter(recentNews)
   const events=visibleBoardItems().filter(i=>i.kind==='event' && !i.cancelled && i.date>=today)
-  const key=accountKey()+':center-read'
-  const read=new Set((preference(key)||'').split('|').filter(Boolean))
+  const read=new Set(group.personal.read)
   const feed=[
     ...notices.map(n=>({id:'n'+n.id+n.publishedAt,category:'Новости',type:n.urgent?'Срочно':newsTypes[n.type] || 'Объявление',label:n.title,detail:dateLabel(n.publishedAt),open:()=>{
       const detail=academicScreen('profile')('Объявление',here)
       detail.append(newsCard(n))
     }})),
     ...[...events,...upcoming].sort((a,b)=>a.date.localeCompare(b.date)).map(e=>({
-      id:'e'+encodeURIComponent(e.id)+e.date+e.time,category:'Календарь',type:e.exam?'Аттестация':'Событие',label:e.title,
+      id:'e'+e.id+e.date+e.time,category:'Календарь',type:e.exam?'Аттестация':'Событие',label:e.title,
       detail:dateLabel(e.date)+' · '+(e.time || e.room),open:()=>openCalendarDay(e.date)})),
     ...(group.study || []).filter(t=>!t.closedAt).flatMap(t=>t.grades.filter(g=>g.student===group.uid).map(g=>({
-      id:'g'+t.id+'-'+g.recordedAt+'-'+t.grades.indexOf(g),category:'Оценки',type:g.subject,
+      id:'g'+JSON.stringify([t.id,g.title,g.subject,g.value,g.recordedAt]),category:'Оценки',type:g.subject,
       label:g.title+' · '+g.value,detail:'Открыть предмет',open:()=>openStudy({courseTitle:g.subject,back:here})})))
   ]
-  const remember=()=>preference(key,feed.filter(r=>read.has(r.id)).map(r=>r.id).slice(0,1500).join('|'))
+  const remember=()=>rememberRead(feed.filter(r=>read.has(r.id)).map(r=>r.id))
   const mark=action('Прочитать все',()=>{for(const r of feed) read.add(r.id);remember();draw('Все')})
   const filters=['Все','Новости','Календарь','Оценки']
   function draw(name) {
@@ -1670,15 +1748,20 @@ function openProfile(back=mainMenu) {
     action('Мои уведомления',()=>notificationSettings(returnTo)))
   const quick=node('div','')
   quick.className='work-grid'
-  quick.append(action('Центр уведомлений',()=>center(returnTo)),action('Как пользоваться',()=>openGuide(returnTo)))
+  quick.append(icon(action('Мои задачи',()=>openPlanner(returnTo)),'planner'),icon(action('Центр уведомлений',()=>center(returnTo)),'bell'),action('Как пользоваться',()=>openGuide(returnTo)))
   const theme=action('',()=>{el('theme').click();paintTheme()})
   function paintTheme(){theme.textContent=document.documentElement.dataset.theme==='dark'?'Включить светлую тему':'Включить тёмную тему'}
   paintTheme()
   quick.append(theme,action('Изменить ФИО',()=>editProfileName(returnTo)))
+  const credits=node('a','Иконки · Tama Design на Flaticon')
+  credits.href='https://www.flaticon.com/authors/tama-design'
+  credits.target='_blank'
+  credits.rel='noopener noreferrer'
+  credits.className='icon-credit'
   content.append(identity,info,quick,node('h3','Учёба и подписки'),links)
   const journal=gradebookLink(group.gradebookUrl)
   if (journal) content.append(journal)
-  content.append(supportLink(),action('Участие и данные',()=>accountSettings(returnTo)))
+  content.append(supportLink(),action('Участие и данные',()=>accountSettings(returnTo)),credits)
 }
 function accountSettings(back) {
   const content=show('Участие и данные',back)
@@ -1983,6 +2066,7 @@ function openLeaderMail(topic,back=mainMenu) {
       const items=group.demoMail ??= []
       if (command==='leader_mail_send') items.unshift({id:fields.id,topic:fields.topic,student:group.uid,
         body:fields.message.trim(),at:Date.now(),name:group.name})
+      if (command==='leader_mail_read') items.find(item=>item.id===fields.id).readAt=Date.now()
       if (command==='leader_mail_reply') {
         const target=items.find(item=>item.id===fields.id)
         if (target) target.reply={body:fields.message.trim(),at:Date.now()}
@@ -2414,7 +2498,7 @@ function openScheduleCopy(week,back) {
   }
 }
 function scheduleImport(back,onSaved) { return openScheduleImport({
-  content:workScreen('Импорт расписания',back),day:selected,subgroups:group.subgroups || [],
+  content:workScreen('Импорт расписания',back),day:selected,weekOne:group.weekOne,subgroups:group.subgroups || [],
   example:demo?'19:00–20:30 Проектная практика ауд. 101\n20:40–21:25 Консультация ауд. 204':'',
   lessons:group.items.filter(item=>item.kind==='lesson'),
   async commit(rows,notify) {
@@ -2471,6 +2555,8 @@ async function start() {
       loading=false
       render()
       if (group && !group.pending && !loadIssue) {
+        if (launchScreen==='daily' && group.manager) openDaily(mainMenu)
+        if (launchScreen==='planner') openPlanner(mainMenu)
         if (launchScreen==='workspace' && group.canEdit) workspacePanel(mainMenu)
         if (launchScreen==='import' && group.canEdit) scheduleImport(mainMenu)
         if (launchScreen==='journal' && group.manager) openAttendance(mainMenu).report({period:'month',roster:true})

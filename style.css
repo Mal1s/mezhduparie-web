@@ -1318,3 +1318,19 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #content .followup-open button:first-of-type {color:var(--on-accent);background:var(--accent)}
 #content .followup-open button:last-of-type {color:var(--ink);background:var(--surface);border:1px solid var(--border)}
 #content .quick-lesson-form button.primary {position:sticky;bottom:0}
+
+#content .icon-action {display:flex;align-items:center;justify-content:center;gap:10px;min-height:50px}
+.icon-action img {background:#fff;border-radius:9px;padding:4px;width:32px;height:32px}
+.icon-credit {color:var(--muted);font-size:.8rem;text-align:center;padding:12px}
+#content .planner-card {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border:1px solid var(--border);background:var(--surface);padding:16px;border-radius:16px;overflow-wrap:anywhere}
+.planner-card p {margin:0;white-space:pre-wrap;line-height:1.55}
+.planner-card strong {font-size:1.1rem}
+.planner-card summary {cursor:pointer;padding:12px 0;color:var(--accent);font-weight:650}
+.planner-card details p {padding:8px 0;border-top:1px solid var(--border)}
+#content .planner-card button {min-height:46px;color:var(--accent);background:var(--accent-soft);border-color:var(--border)}
+#content .planner-card button:focus-visible,.icon-credit:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+#content .planner-card button:disabled {opacity:.55}
+@media (hover:hover) {#content .planner-card button:hover {border-color:var(--accent)}}
+.group-actions #daily,.group-actions #planner {flex:1 1 auto;min-height:46px;color:var(--accent);font-weight:700}
+.demo-board .group-actions #daily,.demo-board .group-actions #planner {grid-column:1/-1}
+#content .planner-card .work-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}

@@ -13,19 +13,27 @@ async function createReader(progress) {
   })
 }
 
-function pdfLines(content) {
+export function pdfLines(content) {
+  const tokens=content.items.filter(t=>t.str?.trim() && t.transform)
+    .sort((a,b)=>b.transform[5]-a.transform[5] || a.transform[4]-b.transform[4])
   const rows=[]
   let current
-  for (const token of content.items) {
-    if (!token.str?.trim() || !token.transform) continue
+  for (const token of tokens) {
     const [, , , , left,top]=token.transform
     if (!current || Math.abs(current.top-top)>3) {
-      current={top,parts:[],right:left}
+      current={top,parts:[],right:left,tokens:[]}
       rows.push(current)
     }
-    const gap=left-current.right
-    current.parts.push(current.parts.length && gap>18 ? '\t' : current.parts.length ? ' ' : '', token.str.trim())
-    current.right=left+token.width
+    current.tokens.push(token)
+  }
+  for (const row of rows) {
+    current=row
+    for (const token of row.tokens.sort((a,b)=>a.transform[4]-b.transform[4])) {
+      const left=token.transform[4]
+      const gap=left-current.right
+      current.parts.push(current.parts.length && gap>18 ? '\t' : current.parts.length ? ' ' : '', token.str.trim())
+      current.right=left+token.width
+    }
   }
   return rows.map(row=>row.parts.join('')).join('\n')
 }
@@ -44,7 +52,7 @@ async function extractPdf(file,progress) {
       progress('Читаем страницу '+i+' из '+doc.numPages)
       const page=await doc.getPage(i)
       const text=pdfLines(await page.getTextContent())
-      if (text.trim().length>=16) {
+      if (/\d{1,2}\s*[:.]\s*\d{2}/.test(text)) {
         pages.push(text)
         continue
       }
@@ -83,6 +91,20 @@ export async function extractFile(file,progress) {
   progress('Загружаем распознавание фото')
   const reader=await createReader(progress)
   try {
+    const image=await createImageBitmap(file)
+    const scale=Math.min(2,2200/Math.max(image.width,image.height))
+    const canvas=document.createElement('canvas')
+    canvas.width=Math.max(1,Math.round(image.width*scale))
+    canvas.height=Math.max(1,Math.round(image.height*scale))
+    const ctx=canvas.getContext('2d')
+    ctx.fillStyle='white'
+    ctx.fillRect(0,0,canvas.width,canvas.height)
+    ctx.filter='grayscale(1) contrast(1.45)'
+    ctx.drawImage(image,0,0,canvas.width,canvas.height)
+    image.close()
+    const result=(await reader.recognize(canvas)).data.text
+    if (/\d{1,2}\s*[:.]\s*\d{2}/.test(result)) return result
+    progress('Пробуем распознать исходное фото')
     return (await reader.recognize(file)).data.text
   } finally {
     await reader.terminate()

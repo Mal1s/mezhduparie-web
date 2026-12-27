@@ -26,6 +26,9 @@ export async function showLeaderMail({show,node,action,request,notice,back,topic
       list.className='study-list'
       for (const item of mail.items) {
         const button=action('',()=>{
+          if (mail.inbox && !item.readAt && !item.reply) {
+            request('leader_mail_read',{id:item.id}).then(()=>{item.readAt=Date.now()}).catch(error=>notice(error.message))
+          }
           show(topics[item.topic] || 'Письмо',()=>paint(mail))
           const thread=node('article','')
           thread.className='mail-thread'
@@ -40,7 +43,7 @@ export async function showLeaderMail({show,node,action,request,notice,back,topic
           else content.append(node('small','Письмо отправлено. Здесь появится ответ старосты.'))
         })
         button.className='mail-preview'
-        const state=node('b',item.reply?'Есть ответ':'Ждёт ответа')
+        const state=node('b',item.reply?'Есть ответ':mail.inbox && !item.readAt?'Новое':'Ждёт ответа')
         state.className=item.reply?'answered':'waiting'
         button.append(node('strong',topics[item.topic] || 'Другое'),state,node('span',item.body),
           node('small',[item.name,shortDate(item.at)].filter(Boolean).join(' · ')))
