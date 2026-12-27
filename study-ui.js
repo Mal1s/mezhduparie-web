@@ -1,26 +1,16 @@
 import {gradePdfControls} from './grade-pdf.js?v=32'
-import {openGradeGrid} from './grade-grid.js?v=19'
-import {gradeProgress,gradeSummary} from './grade-progress.js?v=48'
+import {openGradeGrid} from './grade-grid.js?v=49'
+import {gradeProgress,gradeSummary,gradeTone,scoreTone} from './grade-progress.js?v=49'
 
 const date = value=>new Date(value).toLocaleDateString('ru')
 const formatNumber=value=>new Intl.NumberFormat('ru',{maximumFractionDigits:2}).format(value)
 const subjectKey=value=>value.normalize('NFKC').replace(/\s+/gu,' ').trim().toLocaleLowerCase('ru')
 
-function gradeTone(grade) {
-  const mark=grade.value.toLocaleLowerCase('ru').replaceAll('ё','е')
-  if (mark==='зачет') return 'grade-positive'
-  if (mark==='незачет') return 'grade-negative'
-  if (!['5','10','100'].includes(grade.scale)) return ''
-  const ratio=Number(mark.replace(',','.'))/Number(grade.scale)
-  return ratio>=.8?'grade-positive':ratio>=.5?'grade-middle':'grade-negative'
-}
-
 export function sameScaleAverage(entries) {
   const marks=entries.filter(entry=>entry.kind!=='result')
-  if (marks.length<2 || !['5','10','100'].includes(marks[0].scale) ||
-      !marks.every(mark=>mark.scale===marks[0].scale && /^\d+(?:[.,]\d+)?$/.test(mark.value))) return null
-  const average=marks.reduce((total,row)=>total+Number(row.value.replace(',','.')),0)/marks.length
-  return new Intl.NumberFormat('ru',{maximumFractionDigits:2}).format(average)+' из '+marks[0].scale
+  const [summary]=gradeSummary(marks)
+  if (marks.length<2 || summary?.total!==marks.length) return null
+  return formatNumber(summary.average)+' из '+summary.scale
 }
 
 export function personalStudy(snapshot) {
@@ -199,6 +189,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         const {average,scale}=averages[0]
         const ring=node('div','')
         ring.className='score-ring'
+        ring.dataset.level=scoreTone(average,Number(scale))
         ring.style.setProperty('--score',100*average/Number(scale)+'%')
         ring.append(node('strong',formatNumber(average)+' / '+scale),node('small','Средний балл'))
         overview.prepend(ring)
@@ -206,7 +197,11 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
         const byScale=node('div','')
         byScale.className='grade-scales'
         byScale.append(node('strong','Средний балл по шкалам'))
-        for (const {average,scale} of averages) byScale.append(node('span',formatNumber(average)+' из '+scale))
+        for (const {average,scale} of averages) {
+          const score=node('span',formatNumber(average)+' из '+scale)
+          score.dataset.level=scoreTone(average,Number(scale))
+          byScale.append(score)
+        }
         overview.prepend(byScale)
       }
       const shownRules=new Set()
@@ -238,7 +233,11 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           if (scales.length) {
             const headline=node('div','')
             headline.className='subject-average'
-            for (const {average,scale} of scales) headline.append(node('strong','Средний балл · '+formatNumber(average)+' из '+scale))
+            for (const {average,scale} of scales) {
+              const score=node('strong','Средний балл · '+formatNumber(average)+' из '+scale)
+              score.dataset.level=scoreTone(average,Number(scale))
+              headline.append(score)
+            }
             detail.append(headline)
           }
           if (individual && scales.length && !selectedFilters.work) {
@@ -251,7 +250,8 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
             const item=node('div','')
             item.className='grade-line'+(entry.kind==='result'?' grade-final':'')
             const mark=node('strong',entry.value)
-            mark.className='badge grade-value '+gradeTone(entry)
+            mark.className='badge grade-value'
+            mark.dataset.level=gradeTone(entry)
             const description=node('div','')
             description.append(node('strong',entry.title))
             const meta=[current.studyMembers?.[entry.student],entry.recordedAt && date(entry.recordedAt),
@@ -271,12 +271,15 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           individual && entries.length===1?entries[0].value:'›'
         route.append(title,summary)
         if (scales.length===1) {
+          summary.dataset.level=scoreTone(scales[0].average,Number(scales[0].scale))
           const bar=node('span','')
+          bar.dataset.level=summary.dataset.level
           bar.className='score-track'
           bar.style.setProperty('--score',100*scales[0].average/Number(scales[0].scale)+'%')
           bar.setAttribute('aria-hidden','true')
           route.append(bar)
         }
+        if (!scales.length && individual && entries.length===1) summary.dataset.level=gradeTone(entries[0])
         const metadata=['Оценки · '+entries.length]
         if (individual && latest && entries.length>1) metadata.push('Последняя · '+latest.value)
         if (rule) metadata.push('Условия автомата')
@@ -336,7 +339,9 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       }
       const number=new Intl.NumberFormat('ru',{maximumFractionDigits:2})
       const day=new Intl.DateTimeFormat('ru',{dateStyle:'medium',timeZone:current.timeZone || undefined})
-      section.append(node('p','Среднее · '+number.format(series.average)+' из '+series.scale+' · Работ: '+series.total))
+      const summary=node('p','Среднее · '+number.format(series.average)+' из '+series.scale+' · Работ: '+series.total)
+      summary.dataset.level=scoreTone(series.average,Number(series.scale))
+      section.append(summary)
       if (!series.dated.length) section.append(node('small','У этих оценок нет даты записи.'))
       else {
         const bars=node('div','')
@@ -354,10 +359,12 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           })
           point.setAttribute('aria-label',label)
           point.setAttribute('aria-pressed','false')
+          point.dataset.level=gradeTone(mark)
           point.style.setProperty('--score',100*mark.value/Number(series.scale)+'%')
           bars.append(point)
           const row=node('li','')
           const score=node('strong',number.format(mark.value)+' из '+series.scale)
+          row.dataset.level=gradeTone(mark)
           const meter=node('meter','')
           meter.min=0
           meter.max=Number(series.scale)

@@ -1,4 +1,5 @@
 import {saveFile} from './save-file.js?v=32'
+import {scoreTone} from './grade-progress.js?v=49'
 
 const answerLabels={yes:'Буду',late:'Опоздаю',no:'Не буду'}
 const factLabels={present:'На паре',late:'Опоздал(а)',absent:'Отсутствовал(а)',excused:'Уважительная причина'}
@@ -10,9 +11,8 @@ export function attendanceRate({present,late,absent}) {
   const recorded=present+late+absent
   if (!recorded) return {rate:null,tone:'unknown',recorded}
   const attended=present+late
-  const rate=attended===recorded?100:attended?Math.max(1,Math.min(99,Math.round(100*attended/recorded))):0
-  const tone=rate===100?'full':rate>=75?'high':rate>=60?'yellow':rate>=40?'medium':rate>0?'low':'zero'
-  return {rate,tone,recorded}
+  const rate=Math.floor(100*attended/recorded)
+  return {rate,tone:scoreTone(rate),recorded}
 }
 
 export function attendanceCsv(report) {
@@ -177,7 +177,15 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       hero.append(summary)
       const explanation=node('details','')
       explanation.className='rate-rule'
-      explanation.append(node('summary','Как считается процент'),node('p','Опоздание считается посещением. Уважительные причины и пары без отметки исключаются из расчёта.'))
+      explanation.append(node('summary','Как считается процент'),node('p','Посещения и опоздания делим на сумму посещений, опозданий и пропусков. Уважительные причины и пары без отметки исключаем. Процент округляем вниз.'))
+      const legend=node('div','')
+      legend.className='score-legend'
+      for (const [level,label] of [['low','До 60%'],['medium','60–79%'],['high','80–89%'],['full','90–100%']]) {
+        const item=node('strong',label)
+        item.dataset.level=level
+        legend.append(item)
+      }
+      explanation.append(legend)
       content.append(explanation)
       if (!value.manager) drawPersonal(content,value,change,hero)
       if (value.rows.length) {
@@ -200,7 +208,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           head.append(heading)
           const body=node('tbody','')
           for (const row of value.rows) {
-            const tr=node('tr',''), rate=attendanceRate(row).rate
+            const tr=node('tr',''), {rate,tone}=attendanceRate(row)
             const name=node('th',row.name)
             name.scope='row'
             tr.append(name)
@@ -208,6 +216,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
             for (const [index,cell] of values.entries()) {
               const td=node('td',String(cell))
               td.dataset.label=columns[index+1]
+              if (index===values.length-1) td.dataset.level=tone
               tr.append(td)
             }
             body.append(tr)
@@ -251,6 +260,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       tabs.children[1].focus({preventScroll:true})
     })
     shortcut.className=circle.className
+    shortcut.dataset.level=circle.dataset.level
     shortcut.style.cssText=circle.style.cssText
     shortcut.setAttribute('aria-label','Посещаемость '+circle.textContent+' · Показать по датам')
     circle.replaceWith(shortcut)
@@ -349,8 +359,10 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
     const card=node('div','')
     card.className='attendance-rate'
     const circle=node('span',rate===null?'—':rate+'%')
-    circle.className='attendance-ring '+tone
+    circle.className='attendance-ring'
+    circle.dataset.level=tone
     circle.style.setProperty('--arc',(rate || 0)+'%')
+    if (rate===0) circle.style.background='var(--level-line)'
     const words=node('span','')
     words.append(node('strong',title),node('small',recorded?
       'Посещено '+(totals.present+totals.late)+' из '+recorded:'Пока нет отметок для расчёта'))
@@ -507,56 +519,47 @@ export function demoAttendance(action,fields,group,today) {
         start.setUTCDate(start.getUTCDate()-7)
       }
     }
-    const scale=period==='sample-term'?5:['month','lastMonth'].includes(period)?4:period==='lastWeek'?2:1
     const from=start.toISOString().slice(0,10)
     const to=end.toISOString().slice(0,10)
-    const seed=[
-      {present:6,late:1,absent:0,excused:1,unmarked:1},
-      {present:7,late:1,absent:1,excused:0,unmarked:0},
-      {present:5,late:1,absent:2,excused:0,unmarked:1}
-    ]
-    const rows=roster.map(({id,name},index)=>({id,name,
-      ...Object.fromEntries(Object.entries(seed[index%seed.length]).map(([mark,value])=>[mark,value*scale]))}))
     const manager=canManage && fields.personal!==true
-    const selected=manager?rows:[rows[0]]
-    const people=fields.subgroup==='Подгруппа 1'?selected.slice(0,2):fields.subgroup==='Подгруппа 2'?selected.slice(-1):selected
-    const filtered=fields.subject?people.map(row=>({...row,late:0,absent:Math.min(row.absent,1),present:Math.min(row.present,3)})):people
-    const subjects=[
-      {title:'Информатика',present:3*scale,late:1*scale,absent:0,excused:1*scale,unmarked:0},
-      {title:'Математика',present:2*scale,late:0,absent:2*scale,excused:0,unmarked:scale}
-    ]
+    const subject=fields.subject || ''
+    const subgroup=manager?fields.subgroup || '':''
+    const blank=()=>({present:0,late:0,absent:0,excused:0,unmarked:0})
+    const rows=roster.map(person=>({...person,...blank()}))
+    const bySubject=new Map()
     const journal=[]
-    let markedLessons=0
-    for (const lesson of group.items || []) {
-      if (lesson.cancelled || !canSee(lesson) || lesson.date<from || lesson.date>to) continue
-      const facts=examples[lesson.id]?.facts
-      if (!facts || !Object.values(facts).some(Boolean)) continue
-      const status=facts.sample1
-      if (status || manager) {
-        let subject=subjects.find(row=>row.title===lesson.title)
-        if (!subject) {
-          subject={title:lesson.title,present:0,late:0,absent:0,excused:0,unmarked:0}
-          subjects.push(subject)
+    const lessons=(group.items || []).filter(item=>item.kind==='lesson' && !item.cancelled && canSee(item))
+    const subjects=[...new Set(lessons.map(item=>item.title))].sort((a,b)=>a.localeCompare(b,'ru'))
+    let lessonCount=0
+    for (const lesson of lessons) {
+      if (lesson.date<from || lesson.date>to || subject && lesson.title!==subject) continue
+      const facts=examples[lesson.id]?.facts || {}
+      if (lesson.date===today && !Object.keys(facts).length && now<today+' '+(lesson.endTime || lesson.time)) continue
+      const eligible=rows.filter(row=>{
+        if (!manager && row.id!=='sample1') return false
+        const memberGroup=group.memberSubgroups?.[row.id] || group.subgroup || ''
+        return (!lesson.subgroup || lesson.subgroup===memberGroup) && (!subgroup || subgroup===memberGroup)
+      })
+      if (!eligible.length) continue
+      lessonCount++
+      for (const row of eligible) {
+        const status=Object.hasOwn(factLabels,facts[row.id])?facts[row.id]:'unmarked'
+        row[status]++
+        if (!manager) {
+          if (!bySubject.has(lesson.title)) bySubject.set(lesson.title,{title:lesson.title,...blank()})
+          bySubject.get(lesson.title)[status]++
+          journal.push({title:lesson.title,date:lesson.date,time:lesson.time,status})
         }
-        if (status) subject[status]++
       }
-      if (fields.subject && lesson.title!==fields.subject) continue
-      markedLessons++
-      if (manager) for (const row of filtered) {
-        const mark=facts[row.id]
-        if (mark) row[mark]++
-      }
-      else if (status) journal.push({title:lesson.title,date:lesson.date,time:lesson.time,status})
     }
-    const breakdown=subjects.filter(row=>!fields.subject || row.title===fields.subject)
-    const records=manager?filtered:breakdown
-    const totals=Object.fromEntries(Object.keys(reportLabels).map(key=>[key,records.reduce((sum,row)=>sum+row[key],0)]))
-    return {attendance:{from,to,period,today,
-      lessons:manager?(fields.subject?3:9*scale)+markedLessons:Object.values(totals).reduce((a,b)=>a+b,0),
-      subjects:subjects.map(row=>row.title),subgroups:manager?['Подгруппа 1','Подгруппа 2']:[],
-      subject:fields.subject || '',subgroup:fields.subgroup || '',
-      terms:[{id:'sample-term',name:'Прошлый семестр',closed:true}],totals,manager,rows:manager?filtered:[],
-      breakdown:manager?[]:breakdown,journal:manager?[]:journal.reverse()}}
+    const totals=blank()
+    for (const row of rows) for (const key of Object.keys(totals)) totals[key]+=row[key]
+    return {attendance:{from,to,period,today,lessons:lessonCount,subjects,subgroups:manager?group.subgroups || []:[],
+      subject,subgroup,terms:[{id:'sample-term',name:'Прошлый семестр',closed:true}],totals,manager,
+      rows:manager?rows.filter(row=>Object.keys(totals).some(key=>row[key])):[],
+      breakdown:[...bySubject.values()].sort((a,b)=>a.title.localeCompare(b.title,'ru')),
+      journal:journal.sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)).slice(0,60),
+      journalTruncated:journal.length>60}}
   }
   if (!fields.lessonId) return {attendance:{manager:canManage,automatic,lessons:group.items
     .filter(item=>canSee(item) && item.kind==='lesson' && (item.date===today || examples[item.id]?.polled))

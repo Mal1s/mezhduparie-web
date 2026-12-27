@@ -57,6 +57,7 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
       publishedAt:new Date(Date.parse(today+'T12:00:00Z')-(index===stories.length-1?21:1)*86400000).toISOString()})),requests:{sample4:'Соколова Алина Игоревна'},count:Object.keys(people).length,
     invitesOpen:true,
     subgroups:['Подгруппа 1','Подгруппа 2'],subgroup:'Подгруппа 1',studyMembers:people,
+    memberSubgroups:{sample1:'Подгруппа 1',sample2:'Подгруппа 1',sample3:'Подгруппа 2',sample5:'Подгруппа 2'},
     alerts:true,deadlineAlerts:true,attendanceAlerts:true,
     copyBatch:{id:'demo-copy-batch',items:[{...copied}],to:copyDate,week:false},
     demoImports:{last:{before:[],after:[{...imported}]}},
@@ -87,6 +88,8 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
             {history:[{at:Date.parse(date(-5)),from:'8',to:'9'}]}),
           grade('sample1','Линейная алгебра','Самостоятельная № 2','8','10',-3),
           grade('sample1','История','Устный ответ','5','5',-1),
+          grade('sample1','Английский язык','Чтение','3','5',-2),
+          grade('sample1','Экономика','Тест','2','5',-3),
           grade('sample1','Информатика','Лабораторная № 2','Зачёт','pass',-2),
           grade('sample2','Линейная алгебра','Контрольная № 1','8','10',-6),
           grade('sample2','Линейная алгебра','Итог по предмету','9','10',-1,{kind:'result',basis:'automatic'}),
@@ -94,10 +97,11 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
         ]}
     ]
   }
-  const finished=items.filter(item=>item.kind==='lesson' && item.date<today && !item.cancelled).slice(-3)
+  const finished=items.filter(item=>item.kind==='lesson' && item.date<today && !item.cancelled)
   group.demoAttendance=Object.fromEntries(finished.map((item,index)=>[item.id,{
     open:false,polled:true,answer:{status:index===0?'late':'yes'},
-    facts:{sample1:['late','present','absent'][index],sample2:'present',sample3:'excused',sample5:'present'},
+    facts:{sample1:index%5===0?'absent':index%4===0?'late':'present',sample2:'present',
+      sample3:index%2===0?'absent':'present',sample5:index%3===0?'absent':'present'},
     answers:{sample2:{status:'yes'},sample3:{status:'no',comment:'Был на консультации'}}
   }]))
   const upcoming=items.find(item=>item.kind==='lesson' && item.date===tomorrow && !item.cancelled)

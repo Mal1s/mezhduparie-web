@@ -1,3 +1,5 @@
+import {gradeTone} from './grade-progress.js?v=49'
+
 const scaleLabels={any:'Любая оценка',5:'Числа от 0 до 5',10:'Числа от 0 до 10',100:'Числа от 0 до 100',pass:'Зачёт / незачёт'}
 const normalize=value=>value.trim().normalize('NFKC').replace(/\s+/gu,' ').toLocaleLowerCase('ru')
 
@@ -129,6 +131,10 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       input.maxLength=16
       input.autocomplete='off'
       input.value=draft.values.get(id) || ''
+      input.oninput=()=>{
+        if (input.value.trim()) input.dataset.level=gradeTone({value:input.value,scale:fields.scale.value})
+        else delete input.dataset.level
+      }
       input.onkeydown=event=>{
         if (event.key!=='Enter') return
         event.preventDefault()
@@ -142,7 +148,10 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     })
     fields.subject.oninput=updatePlaceholders
     if (fields.title) fields.title.oninput=updatePlaceholders
-    const setInputMode=()=>inputs.forEach(input=>{input.inputMode=['5','10','100'].includes(fields.scale.value)?'decimal':'text'})
+    const setInputMode=()=>inputs.forEach(input=>{
+      input.inputMode=['5','10','100'].includes(fields.scale.value)?'decimal':'text'
+      input.oninput()
+    })
     fields.scale.onchange=setInputMode
     setInputMode()
     updatePlaceholders()
@@ -172,7 +181,11 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
           const pasted=parsePastedGrades(paste.value,roster)
           const changed=[...pasted].filter(([id,value])=>inputs.get(id).value.trim() && inputs.get(id).value.trim()!==value)
           if (changed.length && !confirm('Обновить оценки в черновике у '+changed.length+' студентов?')) return
-          for (const [id,value] of pasted) inputs.get(id).value=value
+          for (const [id,value] of pasted) {
+            const input=inputs.get(id)
+            input.value=value
+            input.oninput()
+          }
           tray.open=false
           status.textContent='Заполнено строк: '+pasted.size+'. Проверь оценки перед сохранением.'
         } catch (error) {status.textContent=error.message}
@@ -214,7 +227,9 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       line.className='study-entry grade-change'
       const before=row.previous+(row.previousBasis==='automatic'?' · автомат':'')
       const next=row.value+(preview.basis==='automatic'?' · автомат':'')
-      line.append(node('strong',row.name),node('span',row.previous===null?next:before+' → '+next))
+      const mark=node('span',row.previous===null?next:before+' → '+next)
+      mark.dataset.level=gradeTone({value:row.value,scale:preview.scale})
+      line.append(node('strong',row.name),mark)
       content.append(line)
     }
     const checkbox=node('input','')

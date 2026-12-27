@@ -1,5 +1,21 @@
 const scales=['5','10','100']
 
+export function scoreTone(value,maximum=100) {
+  if (!Number.isFinite(value) || !Number.isFinite(maximum) || maximum<=0 || value<0 || value>maximum) return 'unknown'
+  if (value*100>=maximum*90) return 'full'
+  if (value*100>=maximum*80) return 'high'
+  if (value*100>=maximum*60) return 'medium'
+  return 'low'
+}
+
+export function gradeTone({value,scale}) {
+  const mark=String(value).trim().toLocaleLowerCase('ru').replaceAll('ё','е')
+  if (mark==='зачет') return 'full'
+  if (mark==='незачет') return 'low'
+  if (!scales.includes(scale) || !/^\d+(?:[.,]\d+)?$/.test(mark)) return 'unknown'
+  return scoreTone(Number(mark.replace(',','.')),Number(scale))
+}
+
 export function gradeSummary(entries) {
   return gradeProgress(entries).byScale.map(({scale,average,total})=>({scale,average,total}))
 }
