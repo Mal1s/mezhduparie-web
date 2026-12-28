@@ -38,7 +38,43 @@ export function pdfLines(content) {
       current.right=left+token.width
     }
   }
-  return rows.map(row=>row.parts.join('')).join('\n')
+  // Column anchors retain blank group cells in PDFs and positioned OCR output.
+  let columns
+  return rows.map(row=>{
+    const tokens=row.tokens
+    if(/^(время|день|дата|пара)$/iu.test(tokens[0].str.trim()) && tokens.length>=3 &&
+      tokens.slice(1).every(t=>/^[а-яёa-z]{1,10}[- ]?\d{1,4}[а-яёa-z]?$/iu.test(t.str.trim()))) {
+      columns=tokens.map(t=>t.transform[4])
+      return tokens.map(t=>t.str.trim()).join('\t')
+    }
+    if(columns && hasClock(tokens[0].str)) {
+      const cells=columns.map(()=>[])
+      for(const token of tokens) {
+        const index=columns.findLastIndex(left=>left<=token.transform[4]+8)
+        cells[Math.max(0,index)].push(token.str.trim())
+      }
+      return cells.map(c=>c.join(' ')).join('\t')
+    }
+    return row.parts.join('')
+  }).join('\n')
+}
+
+export function ocrTable(data) {
+  const tokens=[]
+  for(const block of data.blocks || []) for(const para of block.paragraphs || [])
+    for(const line of para.lines || []) for(const word of line.words || []) {
+      const {x0,y0,x1,y1}=word.bbox
+      tokens.push({str:word.text,width:x1-x0,transform:[0,0,0,0,x0,-(y0+y1)/8]})
+    }
+  if(!tokens.some(t=>/^время$/iu.test(t.str))) return data.text
+  const grid=pdfLines({items:tokens})
+  const count=s=>s.split('\n').filter(hasClock).length
+  if(count(grid)<count(data.text) || !/^время\t[^\n]+\t/imu.test(grid)) return data.text
+  return grid
+}
+async function recognizeTable(reader,image) {
+  const result=await reader.recognize(image,{},{text:true,blocks:true})
+  return ocrTable(result.data)
 }
 
 async function extractPdf(file,progress) {
@@ -67,7 +103,7 @@ async function extractPdf(file,progress) {
       canvas.width=Math.ceil(viewport.width)
       canvas.height=Math.ceil(viewport.height)
       await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
-      pages.push((await reader.recognize(straighten(canvas))).data.text)
+      pages.push(await recognizeTable(reader,straighten(canvas)))
     }
     return pages.join('\n\n')
   } finally {
@@ -105,10 +141,10 @@ export async function extractFile(file,progress) {
     ctx.filter='grayscale(1) contrast(1.45)'
     ctx.drawImage(image,0,0,canvas.width,canvas.height)
     image.close()
-    const result=(await reader.recognize(straighten(canvas))).data.text
+    const result=await recognizeTable(reader,straighten(canvas))
     if (hasClock(result)) return result
     progress('Пробуем распознать исходное фото')
-    return (await reader.recognize(file)).data.text
+    return await recognizeTable(reader,file)
   } finally {
     await reader.terminate()
   }
@@ -119,13 +155,36 @@ export function splitGroups(text) {
   const group=/^(?:группа\s+)?[а-яёa-z]{1,10}[- ]?\d{1,4}[а-яёa-z]?$/iu
   for(const sep of [/\t/,/;/,/,/,/\s{2,}/]){
     const table=lines.map(line=>line.split(sep).map(x=>x.trim()))
+    const vertical=table.findIndex(row=>row.some(v=>/^группа$/i.test(v)) && row.some(v=>/^(предмет|дисциплина|название)$/i.test(v)))
+    if(vertical>=0) {
+      const header=table[vertical],col=header.findIndex(v=>/^группа$/i.test(v))
+      const groups=new Map()
+      for(const row of table.slice(vertical+1)) {
+        if(!row.some(Boolean) || row.join('|')===header.join('|')) continue
+        if(!row[col] || row.length!==header.length) throw new RangeError('В таблице есть строка без группы или со смещёнными колонками. Проверь исходный текст.')
+        if(!groups.has(row[col])) groups.set(row[col],[header.join('\t')])
+        groups.get(row[col]).push(row.join('\t'))
+      }
+      return Array.from(groups,([name,list])=>({name,text:list.join('\n')}))
+    }
     const head=table.findIndex(row=>row.length>=3 && /время|пара|дата|день/iu.test(row[0]) && row.filter(x=>group.test(x)).length>=2)
     if(head<0) continue
     const keys=table[head],start=keys.findIndex(x=>group.test(x))
     if(start<1 || !keys.slice(start).every(x=>group.test(x)) || new Set(keys).size!==keys.length) continue
-    const body=table.slice(head+1).filter(r=>r.some(Boolean) && r.join('|')!==keys.join('|'))
+    const body=[]
+    let day=''
+    for(const r of table.slice(head+1)) {
+      if(!r.some(Boolean) || r.join('|')===keys.join('|')) continue
+      if(r.filter(Boolean).length===1 && /^(?:понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|числитель|знаменатель|\d{1,2}\.\d{1,2}\.\d{4})$/iu.test(r[0])) {
+        body.push([...Array(start).fill(''),...keys.slice(start).map(()=>r[0])])
+        day=''
+        continue
+      }
+      if(start>1 && /день|дата/i.test(keys[0])) {day=r[0] || day;r[0]=day}
+      body.push(r)
+    }
     if(!body.length || body.some(r=>r.length!==keys.length)) continue
-    return keys.slice(start).map((name,i)=>({name,text:body.filter(r=>r[start+i]).map(r=>[...r.slice(0,start),r[start+i]].join(' ')).join('\n')}))
+    return keys.slice(start).map((name,i)=>({name,text:body.filter(r=>r[start+i]).map(r=>[...r.slice(0,start),r[start+i]].join(' ').trim()).join('\n')}))
   }
   const headers=[]
   lines.forEach((s,i)=>{if(/^группа\s+[^:]{1,24}:?$/iu.test(s.trim())) headers.push({name:s.trim(),i})})

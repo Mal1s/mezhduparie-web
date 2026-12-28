@@ -1528,3 +1528,31 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .service-post {background:var(--accent-soft);color:var(--ink);border-left:4px solid var(--accent);border-radius:14px;padding:12px 16px;margin-block:12px;overflow-wrap:anywhere}
 .service-post summary {padding-block:10px;font-weight:750;cursor:pointer}
 .service-post p {white-space:pre-wrap}
+
+/* Import review */
+#content .import-actions{display:grid;grid-template-columns:1.55fr 1fr;gap:8px}
+#content .import-actions button{min-height:44px;padding:8px;font-size:.88rem}
+#content .import-actions button:first-child{background:var(--accent-soft);color:var(--accent-strong)}
+#content .import-row{gap:6px;padding:10px 12px;border-radius:16px}
+#content .import-row[data-state=selected]{border-color:var(--accent);background:var(--accent-soft)}
+#content .import-row>label{margin:0}
+#content .import-row>label span{display:flex;align-items:center;gap:9px;min-height:40px}
+#content .import-toggle{position:relative;display:grid;gap:5px;text-align:left;justify-items:start;width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;box-shadow:none;padding:4px 24px 6px 0;background:transparent;color:inherit;border:0}
+#content .import-toggle strong{font-size:1.06rem}
+#content .import-toggle small{font-weight:500;line-height:1.45}
+#content .import-toggle span{font-size:.82rem;color:var(--accent-strong)}
+#content .import-row[data-state=review] .import-toggle span{background:#ffedc2;color:#684100;padding:4px 8px;border-radius:7px}
+#content .import-toggle::after{content:'';position:absolute;right:5px;top:10px;width:9px;height:9px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+#content .import-toggle[aria-expanded=true]::after{transform:rotate(225deg)}
+#content .import-detail:not([hidden]){display:grid;gap:10px;border-top:1px solid var(--border);padding-top:12px}
+#content .import-detail[hidden],#content .import-target[hidden],#content .import-values[hidden]{display:none}
+#content .import-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+#content fieldset.import-row{grid-template-columns:38px minmax(0,1fr);column-gap:4px;padding:8px 12px 10px 6px}
+#content .import-row legend{font-size:.77rem;line-height:1.3}
+#content .import-row>label span{font-size:0;gap:0;min-height:44px;justify-content:center;cursor:pointer}
+#content .import-row input[name=take]{width:20px;height:20px;accent-color:#076653;margin:0}
+#content .import-detail,#content .import-row>.row-warning{grid-column:1/-1;margin-left:6px}
+#content .import-row .import-toggle{min-width:0}
+
+#status button.import-undo{display:block;pointer-events:auto;color:inherit;background:transparent;border:1px solid currentColor;min-height:44px;margin-top:8px;width:100%;padding:6px}

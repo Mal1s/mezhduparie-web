@@ -9,7 +9,7 @@ import {examEvents} from './study-tools.js?v=68'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js?v=54'
-import {openScheduleImport} from './import-ui.js?v=64'
+import {openScheduleImport} from './import-ui.js?v=73'
 import {showStudy} from './study-ui.js?v=68'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
@@ -2936,6 +2936,12 @@ function scheduleImport(back,onSaved) { return openScheduleImport({
     render()
     if (onSaved) onSaved()
     notice(deliveryStatus('Применено строк: '+rows.length,demo ? null : group.delivery))
+    if(!group.manager) return
+    const history=action('История импорта',()=>{el('status').hidden=true;importHistory(back)})
+    history.classList.add('import-undo')
+    el('status').append(history)
+    clearTimeout(timer)
+    timer=setTimeout(()=>el('status').hidden=true,9000)
   }
 }) }
 el('workspace').onclick=()=>workspacePanel()
