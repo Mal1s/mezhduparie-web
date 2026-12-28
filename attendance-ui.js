@@ -544,7 +544,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           paint(content,result.attendance)
           if (result.delivery) {
             const {delivered,total}=result.delivery
-            notice(total?'Опрос открыт · Личка '+delivered+' из '+total:'Опрос открыт · Нет подписчиков для рассылки')
+            notice(command==='attendance_remind'?'Напоминание · доставлено '+delivered+' из '+total:total?'Опрос открыт · Личка '+delivered+' из '+total:'Опрос открыт · Нет подписчиков для рассылки')
           } else if (command==='attendance_record') notice('Журнал сохранён')
           else if (command==='attendance_comment') notice('Комментарий сохранён')
         } catch(error) {notice(error.message)}
@@ -584,6 +584,12 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       heading.append(node('h3','Опрос группы'),badge(open?'yes':'none',open?'Открыт':value.polled?'Завершён':'Не открыт'))
       poll.append(heading)
       content.append(poll)
+      if(open && value.students.some(s=>!s.answer)) {
+        if(value.reminded) poll.append(node('small','Напоминание по этому опросу уже отправляли.'))
+        else poll.append(action('Напомнить тем, кто не ответил',()=>{
+          if(confirm('Бот отправит опрос только подписчикам без ответа. Напомнить можно один раз.')) return execute('attendance_remind',{pollId:value.pollId})
+        }))
+      }
       if (open) poll.append(action('Обновить ответы',()=>pair(lesson,back)),
         action('Закрыть опрос',()=>execute('attendance_close',{pollId:value.pollId})))
       else if (value.canOpen) {
@@ -909,7 +915,8 @@ export function demoAttendance(action,fields,group,today) {
   const lesson=group.items.find(item=>item.id===fields.lessonId)
   if (!lesson || !canSee(lesson)) throw new Error('Пара недоступна')
   const example=examples[lesson.id] ??= {answers:{},facts:{},open:false,polled:false}
-  if (action==='attendance_open') Object.assign(example,{open:true,polled:true,answer:null})
+  if (action==='attendance_open') Object.assign(example,{open:true,polled:true,answer:null,reminded:false})
+  if(action==='attendance_remind' && canManage && example.open) example.reminded=true
   if (action==='attendance_close') example.open=false
   if (action==='attendance_answer') example.answer={...example.answer,status:fields.status}
   if (action==='attendance_comment') example.answer={...example.answer,comment:fields.comment.trim()}
@@ -920,7 +927,7 @@ export function demoAttendance(action,fields,group,today) {
     example.revision=(example.revision || 0)+1
   }
   return {attendance:{lesson,manager:canManage,member:!lesson.subgroup || lesson.subgroup===group.subgroup,
-    open:example.open,polled:example.polled,answer:example.answer,fact:example.facts.sample1,
+    open:example.open,reminded:example.reminded,polled:example.polled,answer:example.answer,fact:example.facts.sample1,
     canOpen:!lesson.cancelled && !example.open && now<lesson.date+' '+lesson.time,revision:example.revision || 0,
     canRecord:!lesson.cancelled && now>=lesson.date+' '+(lesson.endTime || lesson.time),
     students:canManage?roster.filter(student=>!lesson.subgroup || group.memberSubgroups?.[student.id]===lesson.subgroup).map(student=>({...student,answer:student.id==='sample1'?example.answer:example.answers[student.id],

@@ -1,6 +1,7 @@
 import {monthScreen} from './month-ui.js?v=62'
 import {periodsOn,periodLabel} from './holidays.js'
-import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=61'
+import {dayRhythm,validateRhythm,noticeCurrent,localStamp} from './rhythm.js'
+import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=74'
 import {greeting,dayBackup,restoreDay,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
 import {quickAccess} from './quick-access.js?v=59'
 import {planner,dailyPanel} from './daily-ui.js?v=67'
@@ -9,11 +10,11 @@ import {examEvents} from './study-tools.js?v=68'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js?v=54'
-import {openScheduleImport} from './import-ui.js?v=73'
+import {openScheduleImport} from './import-ui.js?v=74'
 import {showStudy} from './study-ui.js?v=68'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=68'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=74'
 import {showLeaderMail} from './leader-mail-ui.js?v=55'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -24,7 +25,7 @@ import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
 import {recordEdit,historyFor,receiptAction} from './receipts.js'
 import {prepareLessonChange} from './quick-lesson.js?v=65'
-import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=55'
+import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=74'
 
 const el = id => document.getElementById(id)
 const tg = window.Telegram?.WebApp
@@ -185,7 +186,7 @@ function newsCard(item) {
   const badges=node('div','')
   badges.className='badges'
   badges.append(badge(newsTypes[item.type] || 'Объявление'))
-  if (item.urgent) badges.append(badge('Срочно','urgent-badge'))
+  if (item.urgent && recentNews(item)) badges.append(badge('Срочно','urgent-badge'))
   if (item.subgroup) badges.append(badge(item.subgroup))
   card.append(badges,node('b',item.title))
   if (newsStamp(item)) card.append(node('small',dateLabel(item.publishedAt)))
@@ -285,7 +286,8 @@ function preference(key,value) {
 }
 const accountKey=()=>demo?'demo':'mp:'+group.uid+':'+group.id
 const newsStamp=item=>Date.parse(item.publishedAt) || 0
-const recentNews=item=>newsStamp(item)>Date.now()-14*86400000
+let newsClock=''
+const recentNews=item=>noticeCurrent(item,group.items,newsClock || localStamp(group.timeZone))
 function askForTelegramMessages() {
   if (!tg?.isVersionAtLeast?.('6.9') || !tg.requestWriteAccess) return Promise.resolve(null)
   if (tg.initDataUnsafe?.user?.allows_write_to_pm) return Promise.resolve(true)
@@ -309,6 +311,7 @@ function renderAlerts() {
   tab.setAttribute('aria-label',urgent.length?'Объявления, новых срочных: '+urgent.length:'Объявления')
 }
 function render() {
+  newsClock=localStamp(group?.timeZone || deviceTimeZone)
   el('startup')?.remove()
   const date=localDate(group?.timeZone || deviceTimeZone)
   if (selected === today) selected=date
@@ -406,9 +409,9 @@ function render() {
       button.setAttribute('aria-pressed',String(newsArchived===archive))
       tabs.append(button)
     }
-    const news=newsArchived?old:all.filter(recentNews)
+    const news=newsArchived?old:all.filter(recentNews).sort((a,b)=>Number(!!b.urgent)-Number(!!a.urgent))
     list.append(tabs)
-    if (!news.length) list.append(node('p',newsArchived?'В архиве пока ничего нет.':'За последние 14 дней объявлений нет.'))
+    if (!news.length) list.append(node('p',newsArchived?'В архиве пока ничего нет.':'Актуальных объявлений нет.'))
     for (const item of news) list.append(newsCard(item))
     if (!newsArchived && news.length) {
       rememberRead(news.map(n=>'n'+n.id+n.publishedAt))
@@ -496,20 +499,44 @@ function render() {
     const state=freeDayState({date:selected,today,items,hasSchedule:boardItems.some(item=>item.kind==='lesson')})
     if (state && !periods.length && !special.some(h=>h.off)) list.append(freeDayCard(state))
   }
+  const rhythm=dayRhythm(group,items)
   for (const item of items) {
+    const slot=rhythm.get(item)
+    for(const pause of slot?.breaks || []) {
+      const strip=node('div','')
+      strip.className='study-break'+(pause.meal?' meal':'')
+      const scene=node('span','')
+      scene.setAttribute('aria-hidden','true')
+      scene.className=pause.meal?'lunch-plate':'open-window'
+      if(!pause.meal) scene.append(node('i',''))
+      const copy=node('div','')
+      copy.append(node('strong',pause.title+' · '+pause.minutes+' мин'),node('small',pause.start+'–'+pause.end))
+      const clock=newsClock.slice(-5)
+      if(selected===today && clock>=pause.start && clock<pause.end) {
+        const mins=t=>Number(t.slice(0,2))*60+Number(t.slice(3))
+        copy.append(node('small','Осталось '+(mins(pause.end)-mins(clock))+' мин'))
+      }
+      strip.append(scene,copy)
+      list.append(strip)
+    }
     const row=node('button','')
     row.className='row '+(item.cancelled?'cancelled':item.kind)
     if (item.kind==='lesson' && item.id===nextLessonId) row.classList.add('next-lesson')
     const details=node('span','')
     const note=[item.cancelled?'Отменено':item.room || (item.kind==='lesson'?'Аудитория уточняется':''),item.subgroup].filter(Boolean).join(' · ')
-    const linked=item.kind==='lesson'?linkedNews(item):[]
+    if(slot?.label) {
+      const caption=node('small',slot.label)
+      caption.className='slot-caption'
+      details.append(caption)
+    }
+    const linked=item.kind==='lesson'?linkedNews(item).filter(recentNews):[]
     if (item.format || linked.length || item.newsType || item.urgent) {
       const tags=node('div','')
       tags.className='badges'
       if (item.format) tags.append(badge(formats[item.format]))
       if (item.newsType) tags.append(badge(newsTypes[item.newsType]))
       if (linked.length) tags.append(badge(linked.some(news=>news.type==='homework')?'Домашнее задание':'Задания'))
-      if (item.urgent || linked.some(news=>news.urgent)) tags.append(badge('Срочно','urgent-badge'))
+      if ((item.urgent && !item.cancelled && item.date+' '+item.time>newsClock) || linked.some(news=>news.urgent)) tags.append(badge('Срочно','urgent-badge'))
       details.append(tags)
     }
     details.append(node('b',item.title),node('small',note))
@@ -881,11 +908,15 @@ function editor(item={},back,onSaved) {
     const label=node('label','Подгруппа')
     label.append(options)
     submit.before(label)
-    if (group.bells.length) {
+    if (group.bells?.length) {
       const slots=node('select','')
       slots.add(new Option('Выбрать звонок…',''))
-      group.bells.forEach((time,i)=>slots.add(new Option((i+1)+'-я пара · '+time,time)))
-      slots.onchange=()=>{if(slots.value)form.elements.time.value=slots.value}
+      group.bells.forEach((time,i)=>slots.add(new Option('Пара '+(i+1)+' · '+time+(group.bellEnds?.[time]?'–'+group.bellEnds[time]:''),time)))
+      slots.onchange=()=>{
+        if(!slots.value) return
+        form.elements.time.value=slots.value
+        if(group.bellEnds?.[slots.value]) form.elements.endTime.value=group.bellEnds[slots.value]
+      }
       const slotLabel=node('label','Звонки группы')
       slotLabel.append(slots)
       form.elements.time.closest('label').before(slotLabel)
@@ -935,18 +966,57 @@ function editor(item={},back,onSaved) {
   }
 }
 function scheduleSettings() {
-  const content=show('Настройки расписания',manage)
-  content.innerHTML='<form><label>Подгруппы через запятую<input name="subgroups" maxlength="400"></label><label>Время звонков через пробел<input name="bells" maxlength="100" placeholder="08:30 10:10 12:00"></label><label>Понедельник первой нечётной недели<input name="weekOne" type="date"></label><small>Эта дата нужна только для чётных и нечётных повторов.</small><button class="primary">Сохранить</button></form>'
-  const form=content.firstChild
-  form.elements.subgroups.value=group.subgroups.join(', ')
-  form.elements.bells.value=group.bells.join(' ')
-  form.elements.weekOne.value=group.weekOne
+  const content=show('Пары, обед и окна',manage)
+  content.innerHTML='<form class="bell-editor"><strong>Звонки группы</strong><small>Пары нумеруются по началу. Сохранённые занятия останутся в прежнее время. Без сетки нумерация идёт с первой пары дня.</small><section></section><button type="button" class="add-bell">＋ Добавить пару</button><label>Окно от скольких минут<input type="number" min="10" max="180" required name="gap"></label><label><span><input type="checkbox" name="meal"> Есть обеденный перерыв</span></label><div class="time-fields" hidden><label>Начало обеда<input type="time" name="lunchStart"></label><label>Конец обеда<input type="time" name="lunchEnd"></label></div><small>Обед показывается, когда он полностью помещается между занятиями. Короткие перемены не отмечаются.</small><label>Подгруппы через запятую<input name="subgroups" maxlength="400"></label><label>Понедельник первой нечётной недели<input name="weekOne" type="date"></label><p role="status"></p><button class="primary">Сохранить</button></form>'
+  const form=content.firstChild, f=form.elements, list=form.querySelector('section'), plus=form.querySelector('.add-bell')
+  function renumber() {
+    Array.from(list.children).forEach((row,i)=>{
+      row.querySelector('strong').textContent='Пара '+(i+1)
+      row.querySelector('button').setAttribute('aria-label','Удалить пару '+(i+1))
+    })
+    plus.disabled=list.children.length>=16
+  }
+  function add(start='',end='') {
+    const row=document.createElement('div')
+    row.innerHTML='<header><strong></strong><button type="button">Убрать</button></header><div class="time-fields"><label>Начало<input required type="time"></label><label>Конец<input type="time"></label></div>'
+    const [a,b]=row.querySelectorAll('input')
+    a.value=start;b.value=end
+    b.required=!start || !!end
+    row.querySelector('button').onclick=()=>{row.remove();renumber()}
+    list.append(row)
+    renumber()
+    if(!start) a.focus()
+  }
+  plus.onclick=()=>add()
+  for(const time of group.bells || []) add(time,group.bellEnds?.[time])
+  f.gap.value=group.gapMinutes || 45
+  f.meal.checked=!!group.lunch
+  f.lunchStart.value=group.lunch?.start || ''
+  f.lunchEnd.value=group.lunch?.end || ''
+  f.meal.onchange=()=>{
+    f.lunchStart.closest('.time-fields').hidden=!f.meal.checked
+    f.lunchStart.required=f.lunchEnd.required=f.meal.checked
+  }
+  f.meal.onchange()
+  f.subgroups.value=group.subgroups.join(', ')
+  f.weekOne.value=group.weekOne || ''
   form.onsubmit=async event=>{
     event.preventDefault()
-    event.submitter.disabled=true
-    try {group=await request('schedule_settings',Object.fromEntries(new FormData(form)));render();manage()}
-    catch(error) {notice(error.message)}
-    finally {event.submitter.disabled=false}
+    const submit=form.querySelector('.primary')
+    submit.disabled=true
+    try {
+      const slots=Array.from(list.children,row=>{
+        const [start,end]=row.querySelectorAll('input')
+        return {start:start.value,end:end.value}
+      })
+      const lunch=f.meal.checked?{start:f.lunchStart.value,end:f.lunchEnd.value}:null
+      const gapMinutes=Number(f.gap.value)
+      const rhythm=validateRhythm(slots,lunch,gapMinutes)
+      if(demo) Object.assign(group,rhythm,{weekOne:f.weekOne.value,subgroups:f.subgroups.value.split(',').map(s=>s.trim()).filter(Boolean)})
+      else group=await request('schedule_settings',{slots,lunch,gapMinutes,weekOne:f.weekOne.value,subgroups:f.subgroups.value})
+      render();manage();notice('Звонки и перерывы сохранены')
+    } catch(error) {form.querySelector('[role=status]').textContent=error.message}
+    finally {submit.disabled=false}
   }
 }
 function settings() {
@@ -1113,7 +1183,7 @@ function newsEditor(lesson,back) {
     reminder.hidden=!form.elements.deadline.value
     content.querySelector('#deadline-help').textContent=form.elements.deadline.value?
       'В календаре · '+dateLabel(form.elements.deadline.value)+' в '+(form.elements.deadlineTime.value || 'указанное время'):
-      'Задание появится в календаре в день сдачи.'
+      'Без срока срочность действует 24 часа. С дедлайном объявление уйдёт в архив в момент сдачи.'
   }
   function updateAudience(){
     const share=!!group.chatLinked && !form.elements.subgroup.value
@@ -1332,8 +1402,8 @@ function manage(back) {
   const setup=[]
   if (group.owner) setup.push(['Настройки группы','Приём заявок и функции',settings],
     ['Электронный журнал','Настроить ссылку',editGradebookLink])
-  if (group.owner && !demo) setup.push(['Подгруппы и звонки','Состав и время пар',scheduleSettings],
-    ['Общий чат Telegram','Подключение бота',chatSettings])
+  if(group.owner) setup.push(['Пары, обед и окна','Время звонков и подгруппы',scheduleSettings])
+  if(group.owner && !demo) setup.push(['Общий чат Telegram','Подключение бота',chatSettings])
   taskGroup(content,'Параметры',setup)
   if (demo) {
     const examples=[]
@@ -1653,6 +1723,7 @@ function scheduleWork(back=workspacePanel) {
     tasks.unshift(['Перенести день','Все пары на свободную дату',()=>dayEditor('move',here)],
       ['Сократить пары','Изменить время окончания за день',()=>dayEditor('shorten',here)])
     if(group.dayUndo?.length) tasks.unshift(['Отменить изменение дня','Проверить и вернуть прежние дату и время',()=>undoDayEditor(here)])
+    tasks.push(['Заменить сразу у нескольких пар','Аудитория или преподаватель на выбранный день',()=>bulkLessonEdit(here)])
     tasks.push(['История копирования','Отменить или вернуть последний пакет',()=>copyHistory(here)])
     tasks.push(['История импорта','Проверить или восстановить последний импорт',()=>importHistory(here)])
   }
@@ -2906,13 +2977,69 @@ function openScheduleCopy(week,back,source) {
     preview.append(save,saveStatus)
   }
 }
+function bulkLessonEdit(back) {
+  const page=workScreen('Замена у нескольких пар',back)
+  const version=group.version
+  const candidates=group.items.filter(i=>i.kind==='lesson' && !i.cancelled && !blocked(group,i) && i.date+' '+i.time>localStamp(group.timeZone))
+    .sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))
+  if(!candidates.length) {page.append(node('p','В расписании нет предстоящих пар.'));return}
+  page.innerHTML='<form class="bulk-slots"><label>Учебный день<select name="date"></select></label><label>Что изменить<select name="field"><option value="room">Аудиторию</option><option value="teacher">Преподавателя</option></select></label><label>Новое значение<input required name="value" maxlength="80"></label><button type="button">Выбрать все пары дня</button><section></section><small>Проверь замены. Их можно отменить в истории импорта вместо предыдущего пакета.</small><label><span><input type="checkbox" name="notify"> Уведомить подписчиков</span></label><button class="primary" disabled>Сохранить</button></form>'
+  const form=page.firstChild,f=form.elements,list=form.querySelector('section'),all=form.querySelector('button'),save=form.querySelector('.primary')
+  for(const date of new Set(candidates.map(i=>i.date))) f.date.add(new Option(dateLabel(date),date))
+  if(candidates.some(i=>i.date===selected)) f.date.value=selected
+  if(demo) f.notify.closest('label').hidden=true
+  let entries=[],rows=[]
+  const preview=()=>{
+    rows=[]
+    for(const {item,box,hint} of entries) {
+      const field=f.field.value,next=f.value.value.trim()
+      box.disabled=!!next && item[field]===next
+      hint.textContent=(item[field] || 'Не указано')+(box.disabled?' · без изменений':box.checked && next?' → '+next:'')
+      if(box.checked && !box.disabled && next) rows.push({targetId:item.id,title:item.title,date:item.date,time:item.time,endTime:item.endTime,subgroup:item.subgroup,room:item.room,teacher:item.teacher,[field]:next})
+    }
+    const checked=entries.every(r=>r.box.checked || r.box.disabled)
+    all.textContent=checked?'Снять выбор':'Выбрать все пары дня'
+    save.disabled=!rows.length || rows.length>32
+    save.textContent=rows.length>32?'Выбери до 32 пар':'Сохранить замены · '+rows.length
+  }
+  function load() {
+    list.replaceChildren()
+    entries=candidates.filter(i=>i.date===f.date.value).map(item=>{
+      const label=node('label',''),box=document.createElement('input'),hint=node('small','')
+      box.type='checkbox'
+      label.append(box,node('strong',[item.time,item.title,item.subgroup].filter(Boolean).join(' · ')),hint)
+      list.append(label)
+      return {box,item,hint}
+    })
+    preview()
+  }
+  f.date.onchange=load
+  f.field.onchange=()=>{f.value.value='';load()}
+  form.oninput=preview
+  all.onclick=()=>{
+    const checked=entries.every(r=>r.box.checked || r.box.disabled)
+    for(const entry of entries) entry.box.checked=!checked
+    preview()
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    if(save.disabled || form.inert) return
+    form.inert=true
+    try {await commitSchedule(rows,f.notify.checked,back,null,version)}
+    catch(error) {notice(error.message)}
+    finally {form.inert=false}
+  }
+  load()
+}
 function scheduleImport(back,onSaved) { return openScheduleImport({
   content:workScreen('Импорт расписания',back),day:selected,weekOne:group.weekOne,subgroups:group.subgroups || [],
   example:demo?'19:00–20:30 Проектная практика ауд. 101\n20:40–21:25 Консультация ауд. 204':'',
   lessons:group.items.filter(item=>item.kind==='lesson'),
   checkRow:(item,items)=>blocked(group,item)?'День отдыха. Выбери другую дату или исключи строку.':
     hasConflict(items,item)?'В это время уже есть пара. Проверь подгруппу и время.':'',
-  async commit(rows,notify) {
+  commit:(rows,notify)=>commitSchedule(rows,notify,back,onSaved)
+}) }
+async function commitSchedule(rows,notify,back,onSaved,version=group.version) {
     const newDate=rows[0].date || group.items.find(item=>item.id===rows[0].targetId)?.date || selected
     if (demo) {
       const ids=rows.map(row=>row.targetId).filter(Boolean)
@@ -2930,20 +3057,19 @@ function scheduleImport(back,onSaved) { return openScheduleImport({
       }
       group.items=items
       group.demoImports.last={before:before.map(item=>({...item})),after}
-    } else group=await request('import_schedule',{rows,notify})
+    } else group=await request('import_schedule',{rows,notify},version)
     selected=newDate
     el('modal').close()
     render()
     if (onSaved) onSaved()
-    notice(deliveryStatus('Применено строк: '+rows.length,demo ? null : group.delivery))
+    notice(deliveryStatus('Обновлено пар · '+rows.length,demo ? null : group.delivery))
     if(!group.manager) return
     const history=action('История импорта',()=>{el('status').hidden=true;importHistory(back)})
     history.classList.add('import-undo')
     el('status').append(history)
     clearTimeout(timer)
     timer=setTimeout(()=>el('status').hidden=true,9000)
-  }
-}) }
+ }
 el('workspace').onclick=()=>workspacePanel()
 el('examples').onclick=()=>examplePanel()
 el('applicationsShortcut').onclick=()=>applicationInbox()
@@ -3055,6 +3181,7 @@ document.addEventListener('click',event=>{
   try {if(tg?.isVersionAtLeast?.('6.1')) tg.HapticFeedback?.selectionChanged()} catch {}
 },true)
 function refreshVisible() {
+  if(group && !document.hidden && !el('modal').open && newsClock!==localStamp(group.timeZone || deviceTimeZone)) render()
   if(demo && group?.noticeQueue?.some(n=>n.at<=Date.now()) && !el('modal').open) render()
   refreshNextUp()
   void refreshApplication()

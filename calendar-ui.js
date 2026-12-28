@@ -1,4 +1,4 @@
-import {countdown,checkCalendar,spanDays,shiftDate,applies,nextDate} from './holidays.js'
+import {holidayScene,countdown,checkCalendar,spanDays,shiftDate,applies,nextDate} from './holidays.js'
 
 const templates=[
   ['Новый год','01-01',true],['День влюблённых','02-14'],['День защитника Отечества','02-23'],
@@ -41,8 +41,9 @@ export function calendarPanel({show,node,action,back,owner,today,items,read,save
       const date=r.enabled && nextDate(r,today)
       if(date) {
         card.firstChild.textContent+=' · '+countdown({...r,date},today)
-        decorateHoliday(card,r)
       }
+      decorateHoliday(card,r)
+      if(date===today && (r.annual || r.from===today) && holidayScene(r).wish) card.append(node('p',holidayScene(r).wish))
       if(r.note) card.append(node('p',r.note))
       if(r.enabled && r.lead) card.append(node('small','Напоминание за '+r.lead+' дн.'))
       return card
@@ -138,13 +139,10 @@ export function calendarPanel({show,node,action,back,owner,today,items,read,save
 }
 
 export function decorateHoliday(card,r) {
-  const symbol=r.vacation?'<path d="M5 46h54M9 39l15-22 11 15 7-10 14 17M21 22l4 4 4-3"/><circle cx="45" cy="12" r="6"/>':
-    r.from.slice(5)==='01-01'?'<path d="M32 6L18 24h7L12 40h40L39 24h7ZM32 40v10M11 8v8m-4-4h8m38 4v8m-4-4h8"/>':
-    r.from.slice(5)==='02-14'?'<path d="M32 49L11 29C-3 10 21 1 32 17C43 1 67 10 53 29Z"/>':
-    '<path d="M32 5q2 21 22 22-20 1-22 22-2-21-22-22Q30 26 32 5ZM11 5v10M6 10h10m37 28v12m-6-6h12"/>'
-  const art=document.createElement('span')
-  art.className='holiday-art'
-  art.setAttribute('aria-hidden','true')
-  art.innerHTML='<svg viewBox="0 0 64 56" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">'+symbol+'</svg>'
-  card.append(art)
+  const img=document.createElement('img')
+  img.className='holiday-art'
+  img.alt=''
+  img.loading='lazy'
+  img.src='./holiday74-'+holidayScene(r).tile+'.jpg'
+  card.append(img)
 }

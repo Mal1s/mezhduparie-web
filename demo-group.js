@@ -44,7 +44,7 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
     {title:'Встреча учебной группы',type:'notice',text:'Обсудим распределение задач на проект и выберем время консультации.',eventId:'meeting'},
     {title:'Отдельная консультация',type:'notice',text:'Подгруппа 2 собирается после лабораторной.',subgroup:'Подгруппа 2'}
   ]
-  items.push(subgroupLesson,copied,imported,
+  items.push({id:'demo-evening',date:today,time:'17:20',endTime:'18:40',kind:'lesson',title:'Проектный семинар',room:'Ауд. 210',format:'practice'},subgroupLesson,copied,imported,
     {id:'due',date:tomorrow,time:'16:00',kind:'event',title:'Сдать лабораторную № 3',room:'Личный кабинет',urgent:true,newsType:'homework'},
     {id:'quiz',date:date(3),time:'10:10',kind:'event',title:'Контрольная по алгебре',room:'Ауд. 312',newsType:'test'},
     {id:'project',date:date(5),time:'18:00',kind:'event',title:'Сдать план курсовой работы',room:'Личный кабинет',newsType:'project'},
@@ -52,6 +52,9 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
   const grade=(student,subject,title,value,scale,days,extra={})=>
     ({student,subject,title,value,scale,recordedAt:Date.parse(date(days)),...extra})
   const group={
+    bells:['08:30','10:10','12:00','14:00','15:45','17:20'],
+    bellEnds:{'08:30':'10:00','10:10':'11:40','12:00':'13:30','14:00':'15:30','15:45':'17:05','17:20':'18:40'},
+    lunch:{start:'13:30',end:'14:00'},gapMinutes:45,
     id:'demo-group',code:'ИВТ-21',name:people.sample1,institution:'Учебный кампус «Горизонт»',timeZone,
     activity:[{kind:'subject_save',role:'Староста',name:people.sample1,at:now-600000},{kind:'grades',role:'Заместитель',name:people.sample2,at:now-3600000}],
     weekOne:dayAt(today,-((new Date(today).getUTCDay()+6)%7)),

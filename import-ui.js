@@ -166,7 +166,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
       toggle.onclick=()=>expand(details.hidden)
       expand(false)
       const week=row.parity==='odd'?'Числитель':row.parity==='even'?'Знаменатель':({monthly:'Раз в месяц',weekly:'Каждую неделю',biweekly:'Раз в две недели'})[row.frequency] || ''
-      fields.querySelector('legend').textContent='Строка '+(index+1)+(week?' · '+week:'')
+      fields.querySelector('legend').textContent='Пара '+(index+1)+(week?' · '+week:'')
       if (week && !weekOne && !row.explicit) {
         const warning=document.createElement('small')
         warning.textContent='Укажи дату вручную или задай первую нечётную неделю в настройках группы.'
@@ -189,7 +189,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
       for (const name of subgroups) input('subgroup').add(new Option(name,name))
       input('operation').value=changes ? row.cancellation?'cancel':'edit' : 'add'
       if (changes) prepareChange(fields,input,row)
-      input('take').setAttribute('aria-label','Выбрать строку '+(index+1))
+      input('take').setAttribute('aria-label','Выбрать пару '+(index+1))
       Object.assign(input,{toggle,subject,meta,state,expand,reasons})
       review.append(fields)
       return input
@@ -288,7 +288,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
         const operation=input('operation').value
         const targetId=input('target').value
         if (operation!=='add' && !targetId) {
-          result.textContent='Строка '+(index+1)+': выбери исходную пару.'
+          result.textContent='Пара '+(index+1)+': выбери исходную пару.'
           return
         }
         if (operation==='cancel') {
@@ -297,7 +297,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
         }
         const row=read(input)
         if (!row.title || !row.date || !row.time || !row.endTime || row.endTime<=row.time) {
-          result.textContent='Строка '+(index+1)+': проверь название, дату, начало и окончание.'
+          result.textContent='Пара '+(index+1)+': проверь название, дату, начало и окончание.'
           return
         }
         chosen.push({...row,targetId:operation==='edit' ? targetId : undefined})
