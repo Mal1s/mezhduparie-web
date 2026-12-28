@@ -1,5 +1,7 @@
 export function planner({show,node,action,group,save,back,news,dateLabel,today}) {
   let completed=false
+  let query=''
+  let homeworkOnly=false
   const here=()=>{
     const page=show('Мои задачи',back)
     const personal=group().personal
@@ -22,16 +24,50 @@ export function planner({show,node,action,group,save,back,news,dateLabel,today})
       filters.append(button)
     }
     page.append(add,filters)
-    const rows=tasks.filter(t=>t.done===completed).sort((a,b)=>(a.date || 'z').localeCompare(b.date || 'z'))
+    const tools=node('div','')
+    tools.className='planner-tools'
+    const search=node('input','')
+    search.type='search'
+    search.placeholder='Найти задачу или заметку'
+    search.setAttribute('aria-label',search.placeholder)
+    search.value=query
+    const only=action('Только ДЗ',()=>{
+      homeworkOnly=!homeworkOnly
+      filter()
+    })
+    tools.append(search,only)
+    const empty=node('p','По этому фильтру задач нет.')
+    const list=node('div','')
+    list.className='daily-list'
+    const rows=tasks.filter(t=>t.done===completed).sort((a,b)=>
+      ((a.date || 'z')+(a.time || '23:59')).localeCompare((b.date || 'z')+(b.time || '23:59')))
+    if(rows.length) page.append(tools,list,empty)
+    function filter() {
+      query=search.value
+      only.setAttribute('aria-pressed',String(homeworkOnly))
+      let visible=0
+      for(const [index,task] of rows.entries()) {
+        const match=[task.title,task.note].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+        const hidden=!match || (homeworkOnly && task.private)
+        list.children[index].hidden=!!hidden
+        if(!hidden) visible++
+      }
+      empty.hidden=visible>0
+    }
+    search.oninput=filter
     if (!rows.length) page.append(node('p',completed?'Здесь появятся выполненные задания.':'Задач в работе нет.'))
+    const clock=new Intl.DateTimeFormat('sv-SE',{timeZone:group().timeZone,hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).format(new Date())
     for(const task of rows) {
       const card=node('article','')
       card.className='planner-card'
       const when=task.date?[dateLabel(task.date),task.time].filter(Boolean).join(' · '):'Без срока'
       const type=task.private?'Личная задача':'Домашнее задание'
       const label=node('small',type+' · '+when)
-      if (!completed && task.date && task.date<today) label.textContent+=' · Срок прошёл'
-      const toggle=action(completed?'Вернуть в работу':'✓ Выполнено',()=>submit(toggle,task.private?'task_done':'homework_done',{id:task.id,done:!completed}))
+      if (!completed && task.date && (task.date<today || task.date===today && task.time && task.time<clock)) {
+        label.textContent+=' · Срок прошёл'
+        card.dataset.due='late'
+      } else if(!completed && task.date===today) card.dataset.due='today'
+      const toggle=action(completed?'Вернуть в работу':'Отметить выполненным',()=>submit(toggle,task.private?'task_done':'homework_done',{id:task.id,done:!completed}))
       card.append(label,node('strong',task.title))
       if (task.note) card.append(node('p',task.note))
       const buttons=node('div','')
@@ -39,14 +75,20 @@ export function planner({show,node,action,group,save,back,news,dateLabel,today})
       buttons.append(toggle)
       if (task.private) buttons.append(action('Изменить',()=>edit(task)))
       card.append(buttons)
-      page.append(card)
+      list.append(card)
     }
+    filter()
   }
   async function submit(button,command,fields) {
     button.disabled=true
     try {
       await save(command,fields)
-      if (button.isConnected) here()
+      if (command==='task_add' || command==='task_edit') {
+        query=''
+        homeworkOnly=false
+        if (command==='task_add') completed=false
+      }
+      if (button.isConnected && button.closest('dialog')?.open) here()
     } catch {
       // savePersonal displays the error and keeps the editor open.
     } finally {button.disabled=false}
@@ -58,6 +100,12 @@ export function planner({show,node,action,group,save,back,news,dateLabel,today})
     for(const key of ['title','date','note']) form.elements[key].value=task?.[key] || ''
     form.onsubmit=e=>{
       e.preventDefault()
+      if(!form.elements.title.value.trim()) {
+        form.elements.title.setCustomValidity('Введи название задачи')
+        form.elements.title.reportValidity()
+        form.elements.title.oninput=()=>form.elements.title.setCustomValidity('')
+        return
+      }
       submit(form.querySelector('button'),task?'task_edit':'task_add',{...Object.fromEntries(new FormData(form)),id:task?.id})
     }
     page.append(form)
@@ -85,12 +133,35 @@ export async function dailyPanel({show,node,action,back,load,openLesson,applicat
     if(panel.letters!==undefined) top.append(action('Новые письма · '+panel.letters,()=>letters(here)))
     page.replaceChildren(top,node('h3','Пары сегодня · '+panel.lessons.length))
     if(!panel.lessons.length) page.append(node('p','Сегодня нет занятий.'))
+    const list=node('div','')
+    list.className='daily-list'
+    const incomplete=panel.lessons.filter(l=>l.unmarked).length
+    if (incomplete && incomplete<panel.lessons.length) {
+      const filter=action('Незаполненные журналы · '+incomplete,()=>{
+        const active=filter.getAttribute('aria-pressed')!=='true'
+        filter.setAttribute('aria-pressed',String(active))
+        for(const [i,l] of panel.lessons.entries()) list.children[i].hidden=active && !l.unmarked
+      })
+      filter.className='journal-filter'
+      filter.setAttribute('aria-pressed','false')
+      page.append(filter)
+    }
+    page.append(list)
     for(const lesson of panel.lessons) {
       const card=node('article','')
       card.className='planner-card'
-      card.append(node('small',[lesson.time+'–'+lesson.endTime,lesson.subgroup].filter(Boolean).join(' · ')),node('strong',lesson.title))
+      const heading=node('div','')
+      heading.className='daily-heading'
+      heading.append(node('small',[lesson.time,lesson.endTime].filter(Boolean).join('–')),node('strong',lesson.title))
+      card.append(heading)
+      if (lesson.subgroup) card.append(node('small',lesson.subgroup))
       const status=lesson.polled?(lesson.open?'Опрос открыт':'Опрос завершён'):'Опрос не запускали'
-      card.append(node('span',status),node('small',lesson.unmarked?'Без отметки в журнале · '+lesson.unmarked:'Журнал заполнен'))
+      const facts=node('div','')
+      facts.className='daily-status'
+      const journal=node('span',lesson.unmarked?'Без отметки · '+lesson.unmarked:'Журнал заполнен')
+      journal.className=lesson.unmarked?'pending':'complete'
+      facts.append(node('span',status),journal)
+      card.append(facts)
       if (lesson.polled && lesson.missing.length) {
         const list=node('details','')
         list.append(node('summary','Без ответа · '+lesson.missing.length))
@@ -98,7 +169,7 @@ export async function dailyPanel({show,node,action,back,load,openLesson,applicat
         card.append(list)
       } else if (lesson.polled) card.append(node('small','Все ответили'))
       card.append(action('Открыть журнал и опрос',()=>openLesson(lesson,here)))
-      page.append(card)
+      list.append(card)
     }
     page.append(action('Обновить',here))
   } catch(error) {

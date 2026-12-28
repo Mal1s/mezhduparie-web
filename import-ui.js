@@ -1,4 +1,4 @@
-import {parseSchedule,suggestOriginal} from './import-parser.js?v=55'
+import {parseSchedule,suggestOriginal} from './import-parser.js?v=56'
 import {extractFile} from './import-file.js?v=55'
 
 export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit,example=''}) {
@@ -113,7 +113,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
       fields.innerHTML='<legend></legend><label><span><input type="checkbox" name="take"> Применить строку</span></label><small class="import-original"></small><div class="import-target" hidden><label>Действие<select name="operation"><option value="edit">Изменить пару</option><option value="cancel">Отменить пару</option><option value="add">Добавить новую</option></select></label><label>Дата исходной пары<input name="originalDate" type="date"></label><label>Исходная пара<select name="target"></select></label><p class="import-comparison" aria-live="polite"></p></div><div class="import-values"><label>Название<input name="title" maxlength="80"></label><label>Дата<input name="date" type="date"></label><div class="time-fields"><label>Начало<input name="time" type="time"></label><label>Окончание<input name="endTime" type="time"></label></div><label>Аудитория<input name="room" maxlength="100"></label><label>Подгруппа<select name="subgroup"><option value="">Вся группа</option></select></label></div>'
       const week=row.parity==='odd'?'Числитель':row.parity==='even'?'Знаменатель':''
       fields.querySelector('legend').textContent='Строка '+(index+1)+(week?' · '+week:'')
-      if (week && !weekOne) {
+      if (week && !weekOne && !row.explicit) {
         const warning=document.createElement('small')
         warning.textContent='Укажи дату вручную или задай первую нечётную неделю в настройках группы.'
         fields.querySelector('.import-values').prepend(warning)

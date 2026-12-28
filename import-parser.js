@@ -37,6 +37,7 @@ export function parseSchedule(text,fallbackDate,weekOne='') {
   const rows=[]
   let date=fallbackDate
   let header
+  let exact=false
   let parity=''
   let weekday=-1
   const monday=Date.parse(fallbackDate)-((new Date(fallbackDate).getUTCDay()+6)%7)*dayMs
@@ -45,20 +46,29 @@ export function parseSchedule(text,fallbackDate,weekOne='') {
     const heading=source.toLowerCase().replaceAll('ё','е')
     const tag=heading.match(/(?:^|[^а-я])(числитель|знаменатель|нечетная|четная)(?=\s|$|[.,:;|])/)
     if (tag) parity=['числитель','нечетная'].includes(tag[1])?'odd':'even'
-    const day=weekdays.findIndex(d=>heading.includes(d))
+    const day=weekdays.findIndex(d=>new RegExp('^'+d+'(?:$|[ ,.:;|\\\\t])').test(heading))
     if (day>=0) weekday=day
+    if (day>=0 || tag) exact=false
     if (!tag && /^(?:все недели|каждую неделю|еженедельно)/i.test(heading)) {
       parity=''
+      exact=false
       date=weekday<0?fallbackDate:dayAt(monday+weekday*dayMs)
     }
     if (tag || day>=0) date=weekDate(weekday<0?fallbackDate:dayAt(monday+weekday*dayMs),weekOne,parity)
-    const details=parity?{parity}:{}
+    const foundDate=explicitDate(source)
+    if (foundDate && !header) {
+      date=foundDate
+      exact=true
+    }
+    const details=parity?{parity,...(exact?{explicit:true}:{})}:{}
     const values=cells(source)
+    if (header && values.some(v=>names.title.test(v.toLowerCase())) && values.some(v=>names.time.test(v.toLowerCase()))) header=null
     if (header) {
       const get=key=>values[header[key]] || ''
       const title=get('title').slice(0,80)
       const time=get('time')
-      if (title && time) rows.push({date:explicitDate(get('date')) || date,...details,
+      const cellDate=explicitDate(get('date'))
+      if (title && time) rows.push({date:cellDate || date,...details,...(cellDate && parity?{explicit:true}:{}),
         time:normalizeTime(time),endTime:normalizeTime(get('endTime')),title,room:get('room').slice(0,100),source})
       continue
     }
@@ -68,8 +78,6 @@ export function parseSchedule(text,fallbackDate,weekOne='') {
       header=columns
       continue
     }
-    const foundDate=explicitDate(source)
-    if (foundDate) date=foundDate
     const withoutDate=source.replace(dateToken,'').replace(/"([^"]*)"/g,'$1').trim()
     const matches=[...withoutDate.matchAll(new RegExp(clock,'g'))]
     const cancellation=/\b(?:cancelled|canceled)\b|(?:^|[^а-яё])отмен(?:а|ено|ена|ены|яется)(?:$|[^а-яё])/i.test(source)

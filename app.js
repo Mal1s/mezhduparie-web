@@ -1,9 +1,9 @@
-import {planner,dailyPanel} from './daily-ui.js?v=55'
+import {planner,dailyPanel} from './daily-ui.js?v=56'
 import {examEvents} from './study-tools.js?v=54'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js?v=54'
-import {openScheduleImport} from './import-ui.js?v=55'
+import {openScheduleImport} from './import-ui.js?v=56'
 import {showStudy} from './study-ui.js?v=54'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
@@ -194,7 +194,9 @@ function newsCard(item) {
   }
   return card
 }
+let activeCenter
 function show(title,back,{drawer=false}={}) {
+  activeCenter=null
   const heading=el('dialogTitle')
   el('status').hidden=true
   el('modal').classList.remove('work-dialog','academic-screen')
@@ -1646,7 +1648,7 @@ async function savePersonal(command,fields) {
       const saved=await request(command,fields)
       if (!demo && group?.id===current.id && saved.version>=group.version) group=saved
     }
-    renderAlerts()
+    if (group && !group.pending) renderAlerts()
   } catch(error) {
     notice(error.message)
     throw error
@@ -1677,9 +1679,9 @@ function openDaily(back=mainMenu) {
       return panel
     }})
 }
-function center(back=mainMenu) {
+function center(back=mainMenu,selectedTab='Все') {
   const page=academicScreen('profile')('Центр уведомлений',back)
-  const here=()=>center(back)
+  const here=()=>center(back,selectedTab)
   const tabs=node('div','')
   tabs.className='center-tabs'
   const list=node('div','')
@@ -1700,17 +1702,25 @@ function center(back=mainMenu) {
       id:'g'+JSON.stringify([t.id,g.title,g.subject,g.value,g.recordedAt]),category:'Оценки',type:g.subject,
       label:g.title+' · '+g.value,detail:'Открыть предмет',open:()=>openStudy({courseTitle:g.subject,back:here})})))
   ]
-  const remember=()=>rememberRead(feed.filter(r=>read.has(r.id)).map(r=>r.id))
-  const mark=action('Прочитать все',()=>{for(const r of feed) read.add(r.id);remember();draw('Все')})
+  const mark=action('Прочитать все',async()=>{
+    mark.disabled=true
+    mark.textContent='Сохраняем…'
+    try {
+      await savePersonal('personal_read',{ids:feed.filter(r=>!read.has(r.id)).map(r=>r.id).slice(0,1500)})
+      for(const id of group.personal.read) read.add(id)
+    } catch { /* The list remains available for retry. */ }
+    if(mark.isConnected) draw(selectedTab)
+  })
   const filters=['Все','Новости','Календарь','Оценки']
   function draw(name) {
+    selectedTab=name
     list.replaceChildren()
     for(const b of tabs.children) b.setAttribute('aria-pressed',String(b.textContent===name))
     const pending=feed.filter(r=>!read.has(r.id)).length
     mark.textContent=pending?'Прочитать все · '+pending:'Всё прочитано'
     mark.disabled=!pending
     for(const row of feed.filter(r=>name==='Все' || name===r.category)){
-      const button=action('',()=>{read.add(row.id);remember();row.open()})
+      const button=action('',()=>{rememberRead([row.id]);row.open()})
       button.className='center-row'
       button.dataset.unread=String(!read.has(row.id))
       button.append(node('small',row.type+(read.has(row.id)?'':' · Новое')),node('strong',row.label),node('span',row.detail))
@@ -1720,7 +1730,12 @@ function center(back=mainMenu) {
   }
   for(const name of filters) tabs.append(action(name,()=>draw(name)))
   page.append(action('Настроить уведомления',()=>notificationSettings(here)),tabs,mark,list)
-  draw('Все')
+  draw(selectedTab)
+  activeCenter={list,refresh:()=>{
+    const scroll=page.scrollTop
+    here()
+    page.scrollTop=scroll
+  }}
 }
 function openProfile(back=mainMenu) {
   const content=academicScreen('profile')('Мой профиль',back)
@@ -2614,14 +2629,19 @@ async function refreshApplication(manual=false) {
   } finally {if (manual) el('reload').disabled=false}
 }
 async function refreshGroup() {
-  if (demo || document.hidden || !group || group.pending || el('modal').open || groupRefresh) return
+  const modal=el('modal')
+  const opened=modal.open && activeCenter?.list.isConnected ? activeCenter : null
+  if (demo || document.hidden || !group || group.pending || (modal.open && !opened) || groupRefresh) return
   const current=group
   groupRefresh=request('load')
   try {
     const latest=await groupRefresh
-    if (demo || group!==current || el('modal').open || latest?.version===current.version) return
+    if (demo || group!==current || latest?.version===current.version) return
+    if (modal.open && (!opened || !opened.list.isConnected)) return
     group=latest
+    if (modal.open && (!group || group.pending)) modal.close()
     render()
+    if (modal.open && opened) opened.refresh()
   } catch { /* Leave the current schedule visible while offline. */ }
   finally {groupRefresh=undefined}
 }

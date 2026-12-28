@@ -1334,3 +1334,21 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .group-actions #daily,.group-actions #planner {flex:1 1 auto;min-height:46px;color:var(--accent);font-weight:700}
 .demo-board .group-actions #daily,.demo-board .group-actions #planner {grid-column:1/-1}
 #content .planner-card .work-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+
+.daily-list {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+#content .daily-list .planner-card[hidden] {display:none}
+.daily-heading,.daily-status,.planner-tools {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.daily-heading small {color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
+.daily-heading strong {flex:1 1 11rem;line-height:1.35}
+.daily-status span {font-size:.84rem;font-weight:600;line-height:1.4;color:var(--muted)}
+.daily-status .pending,.daily-status .complete {padding:5px 9px;border-radius:9px;background:var(--warning-bg);color:var(--warning-fg)}
+.daily-status .complete {background:var(--success-bg);color:var(--success-fg)}
+#content .planner-tools input {flex:1 1 10rem;min-width:0;width:0}
+#content .planner-tools button {flex:0 0 auto;padding:10px}
+#content :is(.planner-tools button,.journal-filter)[aria-pressed=true] {background:var(--accent);color:var(--on-accent)}
+#content .planner-card[data-due] {border-left:4px solid var(--accent)}
+#content .planner-card[data-due=late] {border-left-color:var(--danger-mark)}
+#content .planner-card[data-due=late] small {font-weight:700}
+@media(min-width:900px) {
+  .academic-screen .daily-list {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+}
