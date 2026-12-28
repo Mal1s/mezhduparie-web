@@ -1,5 +1,5 @@
-import {calendarPanel,initialCalendar} from './calendar-ui.js?v=60'
-import {blocked,datesOn,nextHolidays} from './holidays.js'
+import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=61'
+import {greeting,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
 import {quickAccess} from './quick-access.js?v=59'
 import {planner,dailyPanel} from './daily-ui.js?v=59'
 import {examEvents} from './study-tools.js?v=54'
@@ -452,6 +452,8 @@ function render() {
   holidayStrip.replaceChildren()
   holidayStrip.hidden=!special.length
   const resting=special.some(r=>r.off)
+  const wishes=selected===today && greeting(group,today)
+  if(wishes) holidayStrip.append(node('p',wishes))
   for(const entry of special) {
     const card=action('',()=>holidaySettings(()=>el('modal').close()))
     card.className='holiday-row'
@@ -459,6 +461,7 @@ function render() {
     card.append(node('small',entry.off?'День без пар':resting?'Праздник в день отдыха':'Обычное расписание'),node('strong',entry.title))
     if(entry.from!==entry.to) card.append(node('span',dateLabel(entry.from)+' — '+dateLabel(entry.to)))
     if(entry.note) card.append(node('p',entry.note))
+    decorateHoliday(card,entry)
     holidayStrip.append(card)
   }
   if (view==='calendar' && !items.length && !special.length) list.append(node('p','На этот день нет событий.'))
@@ -1602,8 +1605,10 @@ function scheduleWork(back=workspacePanel) {
   if(group.items.some(i=>i.kind==='lesson' && !i.cancelled && i.date>=lastWeek && i.date<monday(today)))
     tasks.push(['Повторить прошлую неделю','Проверить пары и выходные перед копированием',()=>openScheduleCopy(true,here,lastWeek)])
   if (group.items.some(item=>item.date>=weekStart && item.date<=offset(weekStart,6) && item.kind==='lesson' && !item.cancelled))
-    tasks.push(['Копировать пары','Перенести выбранные пары на другой день или неделю',()=>openScheduleCopy(!hasDay,here)])
+    tasks.push(['Копировать пары','Повторить пары с сохранением оригинала',()=>openScheduleCopy(!hasDay,here)])
   if (group.manager) {
+    tasks.unshift(['Перенести день','Все пары на свободную дату',()=>dayEditor('move',here)],
+      ['Сократить пары','Изменить время окончания за день',()=>dayEditor('shorten',here)])
     tasks.push(['История копирования','Отменить или вернуть последний пакет',()=>copyHistory(here)])
     tasks.push(['История импорта','Проверить или восстановить последний импорт',()=>importHistory(here)])
   }
@@ -2956,3 +2961,75 @@ function refreshVisible() {
 }
 document.addEventListener('visibilitychange',refreshVisible)
 setInterval(refreshVisible,30000)
+
+function dayEditor(mode,back) {
+  const move=mode==='move'
+  const page=show(move?'Перенести день':'Сократить пары',back)
+  const version=group.version
+  const days=[...new Set(group.items.filter(i=>i.kind==='lesson' && !i.cancelled && i.date>=today).map(i=>i.date))].sort()
+  if(!days.length) {page.append(node('p','Впереди пока нет пар. Сначала добавь расписание.'));return}
+  const fields=node('div','')
+  fields.className='day-fields'
+  fields.innerHTML='<label>Учебный день<select name="from"></select></label>'+(move?
+    '<label>Новая дата<input type="date" name="to" required></label>':
+    '<label>Убрать минут с каждой пары<input name="minutes" type="number" min="1" max="120" value="10" inputmode="numeric"></label>')
+  const [from,value]=fields.querySelectorAll('select,input')
+  for(const date of days) from.add(new Option(date.split('-').reverse().join('.')+(datesOn(group,date).some(h=>h.off)?' · выходной':''),date))
+  if(days.includes(selected)) from.value=selected
+  if(move) value.min=today
+  const preview=node('div','')
+  preview.className='day-preview'
+  preview.setAttribute('aria-live','polite')
+  const alerts=node('label','')
+  alerts.className='home-switch'
+  alerts.innerHTML='<input type="checkbox">Уведомить подписчиков в Telegram'
+  const apply=action(move?'Подтвердить перенос':'Применить сокращение',async()=>{
+    if(!plan || apply.disabled) return
+    const target=move?plan.to:plan.from
+    apply.disabled=from.disabled=value.disabled=true
+    const label=apply.textContent
+    apply.textContent='Сохраняем…'
+    try {
+      if(demo) {
+        const result=changeDay(group,plan)
+        group.items=result.items
+        for(const [item] of result.rows) if(group.demoAttendance?.[item.id]) delete group.demoAttendance[item.id]
+      } else group=await request('change_day',{...plan,notify:alerts.firstChild.checked},version)
+      selected=target
+      view='schedule'
+      el('modal').close()
+      render()
+      notice(move?'Пары перенесены на '+dateLabel(target):'Время окончания обновлено')
+    } catch(error) {
+      notice(error.message)
+      apply.disabled=from.disabled=value.disabled=false
+      apply.textContent=label
+    }
+  })
+  apply.className='primary'
+  page.append(node('p',move?'Все пары и подгруппы перейдут на свободную дату. Время останется прежним.':'Начало каждой пары останется прежним. Перемены станут длиннее.'),fields,preview,
+    node('small','События и сроки сдачи останутся на месте. Открытые опросы этих пар закроются.'),
+    demo?node('small','Демо · Сообщения не отправляются'):alerts,apply)
+  let plan
+  function update(){
+    apply.disabled=true
+    preview.replaceChildren()
+    plan=null
+    if(move && !value.value) {preview.append(node('p','Выбери новую дату для предпросмотра.'));return}
+    const input={mode,from:from.value,...(move?{to:value.value}:{minutes:Number(value.value)})}
+    try {
+      const {rows}=changeDay(group,input)
+      preview.append(node('strong','Пар в расписании · '+rows.length))
+      for(const [before,after] of rows){
+        const line=node('div','')
+        line.append(node('span',[before.title,before.subgroup].filter(Boolean).join(' · ')),
+          node('b',move?[before.time,before.endTime].filter(Boolean).join('–'):before.time+'–'+before.endTime+' → '+after.endTime))
+        preview.append(line)
+      }
+      plan=input
+      apply.disabled=false
+    } catch(error) {preview.append(node('p',error.message))}
+  }
+  fields.oninput=update
+  update()
+}

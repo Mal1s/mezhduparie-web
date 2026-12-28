@@ -53,3 +53,51 @@ export function holidayReminders(data,today) {
   }
   return result
 }
+
+export function countdown(r,today) {
+  const days=spanDays(today,r.date)-1
+  if(!days) return r.from!==r.to?'Осталось дней · '+spanDays(today,r.to):'Сегодня'
+  return days===1?'Завтра':'Через '+days+' дн.'
+}
+
+export function changeDay(data,{mode,from,to,minutes},now=new Date()) {
+  const fail=text=>{throw new RangeError(text)}
+  const local=new Intl.DateTimeFormat('sv-SE',{timeZone:data.timeZone || 'UTC',dateStyle:'short',timeStyle:'short',hourCycle:'h23'}).format(now).replace(',','')
+  const move=mode==='move'
+  if(!move && mode!=='shorten') fail('Выбери действие')
+  if(!valid(from) || from<local.slice(0,10)) fail('Выбери сегодня или будущую дату')
+  const active=i=>i.kind==='lesson' && !i.cancelled
+  const rows=data.items.filter(i=>active(i) && i.date===from)
+  if(!rows.length) fail('На эту дату нет пар')
+  if(move) {
+    if(!valid(to) || to===from || to<local.slice(0,10)) fail('Выбери другую дату, начиная с сегодняшнего дня')
+    if(blocked(data,{date:to,kind:'lesson'})) fail('В этот день группа отдыхает. Выбери учебный день')
+    if(data.items.some(i=>active(i) && i.date===to)) fail('На эту дату уже назначены пары. Выбери свободный день')
+  } else {
+    if(blocked(data,rows[0])) fail('В этот день группа отдыхает')
+    if(!Number.isInteger(minutes) || minutes<1 || minutes>120) fail('Укажи от 1 до 120 минут')
+  }
+  const clock=t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t)?Number(t.slice(0,2))*60+Number(t.slice(3)):NaN
+  const changes=new Map()
+  for(const i of rows) {
+    if(!Number.isFinite(clock(i.time))) fail('Укажи начало пары «'+i.title+'»')
+    if(from+' '+i.time<=local || move && to+' '+i.time<=local) fail('Часть занятий уже началась. Измени оставшиеся пары по отдельности')
+    if(data.attendance?.[i.id]?.facts && Object.keys(data.attendance[i.id].facts).length) fail('В журнале уже есть отметки. Проверь пару «'+i.title+'»')
+    if(move) changes.set(i,{...i,date:to})
+    else {
+      const end=clock(i.endTime)-minutes
+      if(!Number.isFinite(end) || end<=clock(i.time)) fail('Проверь окончание пары «'+i.title+'» или уменьши сокращение')
+      const pad=n=>String(n).padStart(2,'0')
+      changes.set(i,{...i,endTime:pad(Math.floor(end/60))+':'+pad(end%60)})
+    }
+  }
+  return {items:data.items.map(i=>changes.get(i) || i),rows:rows.sort((a,b)=>a.time.localeCompare(b.time)).map(i=>[i,changes.get(i)])}
+}
+
+export function greeting(data,date) {
+  const events=datesOn(data,date)
+  if(events.some(r=>r.id==='preset-01-01' && r.title==='Новый год')) return 'С Новым годом! Пусть в этом году будет время и на учёбу, и на себя.'
+  if(events.some(r=>r.id==='preset-02-14' && r.title==='День влюблённых')) return 'С Днём влюблённых! Хороший повод сказать близким что-нибудь тёплое.'
+  if(events.some(r=>r.vacation && r.from===date)) return 'Каникулы начались! Хорошего отдыха.'
+  return ''
+}

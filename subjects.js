@@ -68,7 +68,7 @@ export function personalRule(term,members,{student,subject,criteria}) {
 }
 export const actions={
   subject_save:'Карточка предмета',grade_scale:'Шкала группы',grade_bands:'Цвета оценок',personal_rule:'Индивидуальные условия',
-  automatic_rule_save:'Условия автомата',automatic_rule_remove:'Удаление условий',save:'Расписание',import_schedule:'Импорт расписания',
+  automatic_rule_save:'Условия автомата',automatic_rule_remove:'Удаление условий',save:'Расписание',change_day:'Изменение учебного дня',import_schedule:'Импорт расписания',
   discard_import:'Отмена импорта',restore_import:'Восстановление импорта',copy_week:'Копирование недели',copy_day:'Копирование дня',
   publish_news:'Объявление',start_term:'Начало семестра',close_term:'Закрытие семестра',grades:'Ведомость оценок',
   role:'Назначение роли',approve:'Приём участника',settings:'Настройки группы',attendance_record:'Отметки посещаемости',

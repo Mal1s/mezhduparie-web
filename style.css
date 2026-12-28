@@ -1448,3 +1448,15 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #holidayStrip:not([hidden]) {display:grid;gap:8px;margin-top:12px}
 #content .row-warning {background:var(--warning-bg);color:var(--warning-fg);padding:10px;border-radius:10px;font-weight:600}
 #content .holiday-form .home-switch:has(input:checked) {color:var(--accent);font-weight:700}
+
+.day-fields,.day-preview {display:grid;gap:12px;min-width:0}
+.day-fields label {display:grid;gap:6px;min-width:0}
+.day-fields :is(input,select) {min-height:48px;box-sizing:border-box;min-width:0;width:100%;font-size:16px}
+.day-preview {padding:14px;background:var(--surface);border:1px solid var(--border);border-radius:16px}
+.day-preview div {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;border-top:1px solid var(--border);padding-top:10px;overflow-wrap:anywhere}
+.day-preview b {color:var(--accent);font-variant-numeric:tabular-nums}
+.day-preview p {margin:0}
+#content .holiday-row:has(.holiday-art),#holidayStrip .holiday-row:has(.holiday-art) {position:relative;padding-right:66px;box-sizing:border-box}
+.holiday-art {position:absolute;width:42px;right:13px;top:15px;color:var(--accent);pointer-events:none}
+@media(min-width:560px){.day-fields {grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}}
+@media(max-width:559px){.day-preview div {display:grid;justify-content:start}}
