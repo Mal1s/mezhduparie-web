@@ -1,3 +1,5 @@
+import {monthScreen} from './month-ui.js?v=62'
+import {periodsOn,periodLabel} from './holidays.js'
 import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=61'
 import {greeting,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
 import {quickAccess} from './quick-access.js?v=59'
@@ -117,6 +119,11 @@ applyTheme()
 
 let sample=createDemoGroup(today,deviceTimeZone)
 sample.holidays=initialCalendar(today)
+function demoPeriods(date){
+  return [{type:'session',id:'finals',title:'Экзаменационная неделя',from:offset(date,2),to:offset(date,8),days:[1,2,3,4,5,6],time:'',endTime:'',note:'Даты сдачи смотри в предметах.',room:''},
+    {type:'practice',id:'practice',title:'Учебный проект',from:offset(date,10),to:offset(date,21),days:[1,3,5],time:'14:30',endTime:'16:00',room:'Лаборатория 3',note:'Возьми ноутбук.'}]
+}
+sample.periods=demoPeriods(today)
 const roleNames={student:'Студент',helper:'Помощник',deputy:'Заместитель'}
 const groupRole=group=>group.owner?'Староста':roleNames[group.role] || 'Студент'
 const newsTypes={notice:'Объявление',homework:'Домашнее задание',test:'Контрольная',project:'Проект',material:'Материалы'}
@@ -369,6 +376,7 @@ function render() {
   el('holidayStrip').hidden=true
   el('weekCard').hidden=view==='news'
   el('upcoming').hidden=view!=='calendar'
+  el('monthAgenda').hidden=view==='news'
   el('holidays').hidden=view!=='calendar'
   el('scheduleTools').hidden=view!=='schedule' || !editable
   el('group').textContent=group.code+' · '+groupRole(group)
@@ -423,6 +431,7 @@ function render() {
     if (selected===date) activeDay=button
     button.setAttribute('aria-pressed',String(selected===date))
     const holidays=datesOn(group,date)
+    if(periodsOn(group,date).length) dot.style.opacity=1
     if(holidays.length) {
       button.dataset.holiday=holidays.some(h=>h.off)?'off':'study'
       dot.style.opacity=1
@@ -450,7 +459,15 @@ function render() {
   const special=datesOn(group,selected)
   const holidayStrip=el('holidayStrip')
   holidayStrip.replaceChildren()
-  holidayStrip.hidden=!special.length
+  const periods=periodsOn(group,selected)
+  holidayStrip.hidden=!special.length && !periods.length
+  for(const period of periods){
+    const row=action('',openMonthAgenda)
+    row.className='holiday-row'
+    row.append(node('strong',periodLabel(period)),node('span',[period.time && period.time+'–'+period.endTime,period.room].filter(Boolean).join(' · ')))
+    if(period.note) row.append(node('p',period.note))
+    holidayStrip.append(row)
+  }
   const resting=special.some(r=>r.off)
   const wishes=selected===today && greeting(group,today)
   if(wishes) holidayStrip.append(node('p',wishes))
@@ -464,10 +481,10 @@ function render() {
     decorateHoliday(card,entry)
     holidayStrip.append(card)
   }
-  if (view==='calendar' && !items.length && !special.length) list.append(node('p','На этот день нет событий.'))
+  if (view==='calendar' && !items.length && !special.length && !periods.length) list.append(node('p','На этот день нет событий.'))
   if (view==='schedule') {
     const state=freeDayState({date:selected,today,items,hasSchedule:boardItems.some(item=>item.kind==='lesson')})
-    if (state && !special.some(h=>h.off)) list.append(freeDayCard(state))
+    if (state && !periods.length && !special.some(h=>h.off)) list.append(freeDayCard(state))
   }
   for (const item of items) {
     const row=node('button','')
@@ -713,6 +730,18 @@ function quickLessonChange(item,back,onSaved=openScheduleItem) {
   content.append(title,form)
   preview()
 }
+function openMonthAgenda(){
+  const current=group
+  monthScreen({show,node,action,group:current,items:[...visibleBoardItems(),...examEvents(group,today)],selected,today,
+    close:()=>el('modal').close(),open:date=>{selected=date;view='schedule';el('modal').close();render()},
+    save:async periods=>{
+      if(group!==current) throw new Error('Группа обновилась. Открой календарь заново.')
+      if(demo) current.periods=periods
+      else Object.assign(current,await request('periods_set',{periods},current.version))
+      render()
+    }})
+}
+el('monthAgenda').onclick=openMonthAgenda
 function openCalendarDay(date) {
   if (el('modal').open) el('modal').close()
   view='calendar'
@@ -1695,6 +1724,7 @@ function examplePanel(back=mainMenu) {
     if (!confirm('Сбросить изменения в демогруппе?')) return
     sample=createDemoGroup(localDate(),deviceTimeZone)
     sample.holidays=initialCalendar(localDate())
+    sample.periods=demoPeriods(localDate())
     group=sample
     selected=today
     render()

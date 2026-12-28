@@ -1460,3 +1460,27 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .holiday-art {position:absolute;width:42px;right:13px;top:15px;color:var(--accent);pointer-events:none}
 @media(min-width:560px){.day-fields {grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}}
 @media(max-width:559px){.day-preview div {display:grid;justify-content:start}}
+
+.month-nav,.month-tools {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.month-nav strong {text-transform:capitalize}
+#content .month-nav button {font-size:24px;width:44px;padding:0}
+#content .month-tools button {flex:1;padding:8px;min-height:44px}
+.month-grid,.period-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+#content .month-grid button,#content .period-days button {display:grid;align-content:center;justify-items:center;min-width:0;width:100%;padding:0;gap:4px;min-height:44px;font-size:15px;line-height:1;border:1px solid var(--border);background:var(--surface);color:var(--ink);border-radius:11px;font-variant-numeric:tabular-nums}
+#content .month-grid [aria-current=date] {border:2px solid var(--accent)}
+#content .month-grid [aria-pressed=true],#content .period-days [aria-pressed=true] {background:var(--accent);color:var(--surface)}
+.month-grid button span {display:flex;gap:1px;min-height:5px}
+.month-grid i,.month-key span:before {content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--mark)}
+.month-key {display:flex;gap:6px 12px;flex-wrap:wrap;font-size:13px}
+.month-key span:before {width:9px;height:9px;margin-right:5px}
+[data-tag=practice]{--mark:#ab71ee}
+[data-tag=rest]{--mark:#53be74}
+[data-tag=lesson]{--mark:#369cee}
+[data-tag=exam]{--mark:#f05465}
+[data-tag=session]{--mark:#ef9c23}
+[data-tag=event]{--mark:#1cbabd}
+.month-list,.period-form {display:grid;gap:12px;min-width:0}
+.month-list div {border-left:4px solid var(--mark);padding-left:12px;display:grid;overflow-wrap:anywhere}
+.period-form label {min-width:0;display:grid;gap:5px}
+.period-form .day-preview {white-space:pre-line;font-size:14px}
+@media(max-width:380px){.period-days,.month-grid{gap:2px}.month-grid i{width:4px;height:4px}}

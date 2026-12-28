@@ -101,3 +101,36 @@ export function greeting(data,date) {
   if(events.some(r=>r.vacation && r.from===date)) return 'Каникулы начались! Хорошего отдыха.'
   return ''
 }
+
+export function checkPeriods(list) {
+  if(!Array.isArray(list) || list.length>40) throw new RangeError('Можно сохранить до 40 периодов')
+  const ids=new Set()
+  const clock=t=>typeof t==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)
+  return list.map(r=>{
+    if(!r || typeof r.id!=='string' || !/^[a-zA-Z0-9-]{1,48}$/.test(r.id) || ids.has(r.id) ||
+      !['session','practice'].includes(r.type)) throw new RangeError('Проверь тип и номер периода')
+    ids.add(r.id)
+    if(!valid(r.from) || !valid(r.to) || r.from>r.to || spanDays(r.from,r.to)>366)
+      throw new RangeError('Выбери даты по порядку в пределах 366 дней')
+    if(!Array.isArray(r.days) || !r.days.length || new Set(r.days).size!==r.days.length ||
+      r.days.some(n=>!Number.isInteger(n) || n<0 || n>6) ||
+      !r.days.some(n=>(n-new Date(r.from).getUTCDay()+7)%7<spanDays(r.from,r.to)))
+      throw new RangeError('Выбери хотя бы один день недели в этом периоде')
+    if(!(r.time==='' && r.endTime==='') && !(clock(r.time) && clock(r.endTime) && r.time<r.endTime))
+      throw new RangeError('Укажи начало и окончание по порядку или оставь оба поля пустыми')
+    if(typeof r.title!=='string' || !r.title.trim() || r.title.length>80 ||
+       typeof r.room!=='string' || r.room.length>100 || typeof r.note!=='string' || r.note.length>400)
+      throw new RangeError('Проверь название, место и описание')
+    return {id:r.id,type:r.type,from:r.from,to:r.to,days:r.days.slice(),title:r.title.trim(),room:r.room.trim(),
+      note:r.note.trim(),time:r.time,endTime:r.endTime}
+  })
+}
+export function periodsOn(data,date) {
+  const day=new Date(date).getUTCDay()
+  if(!data.periods?.length || blocked(data,{kind:'lesson',date})) return []
+  return data.periods.filter(r=>r.from<=date && date<=r.to && r.days.includes(day))
+}
+export function periodLabel(r) {
+  const kind=r.type==='practice'?'Практика':'Сессия'
+  return kind===r.title?kind:kind+' · '+r.title
+}
