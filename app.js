@@ -21,7 +21,8 @@ import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recor
   restoreScheduleCopy,undoScheduleCopy} from './schedule-copy.js?v=35'
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=54'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
-import {prepareLessonChange} from './quick-lesson.js?v=54'
+import {recordEdit,historyFor,receiptAction} from './receipts.js'
+import {prepareLessonChange} from './quick-lesson.js?v=65'
 import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=55'
 
 const el = id => document.getElementById(id)
@@ -378,6 +379,10 @@ function render() {
   el('upcoming').hidden=view!=='calendar'
   el('monthAgenda').hidden=view==='news'
   el('holidays').hidden=view!=='calendar'
+  el('edits').hidden=view!=='schedule'
+  const unreadEdits=editList().filter(r=>r.active && r.mine && !r.seen).length
+  el('edits').textContent=unreadEdits?'Замены · '+unreadEdits:'Замены'
+  el('edits').classList.toggle('primary',!!unreadEdits)
   el('scheduleTools').hidden=view!=='schedule' || !editable
   el('group').textContent=group.code+' · '+groupRole(group)
   el('board').classList.toggle('demo-board',demo)
@@ -653,7 +658,7 @@ function quickLessonChange(item,back,onSaved=openScheduleItem) {
   const form=node('form','')
   form.className='quick-lesson-form'
   form.innerHTML='<label>Что изменить<select name="mode"></select></label>'+
-    '<div class="quick-lesson-fields"><label>Дата<input name="date" type="date"></label>'+
+    '<div class="quick-lesson-fields"><label>Предмет<input name="subject" maxlength="80"></label><label>Дата<input name="date" type="date"></label>'+
     '<div class="time-fields"><label>Начало<input name="time" type="time"></label>'+
     '<label>Окончание<input name="endTime" type="time"></label></div>'+
     '<label>Аудитория<input name="room" maxlength="100"></label><label>Преподаватель<input name="teacher" maxlength="80"></label></div>'+
@@ -669,9 +674,10 @@ function quickLessonChange(item,back,onSaved=openScheduleItem) {
   fields.mode.add(new Option(item.cancelled?'Восстановить пару':'Изменить пару',item.cancelled?'restore':'move'))
   fields.mode.add(new Option(item.cancelled?'Перенести и восстановить':'Отменить пару',item.cancelled?'move':'cancel'))
   for (const key of ['date','time','endTime','room','teacher']) fields[key].value=item[key] || ''
-  const describe=lesson=>[dateLabel(lesson.date),period(lesson),lesson.room || 'Аудитория не указана',lesson.teacher,lesson.cancelled?'Отменена':'']
+  fields.subject.value=item.title
+  const describe=lesson=>[lesson.title,dateLabel(lesson.date),period(lesson),lesson.room || 'Аудитория не указана',lesson.teacher,lesson.cancelled?'Отменена':'']
     .filter(Boolean).join(' · ')
-  const draft=()=>prepareLessonChange(previous,{mode:fields.mode.value,date:fields.date.value,
+  const draft=()=>prepareLessonChange(previous,{title:fields.subject.value,mode:fields.mode.value,date:fields.date.value,
     time:fields.time.value,endTime:fields.endTime.value,room:fields.room.value,teacher:fields.teacher.value,notify:fields.notify.checked})
   form.querySelector('[data-preview=before]').textContent=describe(previous)
   function preview() {
@@ -703,6 +709,9 @@ function quickLessonChange(item,back,onSaved=openScheduleItem) {
         if (index<0) throw new Error('Эта пара больше не найдена.')
         const {notify,...updated}=next
         group.items[index]=updated
+        const history=demoHistoryData()
+        recordEdit(history,previous,updated,group.uid)
+        group.receipts=history.receipts
         demoLog("save")
         if (next.cancelled || previous.date!==next.date || previous.time!==next.time || previous.endTime!==next.endTime) {
           const record=group.demoAttendance?.[next.id]
@@ -2903,6 +2912,7 @@ async function start() {
       loading=false
       render()
       if (group && !group.pending && !loadIssue) {
+        if (launchScreen==='changes') showEdits()
         if (launchScreen==='holidays') holidaySettings(mainMenu)
         if (launchScreen==='daily' && group.manager) openDaily(mainMenu)
         if (launchScreen==='planner') openPlanner(mainMenu)
@@ -3112,4 +3122,86 @@ function undoDayEditor(back){
   if(blocked(group,result.rows[0][1])) page.append(node('strong','На исходную дату назначен выходной. Пары останутся скрытыми.'))
   if(!demo) page.append(alerts)
   page.append(apply)
+}
+
+function demoHistoryData(){
+  if(!group.receipts){
+    group.receipts=[]
+    const lesson=group.items.find(i=>i.kind==='lesson' && i.date>today && !i.cancelled && !i.subgroup && !blocked(group,i))
+    if(lesson) {
+      const sampleData={...group,members:group.studyMembers}
+      recordEdit(sampleData,{...lesson,room:'Ауд. 115'},lesson,'sample2')
+      group.receipts=sampleData.receipts
+    }
+  }
+  return {...group,members:group.studyMembers,scheduleAlerts:Object.fromEntries(Object.keys(group.studyMembers).map(id=>[id,true]))}
+}
+function editList(){
+  return demo?historyFor(demoHistoryData(),group.uid,group.manager):group.editHistory || []
+}
+el('edits').onclick=()=>showEdits()
+function showEdits(){
+  const back=()=>el('modal').close()
+  const page=show('Замены пар',back)
+  const entries=editList()
+  page.append(node('small','Последние изменения отдельных пар. Подтверждение означает, что ты увидел замену.'))
+  if(!entries.length) page.append(node('p','Замен пока нет.'))
+  for(const entry of entries){
+    const row=action('',()=>editDetail(entry))
+    row.className='holiday-row'
+    row.dataset.state=!entry.active?'disabled':entry.mine && !entry.seen?'rest':'study'
+    row.append(node('small',dateLabel(entry.after.date)+' · '+entry.after.time),node('strong',entry.after.title),
+      node('span',!entry.active?'Устарела':entry.after.cancelled?'Пара отменена':entry.mine?entry.seen?'Подтверждено':'Подтвердить просмотр':'Посмотреть изменения'))
+    if(group.manager && entry.active) row.append(node('small','Подтвердили · '+(entry.total-entry.pending.length)+' из '+entry.total))
+    page.append(row)
+  }
+}
+function editDetail(entry){
+  const page=show('Что изменилось',showEdits)
+  const block=node('div','')
+  block.className='quick-lesson-preview'
+  for(const [key,label] of [['before','Было'],['after','Стало']]){
+    const card=node('div',''),i=entry[key]
+    card.append(node('strong',label))
+    const lines=i=>[i.title,i.date.split('-').reverse().join('.'),period(i),i.cancelled?'Пара отменена':i.room,i.teacher,i.subgroup]
+    const before=lines(entry.before)
+    lines(i).forEach((text,n)=>{
+      if(!text && !(key==='after' && before[n])) return
+      const line=node('p',text || (n===3?'Аудитория не указана':'Преподаватель не указан'))
+      if(key==='after' && before[n]!==text) line.style.fontWeight='800'
+      card.append(line)
+    })
+    block.append(card)
+  }
+  page.append(block)
+  if(!entry.active){page.append(node('p','Эта версия устарела. Сверься с расписанием.'));return}
+  const version=group.version
+  const buttons=[]
+  function button(label,command){
+    const b=action(label,async()=>{
+      if(command==='remind_edit' && !confirm('Отправить одно напоминание подписчикам без подтверждения? Получателей · '+entry.eligible)) return
+      buttons.forEach(x=>x.disabled=true)
+      const fields={receipt:entry.id}
+      try {
+        if(demo) receiptAction(demoHistoryData(),{...fields,action:command},group.uid,group.manager)
+        else group=await request(command,fields,version)
+        render()
+        showEdits()
+        notice(command==='ack_edit'?'Просмотр подтверждён':demo?'Демо · Сообщения не отправлены':deliveryStatus('Напоминание',group.delivery))
+      } catch(error){notice(error.message);buttons.forEach(x=>x.disabled=false)}
+    })
+    b.className='primary'
+    buttons.push(b)
+    page.append(b)
+  }
+  if(entry.mine && !entry.seen) button('Подтвердить просмотр','ack_edit')
+  if(group.manager){
+    page.append(node('h3','Без подтверждения · '+entry.pending.length))
+    for(const name of entry.pending) page.append(node('span',name))
+    if(entry.eligible && !entry.reminded) {
+      button('Напомнить подписчикам · '+entry.eligible,'remind_edit')
+      if(entry.mine && !entry.seen) buttons.at(-1).className=''
+    }
+    else page.append(node('small',entry.reminded?'Повторное напоминание уже использовано.':'Нет подписчиков без подтверждения.'))
+  }
 }
