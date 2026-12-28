@@ -67,7 +67,7 @@ async function extractPdf(file,progress) {
       canvas.width=Math.ceil(viewport.width)
       canvas.height=Math.ceil(viewport.height)
       await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
-      pages.push((await reader.recognize(canvas)).data.text)
+      pages.push((await reader.recognize(straighten(canvas))).data.text)
     }
     return pages.join('\n\n')
   } finally {
@@ -105,11 +105,66 @@ export async function extractFile(file,progress) {
     ctx.filter='grayscale(1) contrast(1.45)'
     ctx.drawImage(image,0,0,canvas.width,canvas.height)
     image.close()
-    const result=(await reader.recognize(canvas)).data.text
+    const result=(await reader.recognize(straighten(canvas))).data.text
     if (hasClock(result)) return result
     progress('Пробуем распознать исходное фото')
     return (await reader.recognize(file)).data.text
   } finally {
     await reader.terminate()
   }
+}
+
+export function splitGroups(text) {
+  const lines=text.split(/\r?\n/)
+  const group=/^(?:группа\s+)?[а-яёa-z]{1,10}[- ]?\d{1,4}[а-яёa-z]?$/iu
+  for(const sep of [/\t/,/;/,/,/,/\s{2,}/]){
+    const table=lines.map(line=>line.split(sep).map(x=>x.trim()))
+    const head=table.findIndex(row=>row.length>=3 && /время|пара|дата|день/iu.test(row[0]) && row.filter(x=>group.test(x)).length>=2)
+    if(head<0) continue
+    const keys=table[head],start=keys.findIndex(x=>group.test(x))
+    if(start<1 || !keys.slice(start).every(x=>group.test(x)) || new Set(keys).size!==keys.length) continue
+    const body=table.slice(head+1).filter(r=>r.some(Boolean) && r.join('|')!==keys.join('|'))
+    if(!body.length || body.some(r=>r.length!==keys.length)) continue
+    return keys.slice(start).map((name,i)=>({name,text:body.filter(r=>r[start+i]).map(r=>[...r.slice(0,start),r[start+i]].join(' ')).join('\n')}))
+  }
+  const headers=[]
+  lines.forEach((s,i)=>{if(/^группа\s+[^:]{1,24}:?$/iu.test(s.trim())) headers.push({name:s.trim(),i})})
+  return headers.length<2?[]:headers.map(({name,i},n)=>({name,text:lines.slice(i+1,headers[n+1]?.i).join('\n')}))
+}
+
+// Horizontal ink projection on a small copy. Preserve the full image when uncertain.
+export function straighten(canvas){
+  const small=document.createElement('canvas')
+  const k=Math.min(1,760/Math.max(canvas.width,canvas.height))
+  const w=small.width=Math.max(1,Math.round(canvas.width*k)),h=small.height=Math.max(1,Math.round(canvas.height*k))
+  const ctx=small.getContext('2d')
+  ctx.drawImage(canvas,0,0,w,h)
+  const pixels=ctx.getImageData(0,0,w,h).data
+  const xs=[],ys=[]
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const p=(y*w+x)*4
+    if(pixels[p]+pixels[p+1]+pixels[p+2]<410){xs.push(x);ys.push(y)}
+  }
+  if(xs.length<100 || xs.length>w*h*.28) return canvas
+  let best=0,base=0,angle=0
+  for(let step=-24;step<=24;step++){
+    const bins=new Uint32Array(h+w+2),s=Math.tan(step*Math.PI/720)
+    let score=0
+    for(let i=0;i<xs.length;i++) score+=bins[Math.round(ys[i]+(xs[i]-w/2)*s+w/2)]++
+    if(!step) base=score
+    if(score>best){best=score;angle=step*Math.PI/720}
+  }
+  if(best<base*1.12) angle=0
+  const c=Math.cos(angle),s=Math.sin(angle)
+  let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity
+  for(let i=0;i<xs.length;i++){
+    const x=(xs[i]*c-ys[i]*s)/k,y=(xs[i]*s+ys[i]*c)/k
+    l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y)
+  }
+  const out=document.createElement('canvas')
+  out.width=Math.ceil(r-l)+64;out.height=Math.ceil(b-t)+64
+  const dst=out.getContext('2d')
+  dst.fillStyle='white';dst.fillRect(0,0,out.width,out.height)
+  dst.translate(32-l,32-t);dst.rotate(angle);dst.drawImage(canvas,0,0)
+  return out
 }
