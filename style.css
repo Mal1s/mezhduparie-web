@@ -1515,3 +1515,16 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #content .week-load button{display:flex;align-items:center;justify-content:end;flex-direction:column;gap:8px;min-height:130px}
 .week-load button span{width:55%;background:var(--accent);border-radius:6px}
 #content .week-load [aria-current=date]{outline:2px solid var(--accent);background:var(--accent-soft);color:var(--ink)}
+
+.directory {display:grid;gap:4px}
+.directory article {display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--border);--rank:var(--control);--label:var(--ink)}
+.directory [data-rank=owner]{--rank:#ffedbb;--label:#704100}
+.directory [data-rank=deputy]{--rank:#d7eaff;--label:#164779}
+.directory [data-rank=helper]{--rank:#e7ddff;--label:#542a85}
+.directory article b,.directory article small{background:var(--rank);color:var(--label)}
+.directory article b{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:50%}
+.directory article div{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+.directory article small{justify-self:start;padding:4px 10px;border-radius:14px;font-weight:650}
+.service-post {background:var(--accent-soft);color:var(--ink);border-left:4px solid var(--accent);border-radius:14px;padding:12px 16px;margin-block:12px;overflow-wrap:anywhere}
+.service-post summary {padding-block:10px;font-weight:750;cursor:pointer}
+.service-post p {white-space:pre-wrap}

@@ -154,6 +154,8 @@ async function request(action,fields={},expectedVersion=group?.version) {
   try {result=await response.json()}
   catch {throw new Error('Сервис временно недоступен. Попробуй ещё раз.')}
   if (!response.ok) throw new Error(result.error || 'Сервис временно недоступен')
+  if(result && result.id===group?.id && result.uid===group?.uid && action!=='load' && result.role===group?.role && group?.servicePost)
+    result.servicePost=group.servicePost
   return result
 }
 function action(label,handler) {
@@ -387,6 +389,7 @@ function render() {
   el('scheduleTools').hidden=view!=='schedule' || !editable
   el('group').textContent=group.code+' · '+groupRole(group)
   el('board').classList.toggle('demo-board',demo)
+  paintServicePost()
   el('groupDetails').textContent=[group.institution,group.subgroup].filter(Boolean).join(' · ')
   renderNextUp()
   if (view==='news') {
@@ -616,7 +619,7 @@ function freeDayCard(state) {
   words.append(node('h3',state.title))
   if (state.detail) words.append(node('p',state.detail))
   card.append(words)
-  if (state.picture) {
+  if (state.picture && preference(accountKey()+':lite')!=='on') {
     const photo=node('img','')
     photo.alt=''
     photo.width=640
@@ -1707,6 +1710,11 @@ function examplePanel(back=mainMenu) {
   role.append(select)
   content.append(role)
   taskGroup(content,'Студент',[
+    ['Объявление администратора','Пример технических работ без рассылки',()=>{
+      group.servicePost={created_at:new Date().toISOString(),body:'Демо · Технические работы\n\nПример сообщения. С 20:00 до 20:15 обновим импорт расписания. Остальные разделы будут доступны.'}
+      openGuideBoard('schedule')
+      el('servicePost').scrollIntoView({block:'center'})
+    }],
     ['Расписание и замены','Пары, задания и отменённая запись',()=>openGuideBoard('schedule')],
     ['Календарь','Дедлайны, контрольная и встреча',()=>openGuideBoard('calendar')],
     ['Объявления','Задание, материалы и новости группы',()=>openGuideBoard('news')],
@@ -1815,7 +1823,7 @@ function mainMenu() {
   if (group.owner) study.append(action('Учебные долги',openFollowups))
   const groupLinks=node('div','')
   groupLinks.className='menu-links'
-  groupLinks.append(icon(action('Мои задачи',()=>openPlanner(mainMenu)),'planner'),icon(action('Центр уведомлений',()=>center(mainMenu)),'bell'),
+  groupLinks.append(action('Моя группа',()=>directoryScreen()),icon(action('Мои задачи',()=>openPlanner(mainMenu)),'planner'),icon(action('Центр уведомлений',()=>center(mainMenu)),'bell'),
     action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
   groupLinks.append(action('Праздники и каникулы',()=>holidaySettings(mainMenu)))
   if (group.canEdit) groupLinks.prepend(action('Рабочий стол',()=>workspacePanel()))
@@ -2091,11 +2099,11 @@ function openProfile(back=mainMenu) {
   const theme=action('',()=>{el('theme').click();paintTheme()})
   function paintTheme(){theme.textContent=document.documentElement.dataset.theme==='dark'?'Включить светлую тему':'Включить тёмную тему'}
   paintTheme()
-  quick.append(action('Быстрые действия',()=>accessMenu(returnTo,true)))
+  quick.append(action('Мои достижения',()=>personalMilestones(returnTo)),action('Быстрые действия',()=>accessMenu(returnTo,true)))
   quick.append(action('Настроить главную',()=>{
     const page=show('Настроить главную',returnTo)
     page.append(node('small','На этом устройстве. Срочные объявления останутся видны.'))
-    for(const [key,name,defaultOn] of [['timing','Ближайшая пара и таймер',true],['events','Ближайший дедлайн или событие',true],['details','Учебное заведение и подгруппа',true],['compact','Компактные кнопки группы',false],['vibration','Отклик при выборе отметки в Telegram',false]]) {
+    for(const [key,name,defaultOn] of [['timing','Ближайшая пара и таймер',true],['events','Ближайший дедлайн или событие',true],['details','Учебное заведение и подгруппа',true],['compact','Компактные кнопки группы',false],['lite','Экономить трафик · без картинок свободного дня',false],['vibration','Отклик при выборе отметки в Telegram',false]]) {
       const field=node('label','')
       field.className='home-switch'
       const input=node('input','')
@@ -3025,7 +3033,7 @@ async function refreshGroup() {
   groupRefresh=request('load')
   try {
     const latest=await groupRefresh
-    if (demo || group!==current || latest?.version===current.version) return
+    if (demo || group!==current || (latest?.version===current.version && latest?.servicePost?.created_at===current.servicePost?.created_at)) return
     if (modal.open && (!opened || !opened.list.isConnected)) return
     group=latest
     if (modal.open && (!group || group.pending)) modal.close()
@@ -3310,4 +3318,81 @@ function weekReview(delta=0){
       page.append(b)
     }
   }
+}
+
+function paintServicePost(){
+  const area=el('servicePost')
+  area.replaceChildren()
+  const post=group.servicePost
+  area.hidden=true
+  if(!post || Date.parse(post.created_at)+48*3600000<=Date.now()) return
+  const [title,...lines]=post.body.split('\n')
+  const box=node('details','')
+  box.open=preference(accountKey()+':post')!==post.created_at
+  box.append(node('summary',title.replace('Междупарье · Сервис · ','')),node('p',lines.join('\n').trim()))
+  box.ontoggle=()=>{if(box.isConnected) preference(accountKey()+':post',box.open?'':post.created_at)}
+  area.append(node('small','От администратора Междупарья'),box)
+  area.hidden=false
+}
+function directoryScreen(){
+  const page=show('Моя группа',mainMenu)
+  const people=demo?Object.entries(group.studyMembers).map(([id,name])=>{
+    const roles={sample1:'owner',sample2:'deputy',sample3:'helper',sample5:'student'}
+    const swap=Object.keys(roles).find(k=>roles[k]===group.role)
+    return {name,me:id===group.uid,role:id===group.uid?group.role:id===swap?'owner':roles[id]}
+  }):group.directory || []
+  const labels={owner:'Староста',deputy:'Заместитель',helper:'Помощник',student:'Студент'}
+  const priority=Object.keys(labels)
+  people.sort((a,b)=>priority.indexOf(a.role)-priority.indexOf(b.role) || a.name.localeCompare(b.name,'ru'))
+  page.append(node('h3',group.code+' · Участников '+people.length))
+  const search=node('input','')
+  search.type='search'
+  search.placeholder='Найти по ФИО или роли'
+  search.setAttribute('aria-label',search.placeholder)
+  const list=node('div','')
+  list.className='directory'
+  page.append(search,list)
+  function draw(){
+    list.replaceChildren()
+    const terms=search.value.toLowerCase().trim().split(/\s+/)
+    for(const person of people){
+      const label=labels[person.role] || labels.student
+      if(!terms.every(q=>(person.name+' '+label).toLowerCase().includes(q))) continue
+      const item=node('article','')
+      item.dataset.rank=person.role
+      const letters=person.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('')
+      const content=node('div','')
+      content.append(node('strong',person.name),node('small',label+(person.me?' · Это ты':'')))
+      item.append(node('b',letters),content)
+      list.append(item)
+    }
+    if(!list.children.length) list.append(node('p',people.length?'Никого не нашли. Попробуй другую фамилию.':'Обнови приложение, чтобы загрузить список.'))
+  }
+  search.oninput=draw
+  draw()
+  if(group.owner) page.append(action('Управление группой',()=>manage(directoryScreen)))
+  else page.append(action('Написать старосте',()=>openLeaderMail('other',directoryScreen)))
+}
+function personalMilestones(back){
+  const page=show('Мои достижения',back)
+  const p=group.personal
+  const done=p.tasks.filter(t=>t.done).length
+  const homework=new Set(visibleBoardNews().filter(n=>n.type==='homework' && p.done.includes(n.id)).map(n=>n.id)).size
+  const marks=(group.study || []).filter(t=>!t.closedAt).flatMap(t=>t.grades.filter(g=>g.student===group.uid && g.kind!=='result'))
+  const subjects=new Set(marks.map(g=>g.subject)).size
+  const rows=[['Первый шаг','Заверши личную задачу',done,1],['По плану','Выполненные личные задачи',done,5],
+    ['Домашнее задание','Отметь задания группы выполненными',homework,3],['Кругозор','Предметы с оценками в текущем семестре',subjects,3]]
+  page.append(node('small','Видишь только ты. Прогресс зависит от сохранённых задач, заданий и оценок.'))
+  for(const [title,detail,count,max] of rows){
+    const card=node('article','')
+    card.className='holiday-row'
+    card.dataset.state=count>=max?'rest':'study'
+    const progress=node('progress','')
+    progress.max=max
+    progress.value=Math.min(count,max)
+    progress.setAttribute('aria-label',title)
+    card.append(node('strong',(count>=max?'✓ ':'')+title),node('small',detail+' · '+Math.min(count,max)+'\u00a0из\u00a0'+max),progress)
+    page.append(card)
+  }
+  page.append(action('Мои задачи',()=>openPlanner(()=>personalMilestones(back))))
 }
