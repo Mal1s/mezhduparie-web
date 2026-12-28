@@ -1402,3 +1402,29 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #content .roll-multi label {display:flex;align-items:center;gap:12px;min-height:46px;cursor:pointer}
 #content .roll-multi input {width:22px;height:22px;min-height:0;accent-color:var(--accent);flex-shrink:0}
 #content .roll-multi :is(select,button) {margin:6px 0;width:100%}
+
+.access-tools,.resume-draft {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:8px;align-items:stretch}
+#content .access-tools button,#content .resume-draft button {padding:9px 6px;min-height:46px;line-height:1.28;white-space:normal}
+.resume-draft {border:1px solid var(--border);background:var(--accent-soft);padding:12px;border-radius:16px}
+.resume-draft :is(strong,small) {grid-column:1/-1;overflow-wrap:anywhere}
+.resume-draft strong {color:var(--accent)}
+#content .resume-draft button:first-of-type {background:var(--accent);color:var(--on-accent)}
+#content form:has(.resume-draft)>:not(.resume-draft) {display:none}
+.quick-results {display:grid;gap:4px;min-width:0}
+#content .quick-results button {display:flex;justify-content:space-between;text-align:left;align-items:center;gap:10px;padding:13px 12px;min-height:48px;color:var(--ink);background:var(--surface);border:1px solid var(--border);border-radius:12px}
+#content .quick-results button span:first-child {min-width:0;overflow-wrap:anywhere}
+.quick-results small,.quick-results strong {display:block}
+.quick-results small {font-weight:400;margin-top:3px;line-height:1.45}
+.quick-results button>span:last-child {color:var(--accent);font-size:1.25rem}
+#content .quick-results button[aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent)}
+#content .quick-results button:disabled {opacity:.55}
+#fastBar:not([hidden]) {display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#fastBar button {flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2;min-height:44px;font-weight:650;font-size:.85rem;background:var(--accent-soft);color:var(--accent);border:1px solid var(--border);padding:8px}
+@media(hover:hover) {#content .quick-results button:enabled:hover,#fastBar button:hover {border-color:var(--accent)}}
+@media(prefers-reduced-motion:no-preference) {
+  #modal[open] .quick-results,#modal[open] .access-tools {animation:show-block .14s ease-out}
+}
+
+#startup {padding:24px 12px;text-align:center;color:var(--muted)}
+#startup a {display:block;padding:14px;color:var(--accent);animation:slow-link 8s step-end}
+@keyframes slow-link {from {visibility:hidden}to {visibility:visible}}

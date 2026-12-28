@@ -1,4 +1,5 @@
-import {planner,dailyPanel} from './daily-ui.js?v=57'
+import {quickAccess} from './quick-access.js?v=59'
+import {planner,dailyPanel} from './daily-ui.js?v=59'
 import {examEvents} from './study-tools.js?v=54'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
@@ -54,7 +55,8 @@ let today=localDate()
 const offset = (date,days) => new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10)
 const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']
 const monday = date => offset(date,-((new Date(date).getUTCDay()+6)%7))
-const dateLabel = date => new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(date))
+const shortDate=new Intl.DateTimeFormat('ru',{day:'numeric',month:'long',timeZone:'UTC'})
+const dateLabel = date => shortDate.format(new Date(date))
 const fullDay = new Intl.DateTimeFormat('ru',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'})
 let selected = today
 let demo = false
@@ -202,6 +204,7 @@ function show(title,back,{drawer=false}={}) {
   el('modal').classList.remove('work-dialog','academic-screen')
   el('sectionNav').hidden=true
   el('sectionMenu').hidden=true
+  const switching=heading.textContent!==title
   heading.textContent=title
   el('back').hidden=!back
   el('back').onclick=back || null
@@ -212,6 +215,9 @@ function show(title,back,{drawer=false}={}) {
   if (!el('modal').open) el('modal').showModal()
   el('modal').scrollTop=0
   el('content').scrollTop=0
+  if(switching && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    el('content').animate?.([{opacity:.7,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:135,easing:'ease-out'})
+  }
   heading.focus({preventScroll:true})
   return el('content')
 }
@@ -288,6 +294,7 @@ function renderAlerts() {
   tab.setAttribute('aria-label',urgent.length?'Объявления, новых срочных: '+urgent.length:'Объявления')
 }
 function render() {
+  el('startup')?.remove()
   const date=localDate(group?.timeZone || deviceTimeZone)
   if (selected === today) selected=date
   today=date
@@ -353,6 +360,7 @@ function render() {
   el('applicationsShortcut').textContent='Заявки · '+pendingCount
   group.personal ??= {read:[],tasks:[],done:[]}
   renderAlerts()
+  paintFastBar()
   el('add').hidden=view==='news' ? !canPublish : !editable
   el('add').textContent={schedule:'＋ Добавить пару',calendar:'＋ Событие',news:'＋ Объявление'}[view]
   el('weekCard').hidden=view==='news'
@@ -572,9 +580,9 @@ function freeDayCard(state) {
   }
   return card
 }
-function itemDetails(item,linked,editable,canPublish) {
-  const content=show(item.title,()=>el('modal').close())
-  const back=()=>itemDetails(item,linked,editable,canPublish)
+function itemDetails(item,linked,editable,canPublish,returnTo=()=>el('modal').close()) {
+  const content=show(item.title,returnTo)
+  const back=()=>itemDetails(item,linked,editable,canPublish,returnTo)
   content.append(node('p',dateLabel(item.date)+' · '+period(item)),
     node('small',[formats[item.format],item.room,item.teacher,item.subgroup,item.cancelled && 'Отменено'].filter(Boolean).join(' · ')))
   if (item.description) content.append(node('p',item.description))
@@ -585,9 +593,9 @@ function itemDetails(item,linked,editable,canPublish) {
   }
   if (editable) content.append(action('Изменить запись',()=>editor(item,back)))
   if (item.kind==='lesson' && canPublish) content.append(action('Добавить задание',
-    ()=>newsEditor(item,()=>itemDetails(item,linked,editable,canPublish))))
+    ()=>newsEditor(item,back)))
   if (item.kind==='lesson' && (group.manager || !item.subgroup || item.subgroup===group.subgroup))
-    content.append(action('Посещаемость',()=>openAttendance().pair(item,()=>itemDetails(item,linked,editable,canPublish))))
+    content.append(action('Посещаемость',()=>openAttendance().pair(item,back)))
   for (const news of linked) content.append(newsCard(news))
 }
 function quickLessonChange(item,back,onSaved=openScheduleItem) {
@@ -697,6 +705,59 @@ el('upcoming').onclick=()=>{
     content.append(button)
   }
 }
+const temporaryDrafts=new Map()
+function attachDraft(form,kind,names,restored=()=>{}) {
+  const key=accountKey()+':draft:'+kind
+  const memory=demo
+  function read(){
+    try {return JSON.parse(memory?temporaryDrafts.get(key):sessionStorage.getItem(key))} catch {return null}
+  }
+  function clear(){
+    temporaryDrafts.delete(key)
+    if(!memory) try {sessionStorage.removeItem(key)} catch {}
+  }
+  const saved=read()
+  const box=node('div','')
+  box.className='resume-draft'
+  const controls=names.map(name=>form.elements.namedItem(name)).filter(Boolean)
+  const values=()=>Object.fromEntries(controls.map(input=>[input.name,input.value]))
+  const start=JSON.stringify(values())
+  function remember(){
+    if(box.isConnected) return
+    const fields=values()
+    if(JSON.stringify(fields)===start) return clear()
+    const value=JSON.stringify({fields,at:Date.now()})
+    if(memory) temporaryDrafts.set(key,value)
+    else try {sessionStorage.setItem(key,value)} catch {}
+  }
+  if(saved?.fields && Date.now()-saved.at<86400000) {
+    const tools=form.previousElementSibling?.classList.contains('work-grid')?form.previousElementSibling:null
+    if(tools) tools.hidden=true
+    const resume=action('Продолжить',()=>{
+      const target=form.elements.namedItem('subgroup')
+      if(target && saved.fields.subgroup && ![...target.options].some(o=>o.value===saved.fields.subgroup)) {
+        notice('Подгруппа недоступна. Проверь состав группы перед восстановлением.')
+        return
+      }
+      for(const field of controls) {
+        const value=saved.fields[field.name]
+        if(typeof value==='string' && (field.tagName!=='SELECT' || [...field.options].some(o=>o.value===value))) field.value=value
+      }
+      if(tools) tools.hidden=false
+      restored()
+      box.remove()
+      remember()
+    })
+    const discard=action('Удалить черновик',()=>{if(tools) tools.hidden=false;clear();box.remove();remember()})
+    resume.type=discard.type='button'
+    const caption=saved.fields.title?.trim() || 'Без названия'
+    box.append(node('strong','Черновик · '+caption),node('small','Заполненные поля можно восстановить в этой вкладке.'),resume,discard)
+    form.prepend(box)
+  } else clear()
+  form.addEventListener('input',remember)
+  form.addEventListener('change',remember)
+  return clear
+}
 function editor(item={},back,onSaved) {
   const content=workScreen(item.id?'Изменить запись':view==='calendar'?'Новое событие':'Новая пара',back || (()=>el('modal').close()))
   content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Тип записи<select name="kind"><option value="lesson">Пара</option><option value="event">Событие</option></select></label><label>Название *<input name="title" maxlength="80" required></label><label>Дата *<input type="date" name="date" required></label><div class="time-fields"><label>Начало *<input type="time" name="time" required></label><label><span id="end-label">Окончание *</span><input type="time" name="endTime"></label></div><details><summary>Дополнительно</summary><label>Аудитория или место<input name="room" maxlength="100"></label><label>Описание<textarea name="description" maxlength="1000" placeholder="Например, что взять с собой"></textarea></label><div id="lesson-fields"><label>Формат<select name="format"><option value="">Не указан</option><option value="lecture">Лекция</option><option value="practice">Практика</option><option value="lab">Лабораторная</option><option value="seminar">Семинар</option><option value="other">Другое</option></select></label><label>Преподаватель<input name="teacher" maxlength="80"></label></div></details><label><span><input name="cancelled" type="checkbox"> Отменено</span></label><button class="primary">Сохранить</button></form>'
@@ -765,6 +826,12 @@ function editor(item={},back,onSaved) {
       submit.before(alert)
     }
   }
+  const clearDraft=item.id?()=>{}:attachDraft(form,'schedule-'+defaults.kind,
+    ['kind','title','date','time','endTime','teacher','room','description','format','subgroup','dates','repeat','until'],()=>{
+      manual.add('teacher')
+      manual.add('room')
+      updateFields()
+    })
   form.onsubmit=async event=>{
     event.preventDefault()
     const value={...Object.fromEntries(new FormData(form)),id:item.id,cancelled:form.elements.cancelled.checked,
@@ -782,6 +849,7 @@ function editor(item={},back,onSaved) {
         else group.items.push({...value,id:crypto.randomUUID()})
         demoLog("save")
       } else group=await request('save',value)
+      clearDraft()
       selected=value.date
       el('modal').close()
       render()
@@ -877,7 +945,7 @@ function scheduledNotices(back,source) {
         group.noticeQueue=command==='queue_notice'?[...queue,{...fields,id:crypto.randomUUID()}].sort((a,b)=>a.at-b.at):queue.filter(n=>n.id!==fields.id)
       } else group=await request(command,fields)
       if(!button.isConnected || !el('modal').open) return
-      if(command==='queue_notice') {source.elements.title.value='';source.elements.text.value=''}
+      if(command==='queue_notice') {source.clearDraft?.();source.elements.title.value='';source.elements.text.value=''}
       scheduledNotices(back,source)
       notice(command==='queue_notice'?'Запланировано':'Публикация отменена')
     } catch(error) {notice(error.message)} finally {button.disabled=false}
@@ -945,6 +1013,7 @@ function newsEditor(lesson,back) {
       form.elements.deadline.value=date
       if (time) form.elements.deadlineTime.value=time
       updateDeadline()
+      form.dispatchEvent(new Event('input'))
     })
     button.type='button'
     shortcuts.append(button)
@@ -982,6 +1051,9 @@ function newsEditor(lesson,back) {
   form.elements.priority.onchange=updateDeadline
   updateAudience()
   updateDeadline()
+  const clearDraft=attachDraft(form,'post-'+(lesson?.id || 'general'),
+    ['type','title','text','subgroup','deadline','deadlineTime'],()=>{updateAudience();updateDeadline()})
+  form.clearDraft=clearDraft
   form.onsubmit=async event=>{
     event.preventDefault()
     const value=Object.fromEntries(new FormData(form))
@@ -1003,6 +1075,7 @@ function newsEditor(lesson,back) {
           title:value.title,room:'Срок сдачи',urgent:value.urgent,remind:value.remind,newsType:value.type})
         group.news.unshift({...value,eventId,id:crypto.randomUUID(),publishedAt:new Date().toISOString()})
       } else group=await request('publish_news',value)
+      clearDraft()
       el('modal').close()
       render()
       const result=group.newsDelivery
@@ -1589,6 +1662,45 @@ function examplePanel(back=mainMenu) {
     notice('Примеры восстановлены')
   }))
 }
+function shortcuts() {
+  const links=[
+    ['tasks','Мои задачи',back=>openPlanner(back),'планировщик заметки домашнее задание'],
+    ['marks','Оценки',back=>openStudy({back,personal:true}),'баллы успеваемость'],
+    ['roll','Посещаемость',back=>openAttendance(back).list(),'журнал опросы'],
+    ['subjects','Предметы',back=>openStudy({back,catalog:true}),'экзамены зачёты'],
+    ['alerts','Уведомления',back=>center(back),'новости'],
+    ['archive','Архив оценок',back=>openStudy({back,archive:true}),'семестры'],
+    ['plan','План занятий',back=>openLessonPlan(back)],
+    ['profile','Профиль',back=>openProfile(back),'настройки']
+  ]
+  if(group.canEdit) links.unshift(['work','Рабочий стол',back=>workspacePanel(back),'расписание импорт файлы'])
+  if(group.manager) links.unshift(['daily','Пульт дня',back=>openDaily(back),'заявки письма'],['post','Объявление',back=>newsEditor(null,back),'создать публикацию'])
+  return links.map(([id,title,open,keywords])=>({id,title,open,keywords,section:true}))
+}
+function favoriteIds(links) {
+  const ids=(preference(accountKey()+':favorites') || '').split(',')
+  return ids.filter(id=>links.some(link=>link.id===id)).slice(0,3)
+}
+function paintFastBar() {
+  const bar=el('fastBar')
+  const links=shortcuts()
+  const ids=favoriteIds(links)
+  bar.replaceChildren()
+  bar.hidden=!ids.length
+  for(const id of ids) {
+    const link=links.find(item=>item.id===id)
+    bar.append(action(link.title,()=>link.open(()=>el('modal').close())))
+  }
+}
+function accessMenu(back=mainMenu,customize=false,query='',initialCount=15) {
+  const sections=shortcuts()
+  quickAccess({today,show,action,node,group,items:visibleBoardItems(),news:visibleBoardNews(),sections,back,customize,query,initialCount,dateLabel,
+    reopen:(q,n)=>accessMenu(back,false,q,n),
+    openItem:(item,go,course)=>course?openStudy({courseTitle:item.title,back:go}):itemDetails(item,linkedNews(item),group.canEdit,group.manager,go),
+    openNews:(item,go)=>show('Объявление',go).append(newsCard(item)),
+    openTask:(item,go)=>openPlanner(go,item),
+    favorites:favoriteIds(sections),store:ids=>{preference(accountKey()+':favorites',ids.join(','));paintFastBar()}})
+}
 function mainMenu() {
   const content=show('Меню',undefined,{drawer:true})
   const help=action('Инструкция в картинках',()=>openGuide(mainMenu))
@@ -1608,6 +1720,12 @@ function mainMenu() {
     if (hasTelegram && !demo && !loading && !loadIssue) content.append(action('Участие и данные',()=>accountSettings(mainMenu)))
     return
   }
+  const quick=node('div','')
+  quick.className='access-tools'
+  const search=action('Поиск',()=>accessMenu())
+  search.className='primary'
+  quick.append(search,action('Быстрые действия',()=>accessMenu(mainMenu,true)))
+  content.append(quick)
   const study=node('div','')
   study.className='menu-links'
   study.append(action('Предметы',()=>openStudy({catalog:true})),action('Оценки и архив',openStudy),action('Посещаемость',()=>openAttendance().list()),
@@ -1754,8 +1872,8 @@ function rememberRead(ids) {
   const fresh=ids.filter(id=>!known.has(id)).slice(0,1500)
   if (fresh.length) void savePersonal('personal_read',{ids:fresh}).catch(()=>{})
 }
-function openPlanner(back=mainMenu) {
-  planner({show:academicScreen('profile'),node,action,group:()=>group,save:savePersonal,back,news:visibleBoardNews,dateLabel,today})
+function openPlanner(back=mainMenu,initial) {
+  planner({initial,draft:attachDraft,show:academicScreen('profile'),node,action,group:()=>group,save:savePersonal,back,news:visibleBoardNews,dateLabel,today})
 }
 function openDaily(back=mainMenu) {
   if (!group.manager) return
@@ -1862,6 +1980,7 @@ function openProfile(back=mainMenu) {
   const theme=action('',()=>{el('theme').click();paintTheme()})
   function paintTheme(){theme.textContent=document.documentElement.dataset.theme==='dark'?'Включить светлую тему':'Включить тёмную тему'}
   paintTheme()
+  quick.append(action('Быстрые действия',()=>accessMenu(returnTo,true)))
   quick.append(action('Настроить главную',()=>{
     const page=show('Настроить главную',returnTo)
     page.append(node('small','На этом устройстве. Срочные объявления останутся видны.'))
@@ -2709,6 +2828,7 @@ function toggleDemo() {
   registrationDemo=false
   newsArchived=false
   view='schedule'
+  temporaryDrafts.clear()
   demo=!demo
   start()
 }

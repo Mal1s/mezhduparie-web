@@ -1,7 +1,7 @@
-export function planner({show,node,action,group,save,back,news,dateLabel,today}) {
+export function planner({initial,draft,show,node,action,group,save,back,news,dateLabel,today}) {
   let lastChange
-  let completed=false
-  let query=''
+  let completed=!!initial?.done
+  let query=initial?.title || ''
   let homeworkOnly=false
   const here=()=>{
     const page=show('Мои задачи',back)
@@ -97,6 +97,7 @@ export function planner({show,node,action,group,save,back,news,dateLabel,today})
     button.disabled=true
     try {
       await save(command,fields)
+      if(command==='task_add') button.form?.clearDraft?.()
       lastChange=!undo && command.endsWith('_done')?{command,...fields}:null
       if (command==='task_add' || command==='task_edit') {
         query=''
@@ -113,6 +114,7 @@ export function planner({show,node,action,group,save,back,news,dateLabel,today})
     const form=node('form','')
     form.innerHTML='<label>Название<input name="title" maxlength="100" required></label><label>Срок (необязательно)<input type="date" name="date"></label><label>Личная заметка<textarea name="note" rows="4" maxlength="800"></textarea></label><button class="primary">Сохранить</button>'
     for(const key of ['title','date','note']) form.elements[key].value=task?.[key] || ''
+    if(!task && draft) form.clearDraft=draft(form,'task',['title','date','note'])
     form.onsubmit=e=>{
       e.preventDefault()
       if(!form.elements.title.value.trim()) {

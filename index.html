@@ -7,8 +7,9 @@
 <meta name="description" content="Расписание пар, замены и дедлайны студенческой группы в Telegram.">
 <meta name="theme-color" content="#f4f2e7">
 <script>try { const theme=localStorage.getItem('mezhduparie-theme'); if (theme==='light'||theme==='dark') document.documentElement.dataset.theme=theme } catch {}</script>
-<link rel="icon" href="./avatar-v2.jpg"><link rel="stylesheet" href="./style.css?v=58">
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="icon" href="./avatar-v2.jpg"><link rel="stylesheet" href="./style.css?v=59">
+<link rel="modulepreload" href="./bundle.js?v=hPLlUuenbk">
+<script defer src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
 <main>
@@ -16,13 +17,14 @@
 <strong><img src="./avatar-v2.jpg" width="40" height="40" alt=""> Междупарье</strong>
 <div class="header-actions"><button id="theme" class="theme-switch" type="button" role="switch" aria-checked="false" aria-label="Тёмная тема" title="Тёмная тема"><span aria-hidden="true"></span></button><button id="menu" aria-label="Меню" aria-haspopup="dialog"><span class="menu-icon" aria-hidden="true"></span><span class="menu-label">Меню</span></button><button id="profileShortcut" aria-label="Мой профиль" aria-haspopup="dialog" hidden></button></div>
 </header>
+<section id="startup" role="status">Открываем Междупарье… <a href="">Повторить загрузку</a></section>
 <section id="loadState" hidden aria-live="polite">
 <p id="loadMessage"></p>
 <button id="retry" hidden>Повторить</button>
 </section>
 <section id="welcome" hidden>
 <div id="welcomeIntro">
-<img class="welcome-cover" src="./welcome-v2.jpg" width="900" height="600" alt="">
+<img class="welcome-cover" loading="lazy" decoding="async" src="./welcome-v2.jpg" width="900" height="600" alt="">
 <h1>Привет! Это Междупарье</h1>
 <p>Здесь видно, где следующая пара, что задали и когда сдавать. Староста обновляет расписание, а бот сообщает группе о заменах.</p>
 <div class="welcome-actions">
@@ -83,6 +85,7 @@
 <div class="line" id="weekHeader"><p id="month"></p><div class="week-controls"><button id="prev" aria-label="Предыдущая неделя">‹</button><button id="today">Сегодня</button><button id="next" aria-label="Следующая неделя">›</button></div></div>
 <nav id="week" aria-label="Дни недели"></nav>
 </div>
+<nav id="fastBar" aria-label="Быстрые действия" hidden></nav>
 <section id="urgentInbox" class="urgent-inbox" aria-label="Срочные объявления" hidden></section>
 <section class="next-up" id="nextUp" aria-labelledby="nextUpHeading" hidden>
 <h2 id="nextUpHeading" class="visually-hidden">Ближайшее</h2>
@@ -105,5 +108,5 @@
 </main>
 <dialog id="modal" aria-labelledby="dialogTitle"><div class="line dialog-header"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle" tabindex="-1"></h2><button id="sectionMenu" aria-label="Меню" hidden><span class="menu-icon" aria-hidden="true"></span></button><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div><nav id="sectionNav" class="academic-nav" aria-label="Основные разделы" hidden></nav></dialog>
 <p id="status" role="status" hidden></p>
-<script type="module" src="./app.js?v=58"></script>
+<script type="module" src="./bundle.js?v=hPLlUuenbk"></script>
 </body></html>
