@@ -1,10 +1,12 @@
+import {calendarPanel,initialCalendar} from './calendar-ui.js?v=60'
+import {blocked,datesOn,nextHolidays} from './holidays.js'
 import {quickAccess} from './quick-access.js?v=59'
 import {planner,dailyPanel} from './daily-ui.js?v=59'
 import {examEvents} from './study-tools.js?v=54'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js?v=54'
-import {openScheduleImport} from './import-ui.js?v=56'
+import {openScheduleImport} from './import-ui.js?v=60'
 import {showStudy} from './study-ui.js?v=58'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
@@ -114,6 +116,7 @@ systemTheme.addEventListener('change',applyTheme)
 applyTheme()
 
 let sample=createDemoGroup(today,deviceTimeZone)
+sample.holidays=initialCalendar(today)
 const roleNames={student:'Студент',helper:'Помощник',deputy:'Заместитель'}
 const groupRole=group=>group.owner?'Староста':roleNames[group.role] || 'Студент'
 const newsTypes={notice:'Объявление',homework:'Домашнее задание',test:'Контрольная',project:'Проект',material:'Материалы'}
@@ -363,8 +366,10 @@ function render() {
   paintFastBar()
   el('add').hidden=view==='news' ? !canPublish : !editable
   el('add').textContent={schedule:'＋ Добавить пару',calendar:'＋ Событие',news:'＋ Объявление'}[view]
+  el('holidayStrip').hidden=true
   el('weekCard').hidden=view==='news'
   el('upcoming').hidden=view!=='calendar'
+  el('holidays').hidden=view!=='calendar'
   el('scheduleTools').hidden=view!=='schedule' || !editable
   el('group').textContent=group.code+' · '+groupRole(group)
   el('board').classList.toggle('demo-board',demo)
@@ -417,7 +422,12 @@ function render() {
     button.classList.toggle('selected',selected===date)
     if (selected===date) activeDay=button
     button.setAttribute('aria-pressed',String(selected===date))
-    button.setAttribute('aria-label',fullDay.format(new Date(date)))
+    const holidays=datesOn(group,date)
+    if(holidays.length) {
+      button.dataset.holiday=holidays.some(h=>h.off)?'off':'study'
+      dot.style.opacity=1
+    }
+    button.setAttribute('aria-label',[fullDay.format(new Date(date)),...exams.map(e=>e.title),...holidays.map(h=>h.title)].join(' · '))
     if (today===date) {
       button.classList.add('current-day')
       button.setAttribute('aria-current','date')
@@ -437,10 +447,24 @@ function render() {
   const nextLessonId=selected===today ? el('nextUpItems').querySelector('[data-next-up=lesson]')?.dataset.lessonId : null
   const items=boardItems.filter(item=>item.date===selected && (view!=='calendar' || item.kind==='event'))
     .sort((a,b)=>a.time.localeCompare(b.time))
-  if (view==='calendar' && !items.length) list.append(node('p','На этот день нет событий.'))
+  const special=datesOn(group,selected)
+  const holidayStrip=el('holidayStrip')
+  holidayStrip.replaceChildren()
+  holidayStrip.hidden=!special.length
+  const resting=special.some(r=>r.off)
+  for(const entry of special) {
+    const card=action('',()=>holidaySettings(()=>el('modal').close()))
+    card.className='holiday-row'
+    card.dataset.state=entry.off?'rest':'study'
+    card.append(node('small',entry.off?'День без пар':resting?'Праздник в день отдыха':'Обычное расписание'),node('strong',entry.title))
+    if(entry.from!==entry.to) card.append(node('span',dateLabel(entry.from)+' — '+dateLabel(entry.to)))
+    if(entry.note) card.append(node('p',entry.note))
+    holidayStrip.append(card)
+  }
+  if (view==='calendar' && !items.length && !special.length) list.append(node('p','На этот день нет событий.'))
   if (view==='schedule') {
     const state=freeDayState({date:selected,today,items,hasSchedule:boardItems.some(item=>item.kind==='lesson')})
-    if (state) list.append(freeDayCard(state))
+    if (state && !special.some(h=>h.off)) list.append(freeDayCard(state))
   }
   for (const item of items) {
     const row=node('button','')
@@ -488,7 +512,7 @@ function render() {
   }
 }
 function visibleBoardItems() {
-  return !demo || group.canEdit ? group.items : group.items.filter(item=>!item.subgroup || item.subgroup===group.subgroup)
+  return group.items.filter(item=>!blocked(group,item) && (!demo || group.canEdit || !item.subgroup || item.subgroup===group.subgroup))
 }
 function visibleBoardNews() {
   const news=group.news || []
@@ -652,6 +676,7 @@ function quickLessonChange(item,back,onSaved=openScheduleItem) {
     controls.forEach(control=>control.disabled=true)
     status.textContent=''
     try {
+      if (!next.cancelled && blocked(group,next)) throw new Error('В этот день нет занятий. Выбери другую дату.')
       if (isDemo) {
         if (hasConflict(group.items,next)) throw new Error('В это время уже есть другая пара.')
         const index=group.items.findIndex(entry=>entry.id===next.id)
@@ -698,6 +723,9 @@ el('upcoming').onclick=()=>{
   const events=[...visibleBoardItems(),...examEvents(group,today)].filter(item=>item.kind==='event' && !item.cancelled &&
     item.date>=today && item.date<=limit).sort((a,b)=>
       (a.date+a.time).localeCompare(b.date+b.time))
+  for(const entry of nextHolidays(group,today).filter(r=>r.date<=limit))
+    events.push({date:entry.date,title:entry.title,room:entry.off?'Без пар':'По расписанию',time:''})
+  events.sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))
   if (!events.length) content.append(node('p','На ближайшие 30 дней событий пока нет.'))
   for (const item of events) {
     const button=action(dateLabel(item.date)+' · '+(item.time || item.room)+' · '+item.title,()=>openCalendarDay(item.date))
@@ -840,6 +868,7 @@ function editor(item={},back,onSaved) {
     try {
       if (!value.title.trim()) throw new Error('Введи название')
       if (value.endTime && value.endTime<=value.time) throw new Error('Окончание должно быть позже начала')
+      if (blocked(group,value) && !value.cancelled) throw new Error('В этот день нет занятий. Проверь календарь праздников.')
       if (demo) {
         if (group.items.some(other=>other.id!==value.id && other.date===value.date &&
           (other.time===value.time || (other.time<value.time && other.endTime>value.time) ||
@@ -878,6 +907,7 @@ function settings() {
   const content=show('Настройки группы',manage)
   content.innerHTML='<form><label>Группа<input required maxlength="32" name="code"></label><label>Вуз или колледж<input maxlength="80" name="institution"></label><div class="time-zone-slot"></div><label><span><input type="checkbox" name="open"> Принимать заявки</span></label><small>Если закрыть приём, выданные ссылки перестанут работать. Текущие заявки можно будет проверить.</small><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
+  content.append(action('Праздники и каникулы',()=>holidaySettings(settings)))
   form.elements.code.value=group.code
   form.elements.institution.value=group.institution || ''
   form.querySelector('.time-zone-slot').replaceWith(timeZoneField(group.timeZone || deviceTimeZone))
@@ -1004,7 +1034,7 @@ function newsEditor(lesson,back) {
   form.querySelector('#newsChat').before(reminder)
   const shortcuts=node('div','')
   shortcuts.className='deadline-shortcuts'
-  const next=lesson && group.items.filter(item=>item.kind==='lesson' && !item.cancelled && item.id!==lesson.id &&
+  const next=lesson && visibleBoardItems().filter(item=>item.kind==='lesson' && !item.cancelled && item.id!==lesson.id &&
     item.title===lesson.title && (!item.subgroup || item.subgroup===lesson.subgroup) && item.date>=today &&
     item.date+item.time>lesson.date+lesson.time).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0]
   for (const [label,date,time] of [['Сегодня',today],['Завтра',offset(today,1)],...(next?
@@ -1115,6 +1145,7 @@ function chatSettings(){
 function groupSetup(back) {
   const content=show(demo?'Пробный запуск':'Первый запуск группы',typeof back==='function'?back:mainMenu)
   const resume=()=>groupSetup(back)
+  if(group.owner) content.append(action('Праздники и каникулы',()=>holidaySettings(resume)))
   const state=groupSetupState(group)
   function step(index,title,description,completed=false) {
     const card=node('section','')
@@ -1567,6 +1598,9 @@ function scheduleWork(back=workspacePanel) {
   ]
   const hasDay=group.items.some(item=>item.date===selected && item.kind==='lesson' && !item.cancelled)
   const weekStart=monday(selected)
+  const lastWeek=offset(monday(today),-7)
+  if(group.items.some(i=>i.kind==='lesson' && !i.cancelled && i.date>=lastWeek && i.date<monday(today)))
+    tasks.push(['Повторить прошлую неделю','Проверить пары и выходные перед копированием',()=>openScheduleCopy(true,here,lastWeek)])
   if (group.items.some(item=>item.date>=weekStart && item.date<=offset(weekStart,6) && item.kind==='lesson' && !item.cancelled))
     tasks.push(['Копировать пары','Перенести выбранные пары на другой день или неделю',()=>openScheduleCopy(!hasDay,here)])
   if (group.manager) {
@@ -1655,6 +1689,7 @@ function examplePanel(back=mainMenu) {
   content.append(action('Вернуть исходные примеры',()=>{
     if (!confirm('Сбросить изменения в демогруппе?')) return
     sample=createDemoGroup(localDate(),deviceTimeZone)
+    sample.holidays=initialCalendar(localDate())
     group=sample
     selected=today
     render()
@@ -1664,6 +1699,7 @@ function examplePanel(back=mainMenu) {
 }
 function shortcuts() {
   const links=[
+    ['holidays','Праздники и каникулы',back=>holidaySettings(back),'выходные отдых'],
     ['tasks','Мои задачи',back=>openPlanner(back),'планировщик заметки домашнее задание'],
     ['marks','Оценки',back=>openStudy({back,personal:true}),'баллы успеваемость'],
     ['roll','Посещаемость',back=>openAttendance(back).list(),'журнал опросы'],
@@ -1735,6 +1771,7 @@ function mainMenu() {
   groupLinks.className='menu-links'
   groupLinks.append(icon(action('Мои задачи',()=>openPlanner(mainMenu)),'planner'),icon(action('Центр уведомлений',()=>center(mainMenu)),'bell'),
     action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
+  groupLinks.append(action('Праздники и каникулы',()=>holidaySettings(mainMenu)))
   if (group.canEdit) groupLinks.prepend(action('Рабочий стол',()=>workspacePanel()))
   if (group.manager) groupLinks.append(action('Управление группой',manage))
   if (group.owner || demo) groupLinks.append(action(demo?'Пробный запуск':'Первый запуск группы',groupSetup))
@@ -1881,7 +1918,7 @@ function openDaily(back=mainMenu) {
     openLesson:(lesson,here)=>openAttendance(here).pair(lesson,here),
     async load() {
       if (!demo) return (await request('daily_panel')).panel
-      const lessons=group.items.filter(i=>i.kind==='lesson' && i.date===today && !i.cancelled)
+      const lessons=visibleBoardItems().filter(i=>i.kind==='lesson' && i.date===today && !i.cancelled)
         .sort((a,b)=>a.time.localeCompare(b.time)).map(item=>{
           const report=demoAttendance('attendance_get',{lessonId:item.id},group,today).attendance
           return {...item,polled:report.polled,open:report.open,missing:report.students.filter(s=>!s.answer).map(s=>s.name),
@@ -1904,6 +1941,9 @@ function center(back=mainMenu,selectedTab='Все') {
   const events=visibleBoardItems().filter(i=>i.kind==='event' && !i.cancelled && i.date>=today)
   const read=new Set(group.personal.read)
   const feed=[
+    ...nextHolidays(group,today).filter(r=>r.lead && r.date<=offset(today,r.lead)).map(r=>({
+      id:'holiday:'+r.id+':'+(r.annual?r.date:r.from),category:'Календарь',type:r.off?'День без пар':'Праздник',
+      label:r.title,detail:dateLabel(r.date),open:()=>openCalendarDay(r.date)})),
     ...notices.map(n=>({id:'n'+n.id+n.publishedAt,category:'Новости',type:n.urgent?'Срочно':newsTypes[n.type] || 'Объявление',label:n.title,detail:dateLabel(n.publishedAt),open:()=>{
       const detail=academicScreen('profile')('Объявление',here)
       detail.append(newsCard(n))
@@ -2412,6 +2452,25 @@ function confirmCopyChange(command,batch,back=copyHistory) {
     'Из расписания исчезнут '+batch.count+' скопированных пар. Исходные пары сохранятся. Копии можно вернуть в течение 24 часов.':
     'В расписание вернутся '+batch.count+' пар, если все места ещё свободны.'),button,status)
 }
+let setupDates=initialCalendar(today)
+function holidaySettings(back,creating=false) {
+  calendarPanel({show,node,action,back,today,owner:creating || group.owner,items:creating?[]:group.items,
+    read:()=>creating?setupDates:group.holidays || [],notice,
+    save:async holidays=>{
+      if(creating) {
+        setupDates=holidays
+        el('calendarHint').textContent='Включено дат и периодов · '+holidays.filter(r=>r.enabled).length
+        return
+      }
+      if(demo) {
+        group.holidays=holidays
+        for(const i of group.items) if(blocked(group,i) && group.demoAttendance?.[i.id]) group.demoAttendance[i.id].open=false
+      } else group=await request('calendar_set',{holidays})
+      render()
+    }})
+}
+el('initialCalendar').onclick=()=>holidaySettings(()=>el('modal').close(),true)
+el('holidays').onclick=()=>holidaySettings(()=>el('modal').close())
 function registrationMode() {
   const create=registration.elements.mode.value==='create'
   if (create && el('registrationTimeZone')) el('registrationTimeZone').replaceWith(timeZoneField(deviceTimeZone))
@@ -2474,6 +2533,7 @@ async function register(event) {
       values.code=fields.groupCode.value
       values.institution=fields.institution.value
       values.timeZone=fields.timeZone.value
+      values.holidays=setupDates
     }
     const result=await request(command,values)
     if (attempt===loadAttempt) {
@@ -2498,8 +2558,10 @@ function notificationSettings(back) {
     'Учебные уведомления включены по умолчанию. Чтобы получать сообщения, нажми «Старт» в личке бота.'))
   for (const [label, setting, command] of [
     ['Замены и срочные объявления группы','alerts','schedule_alerts'],
-    ['Напоминания о сроках сдачи','deadlineAlerts','deadline_alerts'],
+    ['Напоминания о сроках сдачи и праздниках','deadlineAlerts','deadline_alerts'],
     ['Опросы перед парами','attendanceAlerts','attendance_alerts'],
+    ['Утренняя сводка · 07:00','morning','morning'],
+    ...(group.manager?[['Вечерний отчёт · 20:00','evening','evening']]:[]),
     ['Обновления Междупарья','productUpdates','product_updates']
   ]) {
     const button=action(label,async()=>{
@@ -2564,7 +2626,7 @@ function openAttendance(back=mainMenu) {
   return attendanceScreen({show:academicScreen('attendance'),node,action,notice,dateLabel,mainMenu:back,demo,contact:openLeaderMail,
     async request(command,fields) {
       if (demo) {
-        const response=demoAttendance(command,fields,group,today)
+        const response=demoAttendance(command,fields,{...group,items:visibleBoardItems(),demoAttendance:group.demoAttendance ??= {}},today)
         demoLog(command)
         return response
       }
@@ -2617,8 +2679,8 @@ for (const section of ['schedule','calendar','news'])
   el(section+'Tab').onclick=()=>{if (section==='news' && view!==section) newsArchived=false;view=section;render()}
 el('add').onclick=()=>view==='news'?newsEditor():editor()
 el('scheduleTools').onclick=()=>scheduleWork(()=>el('modal').close())
-function openScheduleCopy(week,back) {
-  const from=week?monday(selected):selected
+function openScheduleCopy(week,back,source) {
+  const from=source || (week?monday(selected):selected)
   const earliest=week?monday(today):today
   const command=week?'copy_week':'copy_day'
   const plan=week?previewWeekCopy:previewDayCopy
@@ -2687,7 +2749,8 @@ function openScheduleCopy(week,back) {
     preview.append(heading)
     const choices=[]
     let lastDate=''
-    for (const {id,copy,problem} of rows) {
+    for (const {id,copy,problem:conflict} of rows) {
+      const problem=conflict || (blocked(group,copy)?'День без пар · '+datesOn(group,copy.date).filter(r=>r.off).map(r=>r.title).join(', '):'')
       if (week && copy.date!==lastDate) {
         preview.append(node('h4',fullDay.format(new Date(copy.date))))
         lastDate=copy.date
@@ -2748,6 +2811,8 @@ function scheduleImport(back,onSaved) { return openScheduleImport({
   content:workScreen('Импорт расписания',back),day:selected,weekOne:group.weekOne,subgroups:group.subgroups || [],
   example:demo?'19:00–20:30 Проектная практика ауд. 101\n20:40–21:25 Консультация ауд. 204':'',
   lessons:group.items.filter(item=>item.kind==='lesson'),
+  checkRow:(item,items)=>blocked(group,item)?'День отдыха. Выбери другую дату или исключи строку.':
+    hasConflict(items,item)?'В это время уже есть пара. Проверь подгруппу и время.':'',
   async commit(rows,notify) {
     const newDate=rows[0].date || group.items.find(item=>item.id===rows[0].targetId)?.date || selected
     if (demo) {
@@ -2802,6 +2867,7 @@ async function start() {
       loading=false
       render()
       if (group && !group.pending && !loadIssue) {
+        if (launchScreen==='holidays') holidaySettings(mainMenu)
         if (launchScreen==='daily' && group.manager) openDaily(mainMenu)
         if (launchScreen==='planner') openPlanner(mainMenu)
         if (launchScreen==='workspace' && group.canEdit) workspacePanel(mainMenu)

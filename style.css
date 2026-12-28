@@ -1428,3 +1428,23 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #startup {padding:24px 12px;text-align:center;color:var(--muted)}
 #startup a {display:block;padding:14px;color:var(--accent);animation:slow-link 8s step-end}
 @keyframes slow-link {from {visibility:hidden}to {visibility:visible}}
+
+.holiday-stack {display:grid;gap:10px}
+#content .holiday-row,#holidayStrip .holiday-row {display:grid;text-align:left;width:100%;min-width:0;gap:5px;padding:14px 16px;border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:15px;background:var(--surface);color:var(--ink);overflow-wrap:anywhere;white-space:normal}
+#content .holiday-row[data-state=rest],#holidayStrip .holiday-row[data-state=rest] {background:var(--accent-soft);color:var(--accent)}
+#content .holiday-row[data-state=disabled] {border-left-color:var(--muted);color:var(--muted)}
+.holiday-row strong {font-size:1.04rem}
+.holiday-row span {font-size:.875rem;font-weight:650}
+.holiday-row p {font-size:.94rem;white-space:pre-wrap;margin:0;font-weight:400}
+.holiday-catalog summary {cursor:pointer;padding:14px 0;font-weight:700;color:var(--accent)}
+.holiday-catalog button {display:block;text-align:left;margin:6px 0;width:100%;min-height:44px}
+.holiday-preview {display:block;padding:14px;background:var(--accent-soft);color:var(--accent);border-radius:12px;white-space:pre-line}
+#week button[data-holiday] em {opacity:1;width:13px;height:5px;border-radius:4px;background:var(--accent)}
+#week button[data-holiday=off] em {background:#d75a21}
+#week button.selected[data-holiday] em {background:currentColor}
+#content .holiday-form [hidden] {display:none}
+#holidays {white-space:normal;min-height:44px}
+
+#holidayStrip:not([hidden]) {display:grid;gap:8px;margin-top:12px}
+#content .row-warning {background:var(--warning-bg);color:var(--warning-fg);padding:10px;border-radius:10px;font-weight:600}
+#content .holiday-form .home-switch:has(input:checked) {color:var(--accent);font-weight:700}

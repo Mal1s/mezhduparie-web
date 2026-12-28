@@ -1,7 +1,7 @@
-import {parseSchedule,suggestOriginal} from './import-parser.js?v=56'
-import {extractFile} from './import-file.js?v=55'
+import {parseSchedule,suggestOriginal} from './import-parser.js?v=60'
+import {extractFile} from './import-file.js?v=60'
 
-export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit,example=''}) {
+export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit,checkRow,example=''}) {
   content.innerHTML='<form class="import-source"><label>Что добавляем<select name="mode"><option value="add">Новое расписание</option><option value="changes">Замены и отмены</option></select></label><label>Файл расписания<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><details><summary>Вставить текст вручную</summary><label>Текст расписания<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label></details><button class="primary">Получить черновик</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
   const form=content.querySelector('form')
   const draft=content.querySelector('.import-draft')
@@ -143,8 +143,29 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
       const count=editors.filter(input=>input('take').checked).length
       selection.textContent='Выбрано '+count+' из '+editors.length+' · За один раз до 32'
       publish.disabled=count===0 || count>32
+      if(!checkRow) return
+      const targets=new Set(editors.filter(get=>get('take').checked && get('operation').value!=='add').map(get=>get('target').value))
+      const existing=lessons.filter(item=>!targets.has(item.id))
+      for(const [index,get] of editors.entries()) {
+        const container=get('take').closest('fieldset')
+        let note=container.querySelector('.row-warning')
+        if(!note) {
+          note=document.createElement('p')
+          note.className='row-warning'
+          container.append(note)
+        }
+        note.hidden=true
+        if(!get('take').checked || get('operation').value==='cancel') continue
+        const item={kind:'lesson',id:'draft-'+index,date:get('date').value,time:get('time').value,endTime:get('endTime').value,subgroup:get('subgroup').value}
+        if(!item.time || !item.date) continue
+        const error=checkRow(item,existing)
+        if(error) {note.textContent=error;note.hidden=false;publish.disabled=true}
+        existing.push(item)
+      }
+      if(publish.disabled && count>0 && count<=32) selection.textContent+=' · Исправь отмеченные строки'
     }
-    for (const input of editors) input('take').addEventListener('change',updateSelection)
+    review.addEventListener('input',updateSelection)
+    review.addEventListener('change',updateSelection)
     review.append(notify)
     review.append(publish,result)
     updateSelection()

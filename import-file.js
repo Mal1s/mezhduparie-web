@@ -13,6 +13,9 @@ async function createReader(progress) {
   })
 }
 
+export function hasClock(text) {
+  return /[0-2ОоOo]?[\dОоOo]\s*[:：.]\s*[0-5ОоOo][\dОоOo](?![.\d])/.test(text)
+}
 export function pdfLines(content) {
   const tokens=content.items.filter(t=>t.str?.trim() && t.transform)
     .sort((a,b)=>b.transform[5]-a.transform[5] || a.transform[4]-b.transform[4])
@@ -52,7 +55,7 @@ async function extractPdf(file,progress) {
       progress('Читаем страницу '+i+' из '+doc.numPages)
       const page=await doc.getPage(i)
       const text=pdfLines(await page.getTextContent())
-      if (/\d{1,2}\s*[:.]\s*\d{2}/.test(text)) {
+      if (hasClock(text)) {
         pages.push(text)
         continue
       }
@@ -103,7 +106,7 @@ export async function extractFile(file,progress) {
     ctx.drawImage(image,0,0,canvas.width,canvas.height)
     image.close()
     const result=(await reader.recognize(canvas)).data.text
-    if (/\d{1,2}\s*[:.]\s*\d{2}/.test(result)) return result
+    if (hasClock(result)) return result
     progress('Пробуем распознать исходное фото')
     return (await reader.recognize(file)).data.text
   } finally {

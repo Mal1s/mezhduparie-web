@@ -1,3 +1,4 @@
+import {blocked} from './holidays.js'
 export const planFormats={
   '':'Без формата', lecture:'Лекция', practice:'Практика', lab:'Лабораторная',
   seminar:'Семинар', other:'Другое', independent:'Самостоятельная работа'
@@ -37,7 +38,7 @@ export function lessonPlan(data,uid,owner,now=new Date()) {
     if (row.format!=='independent') matching.set(matchKey(row.subject,row.format,row.subgroup),[])
   }
   for (const item of data.items) {
-    if (item.kind==='lesson' && !item.cancelled && inPeriod(item,plan.period))
+    if (item.kind==='lesson' && !item.cancelled && !blocked(data,item) && inPeriod(item,plan.period))
       matching.get(matchKey(item.title,item.format,item.subgroup))?.push(item)
   }
   return {term:{id:term.id,name:term.name},manager,period:plan.period,rows:rows.map(row=>{

@@ -42,7 +42,7 @@ export function parseSchedule(text,fallbackDate,weekOne='') {
   let weekday=-1
   const monday=Date.parse(fallbackDate)-((new Date(fallbackDate).getUTCDay()+6)%7)*dayMs
   for (const original of lines) {
-    const source=original.replace(/(\d)\s*[:：]\s*(\d{2})/g,'$1:$2').replace(/(\d)[OoОо](?=[:.]\d{2})/g,(_,digit)=>digit+'0')
+    const source=original.replace(/([0-2ОоOo]?[\dОоOo])\s*[:：.]\s*([0-5ОоOo][\dОоOo])(?![.\d])/gu,part=>part.replace(/[ОоOo]/g,'0').replace(/\s/g,'').replace('：',':')).replace(/(\d)\s*[:：]\s*(\d{2})/g,'$1:$2').replace(/(\d)[OoОо](?=[:.]\d{2})/g,(_,digit)=>digit+'0')
     const heading=source.toLowerCase().replaceAll('ё','е')
     const tag=heading.match(/(?:^|[^а-я])(числитель|знаменатель|нечетная|четная)(?=\s|$|[.,:;|])/)
     if (tag) parity=['числитель','нечетная'].includes(tag[1])?'odd':'even'
