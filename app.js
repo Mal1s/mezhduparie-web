@@ -1,14 +1,14 @@
 import {monthScreen} from './month-ui.js?v=62'
 import {periodsOn,periodLabel} from './holidays.js'
 import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=61'
-import {greeting,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
+import {greeting,dayBackup,restoreDay,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
 import {quickAccess} from './quick-access.js?v=59'
 import {planner,dailyPanel} from './daily-ui.js?v=59'
 import {examEvents} from './study-tools.js?v=54'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js?v=54'
-import {openScheduleImport} from './import-ui.js?v=60'
+import {openScheduleImport} from './import-ui.js?v=63'
 import {showStudy} from './study-ui.js?v=58'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
@@ -1638,6 +1638,7 @@ function scheduleWork(back=workspacePanel) {
   if (group.manager) {
     tasks.unshift(['Перенести день','Все пары на свободную дату',()=>dayEditor('move',here)],
       ['Сократить пары','Изменить время окончания за день',()=>dayEditor('shorten',here)])
+    if(group.dayUndo?.length) tasks.unshift(['Отменить изменение дня','Проверить и вернуть прежние дату и время',()=>undoDayEditor(here)])
     tasks.push(['История копирования','Отменить или вернуть последний пакет',()=>copyHistory(here)])
     tasks.push(['История импорта','Проверить или восстановить последний импорт',()=>importHistory(here)])
   }
@@ -3004,6 +3005,10 @@ function dayEditor(mode,back) {
     '<label>Новая дата<input type="date" name="to" required></label>':
     '<label>Убрать минут с каждой пары<input name="minutes" type="number" min="1" max="120" value="10" inputmode="numeric"></label>')
   const [from,value]=fields.querySelectorAll('select,input')
+  const compact=node('label','')
+  compact.className='home-switch'
+  compact.innerHTML='<input name="compact" type="checkbox">Сдвинуть пары раньше и сохранить перемены'
+  const explanation=node('small','')
   for(const date of days) from.add(new Option(date.split('-').reverse().join('.')+(datesOn(group,date).some(h=>h.off)?' · выходной':''),date))
   if(days.includes(selected)) from.value=selected
   if(move) value.min=today
@@ -3022,6 +3027,7 @@ function dayEditor(mode,back) {
     try {
       if(demo) {
         const result=changeDay(group,plan)
+        group.dayUndo=dayBackup(result)
         group.items=result.items
         for(const [item] of result.rows) if(group.demoAttendance?.[item.id]) delete group.demoAttendance[item.id]
       } else group=await request('change_day',{...plan,notify:alerts.firstChild.checked},version)
@@ -3029,7 +3035,7 @@ function dayEditor(mode,back) {
       view='schedule'
       el('modal').close()
       render()
-      notice(move?'Пары перенесены на '+dateLabel(target):'Время окончания обновлено')
+      notice(move?'Пары перенесены на '+dateLabel(target):'Время пар обновлено')
     } catch(error) {
       notice(error.message)
       apply.disabled=from.disabled=value.disabled=false
@@ -3037,7 +3043,8 @@ function dayEditor(mode,back) {
     }
   })
   apply.className='primary'
-  page.append(node('p',move?'Все пары и подгруппы перейдут на свободную дату. Время останется прежним.':'Начало каждой пары останется прежним. Перемены станут длиннее.'),fields,preview,
+  page.append(node('p',move?'Все пары и подгруппы перейдут на свободную дату. Время останется прежним.':'Укажи, на сколько минут сократить каждую пару.'),fields,...(move?[]:[compact,explanation]),preview,
+    node('small','Отменить можно только последнее изменение дня до начала занятий.'),
     node('small','События и сроки сдачи останутся на месте. Открытые опросы этих пар закроются.'),
     demo?node('small','Демо · Сообщения не отправляются'):alerts,apply)
   let plan
@@ -3046,20 +3053,63 @@ function dayEditor(mode,back) {
     preview.replaceChildren()
     plan=null
     if(move && !value.value) {preview.append(node('p','Выбери новую дату для предпросмотра.'));return}
-    const input={mode,from:from.value,...(move?{to:value.value}:{minutes:Number(value.value)})}
+    const shift=!move && compact.firstChild.checked
+    explanation.textContent=shift?'Первая пара начнётся как обычно. Остальные начнутся раньше.':'Начало пар останется прежним. Перемены станут длиннее.'
+    const input={mode,compact:shift,from:from.value,...(move?{to:value.value}:{minutes:Number(value.value)})}
     try {
       const {rows}=changeDay(group,input)
       preview.append(node('strong','Пар в расписании · '+rows.length))
       for(const [before,after] of rows){
         const line=node('div','')
         line.append(node('span',[before.title,before.subgroup].filter(Boolean).join(' · ')),
-          node('b',move?[before.time,before.endTime].filter(Boolean).join('–'):before.time+'–'+before.endTime+' → '+after.endTime))
+          node('b',move?[before.time,before.endTime].filter(Boolean).join('–'):before.time+'–'+before.endTime+' → '+(shift?after.time+'–':'')+after.endTime))
         preview.append(line)
       }
       plan=input
       apply.disabled=false
     } catch(error) {preview.append(node('p',error.message))}
   }
-  fields.oninput=update
+  fields.oninput=compact.onchange=update
   update()
+}
+
+function undoDayEditor(back){
+  const page=show('Отменить изменение дня',back)
+  const version=group.version
+  let result
+  try {result=restoreDay(group)} catch(error){page.append(node('p',error.message));return}
+  const target=result.rows[0][1].date
+  const label=i=>[i.date.split('-').reverse().join('.'),[i.time,i.endTime].filter(Boolean).join('–')].join(' · ')
+  const preview=node('div','')
+  preview.className='day-preview'
+  for(const [a,b] of result.rows){
+    const row=node('div','')
+    row.append(node('strong',[a.title,a.subgroup].filter(Boolean).join(' · ')),node('span','Сейчас '+label(a)),node('b','Вернётся '+label(b)))
+    preview.append(row)
+  }
+  const alerts=node('label','')
+  alerts.className='home-switch'
+  alerts.innerHTML='<input type="checkbox">Уведомить подписчиков в Telegram'
+  const apply=action('Вернуть расписание',async()=>{
+    if(apply.disabled) return
+    apply.disabled=true
+    apply.textContent='Возвращаем…'
+    try {
+      if(demo){
+        group.items=restoreDay(group).items
+        delete group.dayUndo
+        for(const [item] of result.rows) if(group.demoAttendance) delete group.demoAttendance[item.id]
+      } else group=await request('undo_day',{notify:alerts.firstChild.checked},version)
+      selected=target
+      view='schedule'
+      el('modal').close()
+      render()
+      notice('Расписание восстановлено')
+    } catch(error){notice(error.message);apply.disabled=false;apply.textContent='Вернуть расписание'}
+  })
+  apply.className='primary'
+  page.append(node('p','Вернутся только дата и время. Открытые опросы этих пар закроются.'),preview)
+  if(blocked(group,result.rows[0][1])) page.append(node('strong','На исходную дату назначен выходной. Пары останутся скрытыми.'))
+  if(!demo) page.append(alerts)
+  page.append(apply)
 }

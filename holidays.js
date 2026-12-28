@@ -60,7 +60,7 @@ export function countdown(r,today) {
   return days===1?'Завтра':'Через '+days+' дн.'
 }
 
-export function changeDay(data,{mode,from,to,minutes},now=new Date()) {
+export function changeDay(data,{mode,from,to,minutes,compact=false},now=new Date()) {
   const fail=text=>{throw new RangeError(text)}
   const local=new Intl.DateTimeFormat('sv-SE',{timeZone:data.timeZone || 'UTC',dateStyle:'short',timeStyle:'short',hourCycle:'h23'}).format(now).replace(',','')
   const move=mode==='move'
@@ -79,6 +79,14 @@ export function changeDay(data,{mode,from,to,minutes},now=new Date()) {
   }
   const clock=t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t)?Number(t.slice(0,2))*60+Number(t.slice(3)):NaN
   const changes=new Map()
+  const times=[...new Set(rows.map(i=>i.time))].sort()
+  if(!move && compact) {
+    for(const i of rows) {
+      const next=times[times.indexOf(i.time)+1]
+      if(next && i.endTime>next || rows.some(j=>j.time===i.time && j.endTime!==i.endTime))
+        fail('У подгрупп разные интервалы. Оставь начало пар без изменений')
+    }
+  }
   for(const i of rows) {
     if(!Number.isFinite(clock(i.time))) fail('Укажи начало пары «'+i.title+'»')
     if(from+' '+i.time<=local || move && to+' '+i.time<=local) fail('Часть занятий уже началась. Измени оставшиеся пары по отдельности')
@@ -88,7 +96,9 @@ export function changeDay(data,{mode,from,to,minutes},now=new Date()) {
       const end=clock(i.endTime)-minutes
       if(!Number.isFinite(end) || end<=clock(i.time)) fail('Проверь окончание пары «'+i.title+'» или уменьши сокращение')
       const pad=n=>String(n).padStart(2,'0')
-      changes.set(i,{...i,endTime:pad(Math.floor(end/60))+':'+pad(end%60)})
+      const shift=compact?times.indexOf(i.time)*minutes:0
+      const fmt=n=>pad(Math.floor(n/60))+':'+pad(n%60)
+      changes.set(i,{...i,time:fmt(clock(i.time)-shift),endTime:fmt(end-shift)})
     }
   }
   return {items:data.items.map(i=>changes.get(i) || i),rows:rows.sort((a,b)=>a.time.localeCompare(b.time)).map(i=>[i,changes.get(i)])}
@@ -133,4 +143,26 @@ export function periodsOn(data,date) {
 export function periodLabel(r) {
   const kind=r.type==='practice'?'Практика':'Сессия'
   return kind===r.title?kind:kind+' · '+r.title
+}
+
+export function dayBackup(result) {
+  return result.rows.map(([a,b])=>({id:a.id,date:a.date,time:a.time,endTime:a.endTime,
+    newDate:b.date,newTime:b.time,newEnd:b.endTime}))
+}
+export function restoreDay(data,now=new Date()) {
+  const saved=data.dayUndo
+  if(!saved?.length) throw new RangeError('Нет изменения для отмены')
+  const local=new Intl.DateTimeFormat('sv-SE',{timeZone:data.timeZone || 'UTC',dateStyle:'short',timeStyle:'short',hourCycle:'h23'}).format(now).replace(',','')
+  const changes=new Map()
+  for(const r of saved){
+    const i=data.items.find(item=>item.id===r.id)
+    if(i?.kind!=='lesson' || i.cancelled || i.date!==r.newDate || i.time!==r.newTime || i.endTime!==r.newEnd)
+      throw new RangeError('Расписание уже изменилось. Проверь пары вручную')
+    if(i.date+' '+i.time<=local || r.date+' '+r.time<=local || Object.keys(data.attendance?.[i.id]?.facts || {}).length)
+      throw new RangeError('Пары уже начались или в журнале есть отметки')
+    changes.set(i,{...i,date:r.date,time:r.time,endTime:r.endTime})
+  }
+  if(data.items.some(i=>i.kind==='lesson' && !i.cancelled && i.date===saved[0].date && !changes.has(i)))
+    throw new RangeError('На исходную дату добавили занятия. Проверь их перед отменой')
+  return {items:data.items.map(i=>changes.get(i) || i),rows:[...changes]}
 }

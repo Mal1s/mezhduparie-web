@@ -12,7 +12,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
   const picker=file.closest('label')
   picker.className='upload-zone'
   const hint=document.createElement('small')
-  hint.textContent='Фото, PDF, Excel или текст. Сначала покажем черновик.'
+  hint.textContent='Фото, PDF, Excel или текст. Бесплатно, на устройстве. Проверь черновик перед сохранением.'
   const choose=document.createElement('span')
   choose.className='upload-choice'
   const updateName=()=>{choose.textContent=file.files[0]?.name || 'Выбрать файл'}
