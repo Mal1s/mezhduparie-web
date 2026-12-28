@@ -599,6 +599,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           const delta=index?mark.value-series.dated[index-1].value:null
           const point=action(number.format(mark.value),()=>{
             for (const other of bars.children) other.setAttribute('aria-pressed',String(other===point))
+            for(const other of chart.children) other.classList.toggle('active-mark',other===row)
             caption.textContent=label+(delta===null?'':delta===0?' · Без изменений':' · '+(delta>0?'+':'')+number.format(delta)+' к предыдущей работе')
           })
           point.setAttribute('aria-label',label)
@@ -622,6 +623,13 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           meter.value=mark.value
           meter.setAttribute('aria-hidden','true')
           row.append(node('b',mark.title),score,node('small',day.format(mark.recordedAt)),meter)
+          const jump=action('На графике',()=>{
+            point.click()
+            point.scrollIntoView({block:'nearest',inline:'center'})
+            point.focus({preventScroll:true})
+          })
+          jump.className='plot-jump'
+          row.append(jump)
           chart.append(row)
         }
         const hint=node('small',series.dated.length>8?'Последние 8 работ по дате записи':'Работы по дате записи')

@@ -1363,3 +1363,42 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #content .planner-card .task-toggle {background:var(--accent);color:var(--on-accent);border-color:transparent}
 #content .planner-card .task-toggle:active {transform:scale(.98)}
 @media(hover:hover) {#content .planner-card .task-toggle:hover {filter:brightness(.93)}}
+
+.roll-matrix {min-width:0;max-width:100%}
+.roll-scroll {overflow:auto;max-height:52vh;border:1px solid var(--border);border-radius:16px;margin:10px 0}
+.roll-scroll table {border-spacing:0;width:100%;font-size:.875rem}
+.roll-scroll th,.roll-scroll td {padding:5px;text-align:center;border-bottom:1px solid var(--border)}
+.roll-scroll th {background:var(--surface);min-width:108px;max-width:140px;overflow-wrap:anywhere;line-height:1.35}
+.roll-scroll th:first-child {position:sticky;left:0;z-index:1;text-align:left;box-shadow:1px 0 var(--border);padding:8px}
+.roll-scroll thead th {position:sticky;top:0;z-index:2}
+.roll-scroll thead th:first-child {z-index:3}
+.roll-scroll th small {display:block;margin-top:3px}
+#content .roll-scroll button {min-height:44px;width:100%;border-radius:12px;padding:6px;border:1px solid var(--border)}
+#content .roll-scroll [data-mark=present] {background:#d7f6df;color:#075633}
+#content .roll-scroll [data-mark=absent] {background:#ffe5eb;color:#9e1236}
+#content .roll-scroll [data-mark=late] {background:#ffedce;color:#804300}
+#content .roll-scroll [data-mark=excused] {background:#e3edff;color:#184d89}
+#content .roll-scroll button:focus-visible {outline:3px solid var(--accent)}
+.roll-list section[data-changed=true] {border-left:4px solid var(--accent)}
+#content .roll-restore {color:var(--accent);border:1px solid var(--border);min-height:44px}
+
+#content .home-switch {display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border);min-height:54px;padding:8px 0;cursor:pointer}
+#content .home-switch input {width:23px;height:23px;min-height:0;accent-color:var(--accent);flex-shrink:0}
+.group-actions.compact-actions button {padding:6px 9px;min-height:44px;font-size:.84rem}
+.group-actions.compact-actions {gap:4px}
+#content .grade-plot .active-mark {border-color:var(--level-ink);box-shadow:inset 4px 0 var(--level-line)}
+#content .plot-jump {grid-column:1/-1;color:var(--accent);min-height:44px;background:var(--accent-soft)}
+#content .work-grid select {width:100%;min-width:0}
+@media(prefers-reduced-motion:no-preference) {
+  #content .roll-scroll button,#content .roll-choices button,.score-chart button::before {transition:background-color .15s,transform .15s}
+  #content .roll-scroll button:active,#content .roll-choices button:active {transform:scale(.96)}
+  .roll-matrix:not([hidden]),.task-feedback {animation:show-block .16s ease-out}
+}
+@keyframes show-block {from {opacity:.55;transform:translateY(4px)}}
+
+.roll-multi {border:1px solid var(--border);border-radius:14px;padding:4px 12px}
+.roll-multi summary {cursor:pointer;padding:12px 0;min-height:44px;font-weight:650;color:var(--accent)}
+.roll-multi>div {max-height:34vh;overflow:auto}
+#content .roll-multi label {display:flex;align-items:center;gap:12px;min-height:46px;cursor:pointer}
+#content .roll-multi input {width:22px;height:22px;min-height:0;accent-color:var(--accent);flex-shrink:0}
+#content .roll-multi :is(select,button) {margin:6px 0;width:100%}

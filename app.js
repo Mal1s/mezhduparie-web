@@ -4,10 +4,10 @@ import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './sub
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js?v=54'
 import {openScheduleImport} from './import-ui.js?v=56'
-import {showStudy} from './study-ui.js?v=54'
+import {showStudy} from './study-ui.js?v=58'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=54'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=58'
 import {showLeaderMail} from './leader-mail-ui.js?v=55'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -331,6 +331,10 @@ function render() {
   el('info').textContent=demo && !registrationDemo ?
     'Демогруппа · Можно менять пары и добавлять события. Обновление страницы сбросит изменения.' : ''
   if (!group || unavailable) return
+  if(demo && group.noticeQueue?.some(n=>n.at<=Date.now())) {
+    for(const n of group.noticeQueue.filter(n=>n.at<=Date.now())) group.news.unshift({...n,type:'notice',publishedAt:new Date().toISOString()})
+    group.noticeQueue=group.noticeQueue.filter(n=>n.at>Date.now())
+  }
   const editable=group.canEdit
   const canPublish=group.manager
   const boardItems=[...visibleBoardItems(),...examEvents(group,today)]
@@ -342,6 +346,8 @@ function render() {
   el('planner').onclick=()=>openPlanner()
   el('daily').onclick=()=>openDaily()
   el('examples').hidden=!demo
+  el('groupDetails').hidden=preference(accountKey()+':details')==='off'
+  el('workspace').parentElement.classList.toggle('compact-actions',preference(accountKey()+':compact')==='on')
   const pendingCount=canReviewApplications()?Object.keys(group.requests).length:0
   el('applicationsShortcut').hidden=!pendingCount
   el('applicationsShortcut').textContent='Заявки · '+pendingCount
@@ -499,13 +505,15 @@ function renderNextUp() {
   section.hidden=!lesson && !deadline
   const timing=lessonTiming(lesson,group.timeZone || deviceTimeZone)
   const key=JSON.stringify([today,lesson,inProgress,deadline,timing])
+  if(preference(accountKey()+':events')==='off' && !lesson) section.hidden=true
+  if(preference(accountKey()+':timing')==='off' && (!deadline || preference(accountKey()+':events')==='off')) section.hidden=true
   if (key===nextUpKey) return
   nextUpKey=key
   const focused=document.activeElement?.dataset.nextUp
   cards.replaceChildren()
   for (const [kind,item,label] of [['lesson',lesson,inProgress?'Пара идёт':'Следующая пара'],
     ['deadline',deadline,deadline?.newsType || deadline?.room==='Срок сдачи'?'Ближайший дедлайн':'Ближайшее событие']]) {
-    if (!item) continue
+    if (!item || preference(accountKey()+(kind==='lesson'?':timing':':events'))==='off') continue
     const day=item.date===today?'Сегодня':item.date===offset(today,1)?'Завтра':dateLabel(item.date)
     const button=action('',()=>openScheduleItem(item))
     button.className='next-up-card '+kind
@@ -846,10 +854,83 @@ function timeZoneField(current) {
   field.append(label,hint)
   return field
 }
+function scheduledNotices(back,source) {
+  const title=source.elements.title.value, text=source.elements.text.value
+  if(source.elements.type.selectedIndex>0 || source.elements.subgroup.value || source.elements.deadline.value || source.elements.priority.value==='urgent' || source.elements.postToChat.checked)
+    return notice('Отложить можно обычное объявление для всей группы без срока и рассылки.')
+  const exit=()=>{
+    newsEditor(null,back)
+    el('content').querySelector('[name=title]').value=title
+    el('content').querySelector('[name=text]').value=text
+  }
+  const page=show('Отложенные объявления',exit)
+  const form=node('form','')
+  form.innerHTML='<label>Заголовок<input name="title" maxlength="80" required></label><label>Текст<textarea name="text" maxlength="1000" required></textarea></label><label>Время на устройстве<input type="datetime-local" name="when" required></label><button class="primary">Запланировать</button>'
+  form.elements.title.value=title
+  form.elements.text.value=text
+  page.append(node('small','Только лента всей группы, без рассылки. Проверка каждые 5 минут. Часовой пояс устройства · '+deviceTimeZone),form)
+  const queue=group.noticeQueue || []
+  async function save(button,command,fields) {
+    button.disabled=true
+    try {
+      if(demo) {
+        group.noticeQueue=command==='queue_notice'?[...queue,{...fields,id:crypto.randomUUID()}].sort((a,b)=>a.at-b.at):queue.filter(n=>n.id!==fields.id)
+      } else group=await request(command,fields)
+      if(!button.isConnected || !el('modal').open) return
+      if(command==='queue_notice') {source.elements.title.value='';source.elements.text.value=''}
+      scheduledNotices(back,source)
+      notice(command==='queue_notice'?'Запланировано':'Публикация отменена')
+    } catch(error) {notice(error.message)} finally {button.disabled=false}
+  }
+  form.onsubmit=e=>{
+    e.preventDefault()
+    const at=new Date(form.elements.when.value).getTime()
+    if(!(at>Date.now() && at<=Date.now()+90*86400000)) return notice('Выбери будущее время в пределах 90 дней')
+    const title=form.elements.title.value.trim(),text=form.elements.text.value.trim()
+    if(!title || !text) return notice('Введи заголовок и текст')
+    if(/: …$/m.test(text)) return notice('Заполни или удали пустые строки шаблона')
+    save(form.querySelector('button'),'queue_notice',{title,text,at})
+  }
+  page.append(node('h3','Очередь · '+queue.length))
+  for(const item of queue) {
+    const card=node('article','')
+    card.className='planner-card'
+    const cancel=action('Отменить публикацию',()=>{
+      if(confirm('Отменить «'+item.title+'»?')) save(cancel,'cancel_notice',{id:item.id})
+    })
+    card.append(node('small',new Date(item.at).toLocaleString('ru')),node('strong',item.title),node('p',item.text),cancel)
+    page.append(card)
+  }
+}
 function newsEditor(lesson,back) {
   const content=show(lesson?'Задание к паре':'Новое объявление',back || (()=>el('modal').close()))
   content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Вид записи<select name="type"></select></label><label>Заголовок *<input name="title" maxlength="80" required></label><label>Что нужно сделать или знать *<textarea name="text" maxlength="1000" required></textarea></label><label>Кому<select name="subgroup"><option value="">Вся группа</option></select></label><div class="time-fields"><label><span id="deadline-label">Срок сдачи</span><input name="deadline" type="date"></label><label>Время сдачи<input name="deadlineTime" type="time" value="18:00"></label></div><small id="deadline-help">Задание появится в календаре в день сдачи.</small><label>Сообщить в личку сейчас<select name="priority"><option value="normal">Без рассылки сейчас</option><option value="urgent">Срочно · уведомить подписчиков сейчас</option></select></label><label id="newsChat"><span><input name="postToChat" type="checkbox"> Опубликовать в общем чате</span></label><button class="primary">Опубликовать</button></form>'
   const form=content.firstChild
+  if(!lesson) {
+    const tools=node('div','')
+    tools.className='work-grid'
+    const templates=node('select','')
+    templates.setAttribute('aria-label','Шаблоны объявлений')
+    templates.add(new Option('Шаблоны объявлений',''))
+    const samples=[['Замена пары','Предмет: …\nНовое время: …\nАудитория: …'],['Собрание группы','Когда: …\nГде: …\nТема: …'],['Консультация','Предмет: …\nПреподаватель: …\nВремя и место: …']]
+    for(const [name] of samples) templates.add(new Option(name,name))
+    templates.onchange=()=>{
+      const sample=samples.find(([name])=>name===templates.value)
+      if(!sample) return
+      if(!form.elements.title.value || confirm('Заменить заголовок? Текст останется.')) {
+        form.elements.title.value=sample[0]
+        const body=form.elements.text
+        if(!body.value.trim()) body.value=sample[1]
+        body.focus()
+        const gap=body.value.indexOf('…')
+        if(gap>=0) body.setSelectionRange(gap,gap+1)
+      }
+      templates.value=''
+    }
+    const queue=action('Отложенные · '+(group.noticeQueue || []).length,()=>scheduledNotices(back,form))
+    tools.append(templates,queue)
+    form.before(tools)
+  }
   const reminder=node('label','')
   reminder.innerHTML='<span><input type="checkbox" name="remind"> Напомнить подписчикам за 2 часа до сдачи</span>'
   form.querySelector('#newsChat').before(reminder)
@@ -913,6 +994,7 @@ function newsEditor(lesson,back) {
       value.subgroup=lesson.subgroup || ''
     }
     if (!value.title.trim() || !value.text.trim()) return notice('Введи заголовок и текст')
+    if(/: …$/m.test(value.text)) return notice('Заполни или удали пустые строки шаблона')
     event.submitter.disabled=true
     try {
       if (demo) {
@@ -1780,6 +1862,24 @@ function openProfile(back=mainMenu) {
   const theme=action('',()=>{el('theme').click();paintTheme()})
   function paintTheme(){theme.textContent=document.documentElement.dataset.theme==='dark'?'Включить светлую тему':'Включить тёмную тему'}
   paintTheme()
+  quick.append(action('Настроить главную',()=>{
+    const page=show('Настроить главную',returnTo)
+    page.append(node('small','На этом устройстве. Срочные объявления останутся видны.'))
+    for(const [key,name,defaultOn] of [['timing','Ближайшая пара и таймер',true],['events','Ближайший дедлайн или событие',true],['details','Учебное заведение и подгруппа',true],['compact','Компактные кнопки группы',false],['vibration','Отклик при выборе отметки в Telegram',false]]) {
+      const field=node('label','')
+      field.className='home-switch'
+      const input=node('input','')
+      input.type='checkbox'
+      input.checked=(preference(accountKey()+':'+key) ?? (defaultOn?'on':'off'))==='on'
+      input.onchange=()=>{
+        preference(accountKey()+':'+key,input.checked?'on':'off')
+        nextUpKey=''
+        render()
+      }
+      field.append(input,node('span',name))
+      page.append(field)
+    }
+  }))
   quick.append(theme,action('Изменить ФИО',()=>editProfileName(returnTo)))
   const credits=node('a','Иконки · Tama Design на Flaticon')
   credits.href='https://www.flaticon.com/authors/tama-design'
@@ -2658,7 +2758,12 @@ async function refreshGroup() {
   } catch { /* Leave the current schedule visible while offline. */ }
   finally {groupRefresh=undefined}
 }
+document.addEventListener('click',event=>{
+  if(!event.target.closest('.roll-choices button,.score-chart button,.roll-scroll button') || !group || preference(accountKey()+':vibration')!=='on') return
+  try {if(tg?.isVersionAtLeast?.('6.1')) tg.HapticFeedback?.selectionChanged()} catch {}
+},true)
 function refreshVisible() {
+  if(demo && group?.noticeQueue?.some(n=>n.at<=Date.now()) && !el('modal').open) render()
   refreshNextUp()
   void refreshApplication()
   void refreshGroup()

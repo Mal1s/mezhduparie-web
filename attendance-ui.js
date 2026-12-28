@@ -114,7 +114,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
 
   function report(fields={},back=list) {
     const {period='week',subject='',subgroup='',personal=false}=fields
-    const {roster:directRoster,...query}=fields
+    const {roster:directRoster,search,threshold,gridMode:initialMode,gridOffset,...query}=fields
     const change=updates=>report({...query,period,subject,subgroup,...updates},back)
     const returnTo=(fields.student || personal) && subject?()=>change({subject:''}):back
     return load(fields.student?'По студенту':personal?'Моя посещаемость':'Сводка по группе',returnTo,'attendance_report',
@@ -197,7 +197,8 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       content.append(explanation)
       if (!value.manager) drawPersonal(content,value,change,hero)
       if (value.rows.length) {
-        let lastSearch='',lastThreshold='0'
+        let lastSearch=fields.search || '',lastThreshold=fields.threshold || '0'
+        let gridMode=!!fields.gridMode,offset=fields.gridOffset || 0
         const roster=()=>{
           const page=show('Журнал студентов',directRoster?back:()=>report(query,back))
           const wrap=node('div','')
@@ -255,7 +256,78 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           find.value=lastSearch
           threshold.value=lastThreshold
           find.oninput()
-          page.append(wrap,empty)
+          const lessons=[...(value.grid || [])].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time))
+          if(!lessons.length) {page.append(wrap,empty);return}
+          const tabs=node('div','')
+          tabs.className='center-tabs'
+          const byStudent=action('Итоги',()=>switchMode(false))
+          const byClass=action('По парам',()=>switchMode(true))
+          tabs.append(byStudent,byClass)
+          const matrix=node('section','')
+          matrix.className='roll-matrix'
+          page.append(tabs,wrap,matrix,empty)
+          const filterRows=find.oninput
+          find.oninput=threshold.onchange=()=>{filterRows();if(gridMode) drawGrid()}
+          function switchMode(on) {
+            gridMode=on
+            byStudent.setAttribute('aria-pressed',String(!on))
+            byClass.setAttribute('aria-pressed',String(on))
+            wrap.hidden=on
+            matrix.hidden=!on
+            if(on) drawGrid()
+          }
+          function drawGrid() {
+            const size=8
+            offset=Math.min(offset,Math.floor((lessons.length-1)/size)*size)
+            const slice=lessons.slice(offset,offset+size)
+            matrix.replaceChildren()
+            if(lessons.length>size) {
+              const nav=node('div','')
+              nav.className='work-grid'
+              const newer=action('‹ Новее',()=>{offset-=size;drawGrid()})
+              const older=action('Раньше ›',()=>{offset+=size;drawGrid()})
+              newer.disabled=!offset
+              older.disabled=offset+size>=lessons.length
+              nav.append(newer,older)
+              matrix.append(nav)
+            }
+            matrix.append(node('small','Листай вбок к прошлым парам. Нажми на отметку, чтобы изменить её.'))
+            const scroll=node('div','')
+            scroll.className='roll-scroll'
+            const table=node('table',''),head=node('thead',''),line=node('tr',''),rows=node('tbody','')
+            line.append(node('th','Студент'))
+            for(const l of slice) {
+              const cell=node('th','')
+              cell.scope='col'
+              cell.append(node('strong',reportDate(l.date).slice(0,5)+' · '+l.time),node('small',l.title))
+              line.append(cell)
+            }
+            head.append(line)
+            for(const [index,student] of value.rows.entries()) {
+              if(body.rows[index].hidden) continue
+              const row=node('tr',''),label=node('th',student.name)
+              label.scope='row'
+              row.append(label)
+              for(const lesson of slice) {
+                const cell=node('td',''),mark=lesson.marks[student.id]
+                if(mark) {
+                  const button=action(({present:'Был',late:'Опозд.',absent:'Нет',excused:'Уваж.',unmarked:'＋'})[mark],()=>{
+                    const refresh=()=>report({...query,roster:true,search:lastSearch,threshold:lastThreshold,gridMode:true,gridOffset:offset},back)
+                    pair(lesson,refresh,student.id)
+                  })
+                  button.dataset.mark=mark
+                  button.setAttribute('aria-label',[student.name,lesson.title,dateOf(lesson),reportLabels[mark]].join(' · '))
+                  cell.append(button)
+                } else cell.textContent='—'
+                row.append(cell)
+              }
+              rows.append(row)
+            }
+            table.append(head,rows)
+            scroll.append(table)
+            matrix.append(scroll,node('small','＋ Без отметки   ·   — Вне подгруппы   ·   Уваж. Уважительная причина'))
+          }
+          switchMode(gridMode)
         }
         if (directRoster) return roster()
         const journalButton=action('Журнал студентов · '+value.rows.length,roster)
@@ -414,7 +486,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
     return field
   }
 
-  function pair(lesson,back) {
+  function pair(lesson,back,focusId) {
     return load('Посещаемость',back,'attendance_get',{lessonId:lesson.id},paint)
     function paint(content,value) {
       const {lesson,open,answer,fact,manager,member,students=[]}=value
@@ -555,13 +627,21 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       const marked=students.filter(student=>student.fact).length
       journal.append(node('strong','Журнал посещаемости'),node('small','Отмечено '+marked+' из '+students.length),node('span','›'))
       header.after(journal)
+      if(focusId && students.some(s=>s.id===focusId)) editJournal()
 
       function editJournal() {
+        const editing=focusId?students.filter(s=>s.id===focusId):students
         const edits=new Map()
         const entries=[]
-        const batch=new Set()
+        const batch=new Map()
+        function assign(entry,status) {
+          if(entry.status===status) return
+          const before=batch.has(entry)?batch.get(entry):entry.status
+          entry.choose(status)
+          batch.set(entry,before)
+        }
         const page=show('Журнал пары',()=>{
-          if (!edits.size || confirm('Выйти без сохранения отметок?')) pair(lesson,back)
+          if (!edits.size || confirm('Выйти без сохранения отметок?')) focusId?back():pair(lesson,back)
         })
         page.append(node('h3',lesson.title),node('small',dateOf(lesson)))
         const search=node('input','')
@@ -577,7 +657,26 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           try {
             const result=await request('attendance_record',{lessonId:lesson.id,entries:Object.fromEntries(edits),revision:value.revision})
             if (!save.isConnected || !page.closest('dialog')?.open) return
-            paint(show('Посещаемость',back),result.attendance)
+            focusId=null
+            const saved=show('Посещаемость',back)
+            paint(saved,result.attendance)
+            const restore=action('Отменить сохранение · '+edits.size,async()=>{
+              if(!confirm('Вернуть предыдущие отметки этой пары?')) return
+              restore.disabled=true
+              try {
+                const previous=Object.fromEntries(students.filter(s=>edits.has(s.id)).map(s=>[s.id,s.fact || '']))
+                const restored=await request('attendance_record',{lessonId:lesson.id,entries:previous,revision:result.attendance.revision})
+                if(restore.isConnected && saved.closest('dialog')?.open) {
+                  paint(saved,restored.attendance)
+                  notice('Предыдущие отметки восстановлены')
+                }
+              } catch(error) {
+                restore.disabled=false
+                notice(error.message)
+              }
+            })
+            restore.className='roll-restore'
+            saved.querySelector('.roll-open')?.after(restore)
             notice('Журнал сохранён')
           } catch(error) {
             controls.forEach(control=>control.disabled=false)
@@ -585,31 +684,60 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           }
         })
         save.className='primary roll-save'
+        const byAnswer={yes:'present',late:'late',no:'absent'}
+        const fromPoll=action('',()=>{
+          for(const entry of entries) if(!entry.status && entry.suggestion) {
+            assign(entry,entry.suggestion)
+          }
+          sync()
+        })
         const fill=action('',()=>{
           const missing=entries.filter(entry=>!entry.status)
           for (const entry of missing) {
-            entry.choose('present')
-            batch.add(entry)
+            assign(entry,'present')
           }
           sync()
         })
         const undo=action('Отменить заполнение',()=>{
-          for (const entry of [...batch]) entry.choose('')
+          for (const [entry,before] of [...batch]) entry.choose(before)
           batch.clear()
           sync()
         })
         const bulk=node('div','')
         bulk.className='roll-bulk'
-        bulk.append(fill,undo)
+        const multi=node('details','')
+        multi.className='roll-multi'
+        const summary=node('summary','Выставить одну отметку нескольким')
+        const picker=node('div','')
+        const mark=node('select','')
+        mark.setAttribute('aria-label','Общая отметка')
+        for(const [id,label] of Object.entries(factLabels)) mark.add(new Option(label,id))
+        const apply=action('Применить к выбранным',()=>{
+          for(const entry of entries) if(entry.box.checked) {
+            assign(entry,mark.value)
+            entry.box.checked=false
+          }
+          multi.open=false
+          sync()
+        })
+        multi.append(summary,picker,mark,apply)
+        bulk.append(fill,fromPoll,undo)
         function sync() {
+          const selected=entries.filter(e=>e.box.checked).length
+          apply.disabled=!selected
+          apply.textContent=selected?'В черновик · '+selected:'Выбери студентов'
           const missing=entries.filter(entry=>!entry.status).length
           fill.disabled=!missing || !!search.value.trim()
           fill.textContent=search.value.trim()?'Очисти поиск для общей отметки':missing?'Остальные на паре · '+missing:'Все отмечены'
+          const candidates=entries.filter(e=>!e.status && e.suggestion).length
+          fromPoll.hidden=!entries.some(e=>e.suggestion)
+          fromPoll.disabled=!candidates || !!search.value.trim()
+          fromPoll.textContent=candidates?'Из опроса в черновик · '+candidates:'Все ответы уже учтены'
           undo.hidden=!batch.size
           save.disabled=!edits.size
           save.textContent=edits.size?'Сохранить изменения · '+edits.size:'Нет изменений'
         }
-        for (const student of students) {
+        for (const student of editing) {
           const line=node('section','')
           const name=node('strong',student.name)
           const choices=node('div','')
@@ -618,11 +746,18 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           choices.setAttribute('aria-label',student.name)
           const reset=action('Снять отметку',()=>choose(''))
           reset.className='roll-reset'
-          const entry={status:student.fact,choose}
+          const label=node('label','')
+          const box=node('input','')
+          box.type='checkbox'
+          box.onchange=sync
+          label.append(box,node('span',student.name))
+          picker.append(label)
+          const entry={box,status:student.fact,choose,suggestion:byAnswer[student.answer?.status]}
           entries.push(entry)
           function choose(status) {
             batch.delete(entry)
             entry.status=status
+            line.dataset.changed=String(status!==student.fact)
             if (status===student.fact) edits.delete(student.id)
             else edits.set(student.id,status)
             for (const button of choices.children)
@@ -637,7 +772,9 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
             choices.append(button)
           }
           choose(student.fact)
-          line.append(name,choices,reset)
+          line.append(name)
+          if(student.answer?.status) line.append(node('small','Ответ в опросе · '+answerLabels[student.answer.status]))
+          line.append(choices,reset)
           list.append(line)
         }
         sync()
@@ -648,7 +785,12 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           for (const row of list.children) row.hidden=!row.firstChild.textContent.toLowerCase().includes(search.value.trim().toLowerCase())
           empty.hidden=!!list.querySelector('section:not([hidden])')
         }
-        page.append(search,bulk,list,empty,save)
+        if (!focusId) {
+          page.append(search,bulk)
+          if(entries.length>1) page.append(multi)
+          if (!fromPoll.hidden) page.append(node('small','Опрос заполнит только пустые строки. Проверь явку и исправь исключения до сохранения.'))
+        }
+        page.append(list,empty,save)
       }
     }
   }
@@ -699,6 +841,7 @@ export function demoAttendance(action,fields,group,today) {
     const rows=roster.map(person=>({...person,...blank()}))
     const bySubject=new Map()
     const journal=[]
+    const grid=[]
     const lessons=(group.items || []).filter(item=>item.kind==='lesson' && !item.cancelled && canSee(item))
     const subjects=[...new Set(lessons.map(item=>item.title))].sort((a,b)=>a.localeCompare(b,'ru'))
     let lessonCount=0
@@ -713,9 +856,12 @@ export function demoAttendance(action,fields,group,today) {
       })
       if (!eligible.length) continue
       lessonCount++
+      const marks={}
+      if(manager) grid.push({id:lesson.id,title:lesson.title,date:lesson.date,time:lesson.time,marks})
       for (const row of eligible) {
         const status=Object.hasOwn(factLabels,facts[row.id])?facts[row.id]:'unmarked'
         row[status]++
+        if(manager) marks[row.id]=status
         if (!manager) {
           if (!bySubject.has(lesson.title)) bySubject.set(lesson.title,{title:lesson.title,...blank()})
           bySubject.get(lesson.title)[status]++
@@ -725,7 +871,7 @@ export function demoAttendance(action,fields,group,today) {
     }
     const totals=blank()
     for (const row of rows) for (const key of Object.keys(totals)) totals[key]+=row[key]
-    return {attendance:{from,to,period,today,studentName:fields.student?people[fields.student]:'',lessons:lessonCount,subjects,subgroups:groupAccess?group.subgroups || []:[],
+    return {attendance:{from,to,period,today,studentName:fields.student?people[fields.student]:'',lessons:lessonCount,grid,subjects,subgroups:groupAccess?group.subgroups || []:[],
       subject,subgroup,terms:[{id:'sample-term',name:'Прошлый семестр',closed:true}],totals,manager,
       rows:manager?rows.filter(row=>Object.keys(totals).some(key=>row[key])):[],
       breakdown:[...bySubject.values()].sort((a,b)=>a.title.localeCompare(b.title,'ru')),
@@ -744,10 +890,15 @@ export function demoAttendance(action,fields,group,today) {
   if (action==='attendance_close') example.open=false
   if (action==='attendance_answer') example.answer={...example.answer,status:fields.status}
   if (action==='attendance_comment') example.answer={...example.answer,comment:fields.comment.trim()}
-  if (action==='attendance_record') Object.assign(example.facts,fields.entries)
+  if (action==='attendance_record') {
+    if(!canManage || lesson.cancelled || now<lesson.date+' '+(lesson.endTime || lesson.time)) throw new Error('Нет доступа к журналу')
+    if(fields.revision!==(example.revision || 0)) throw new Error('Журнал изменился. Открой пару заново.')
+    Object.assign(example.facts,fields.entries)
+    example.revision=(example.revision || 0)+1
+  }
   return {attendance:{lesson,manager:canManage,member:!lesson.subgroup || lesson.subgroup===group.subgroup,
     open:example.open,polled:example.polled,answer:example.answer,fact:example.facts.sample1,
-    canOpen:!lesson.cancelled && !example.open && now<lesson.date+' '+lesson.time,revision:0,
+    canOpen:!lesson.cancelled && !example.open && now<lesson.date+' '+lesson.time,revision:example.revision || 0,
     canRecord:!lesson.cancelled && now>=lesson.date+' '+(lesson.endTime || lesson.time),
     students:canManage?roster.filter(student=>!lesson.subgroup || group.memberSubgroups?.[student.id]===lesson.subgroup).map(student=>({...student,answer:student.id==='sample1'?example.answer:example.answers[student.id],
       fact:example.facts[student.id] || ''})):[]}}
