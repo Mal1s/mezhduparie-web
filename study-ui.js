@@ -1,4 +1,4 @@
-import {calculator,editBands,editPersonal,countdown} from './study-tools.js?v=54'
+import {calculator,editBands,editPersonal,countdown} from './study-tools.js?v=68'
 import {assessmentTypes,subjectKey,subjectSettings,subjectScale} from './subjects.js?v=54'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {openGradeGrid,scaleLabels} from './grade-grid.js?v=54'
@@ -136,7 +136,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     if (series.length) {
       const links=node('div','')
       links.className='work-grid'
-      links.append(action('Цель по оценкам',()=>calculator({show,node,back:here,series,title})))
+      links.append(action('Прогноз и цель',()=>calculator({show,node,back:here,series,title})))
       if (hasScores) links.append(action('Динамика оценок',()=>showProgress(term.id,title,true,here,grades)))
       page.append(links)
     }

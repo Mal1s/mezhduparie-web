@@ -1504,3 +1504,14 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .palette-option span {width:22px;height:22px;border-radius:50%}
 #content .palette-option[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
 .palette-option[aria-pressed=true]:after {content:'✓';margin-left:auto}
+
+.forecast {min-width:0;border:1px solid var(--border);border-radius:16px;padding:14px;background:var(--surface);color:var(--ink)}
+.forecast summary {cursor:pointer;font-weight:700;min-height:44px;line-height:1.5;padding-top:10px}
+.forecast output:not(:empty){display:grid;gap:6px;margin-top:12px;padding:14px;border-radius:12px;background:var(--accent-soft);color:var(--ink);font-variant-numeric:tabular-nums}
+.forecast-marks,.week-load {display:grid;gap:4px;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:10px}
+#content .forecast-marks button,#content .week-load button {min-width:0;min-height:44px;padding:6px 0;font-size:14px}
+#content .forecast-marks button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+.week-load {grid-template-columns:repeat(7,minmax(0,1fr))}
+#content .week-load button{display:flex;align-items:center;justify-content:end;flex-direction:column;gap:8px;min-height:130px}
+.week-load button span{width:55%;background:var(--accent);border-radius:6px}
+#content .week-load [aria-current=date]{outline:2px solid var(--accent);background:var(--accent-soft);color:var(--ink)}

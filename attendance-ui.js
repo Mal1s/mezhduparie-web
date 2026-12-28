@@ -15,6 +15,14 @@ export function attendanceRate({present,late,absent}) {
   return {rate,tone:scoreTone(rate),recorded}
 }
 
+export function attendanceGoal(totals,threshold,left){
+  if(!Number.isInteger(threshold) || threshold<1 || threshold>100 || !Number.isInteger(left) || left<1 || left>500) return null
+  const attended=totals.present+totals.late
+  const count=attended+totals.absent+left
+  const required=Math.max(0,Math.ceil(count*threshold/100)-attended)
+  return {required,margin:left-required,best:Math.floor(100*(attended+left)/count)}
+}
+
 export function attendanceCsv(report) {
   const marks=Object.keys(reportLabels)
   const people=report.manager ? report.rows : [{name:report.studentName || 'Мои итоги',...report.totals}]
@@ -183,6 +191,21 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
         summary.append(item)
       }
       hero.append(summary)
+      if(!value.manager && !fields.student){
+        const plan=node('details','')
+        plan.className='forecast'
+        plan.innerHTML='<summary>План посещаемости</summary><p>Используем отметки за выбранный период. Добавь число будущих пар для расчёта.</p><div class="day-fields"><label>Моя цель, %<input name="percent" type="number" min="1" max="100" value="80"></label><label>Осталось пар<input name="remaining" type="number" min="1" max="500" placeholder="Например, 12"></label></div><output aria-live="polite"></output><small>Это личная цель. Правила допуска уточни у преподавателя.</small>'
+        const [goal,left]=plan.querySelectorAll('input')
+        const result=plan.querySelector('output')
+        plan.oninput=()=>{
+          const p=attendanceGoal(value.totals,goal.valueAsNumber,left.valueAsNumber)
+          result.replaceChildren()
+          if(!p){result.textContent='Введи целые числа от 1 до 100% и от 1 до 500 пар.';return}
+          result.append(node('strong',p.margin<0?'Цель недостижима':'Посетить минимум '+p.required+' из '+left.value),
+            node('span',p.margin<0?'Даже при посещении всех пар получится '+p.best+'%':'Допустимо пропусков · '+p.margin+'. Максимум · '+p.best+'%'))
+        }
+        content.append(plan)
+      }
       const explanation=node('details','')
       explanation.className='rate-rule'
       explanation.append(node('summary','Как считается процент'),node('p','Посещения и опоздания делим на сумму посещений, опозданий и пропусков. Уважительные причины и пары без отметки исключаем. Процент округляем вниз.'))

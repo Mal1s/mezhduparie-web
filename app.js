@@ -4,15 +4,15 @@ import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=
 import {greeting,dayBackup,restoreDay,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
 import {quickAccess} from './quick-access.js?v=59'
 import {planner,dailyPanel} from './daily-ui.js?v=67'
-import {examEvents} from './study-tools.js?v=54'
+import {examEvents} from './study-tools.js?v=68'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
 import {showStudyFollowups} from './study-followups.js?v=54'
 import {openScheduleImport} from './import-ui.js?v=64'
-import {showStudy} from './study-ui.js?v=58'
+import {showStudy} from './study-ui.js?v=68'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=58'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=68'
 import {showLeaderMail} from './leader-mail-ui.js?v=55'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
@@ -1810,7 +1810,7 @@ function mainMenu() {
   content.append(quick)
   const study=node('div','')
   study.className='menu-links'
-  study.append(action('Предметы',()=>openStudy({catalog:true})),action('Оценки и архив',openStudy),action('Посещаемость',()=>openAttendance().list()),
+  study.append(action('Моя неделя',()=>weekReview()),action('Предметы',()=>openStudy({catalog:true})),action('Оценки и архив',openStudy),action('Посещаемость',()=>openAttendance().list()),
     action('План занятий',openLessonPlan))
   if (group.owner) study.append(action('Учебные долги',openFollowups))
   const groupLinks=node('div','')
@@ -3247,5 +3247,67 @@ function editDetail(entry,back=showEdits){
       if(entry.mine && !entry.seen) buttons.at(-1).className=''
     }
     else page.append(node('small',entry.reminded?'Повторное напоминание уже использовано.':'Нет подписчиков без подтверждения.'))
+  }
+}
+
+function weekReview(delta=0){
+  const first=offset(monday(today),delta*7)
+  const last=offset(first,6)
+  const inWeek=d=>d>=first && d<=last
+  const back=()=>weekReview(delta)
+  const page=show('Моя неделя',mainMenu)
+  const nav=node('div','')
+  nav.className='month-tools'
+  nav.className='month-nav'
+  const prev=action('‹',()=>weekReview(delta-1))
+  const next=action('›',()=>weekReview(delta+1))
+  prev.disabled=delta===-1
+  next.disabled=delta===1
+  prev.setAttribute('aria-label','Предыдущая неделя')
+  next.setAttribute('aria-label','Следующая неделя')
+  nav.append(prev,node('strong',['Прошлая неделя','Эта неделя','Следующая неделя'][delta+1]),next)
+  const lessons=visibleBoardItems().filter(i=>i.kind==='lesson' && !i.cancelled && inWeek(i.date) && (!i.subgroup || i.subgroup===group.subgroup))
+  const tasks=group.personal.tasks.filter(t=>inWeek(t.date))
+  const due=visibleBoardItems().filter(i=>i.kind==='event' && !i.cancelled && inWeek(i.date) && (!i.subgroup || i.subgroup===group.subgroup))
+  const deadlines=[...tasks.map(t=>({...t,private:true})),...due,...examEvents(group,today).filter(i=>inWeek(i.date))]
+    .sort((a,b)=>(a.date+(a.time || '')).localeCompare(b.date+(b.time || '')))
+  const stamp=new Intl.DateTimeFormat('sv-SE',{timeZone:group.timeZone || deviceTimeZone})
+  const marks=(group.study || []).filter(t=>!t.deleteAt || t.deleteAt>Date.now()).flatMap(t=>t.grades)
+    .filter(g=>g.student===group.uid && g.recordedAt && Number.isFinite(new Date(g.recordedAt).getTime()) && inWeek(stamp.format(new Date(g.recordedAt))))
+    .sort((a,b)=>b.recordedAt-a.recordedAt)
+  page.append(nav,node('strong',dateLabel(first)+' — '+dateLabel(last)),node('h3','Пар в расписании · '+lessons.length))
+  const bars=node('div','')
+  bars.className='week-load'
+  const counts=weekdays.map((_,n)=>lessons.filter(i=>i.date===offset(first,n)).length)
+  const max=Math.max(1,...counts)
+  weekdays.forEach((name,n)=>{
+    const date=offset(first,n)
+    const b=action('',()=>{selected=date;view='schedule';el('modal').close();render()})
+    const bar=node('span','')
+    bar.style.height=(3+65*counts[n]/max)+'px'
+    b.append(node('b',counts[n]),bar,node('small',name))
+    b.setAttribute('aria-label',dateLabel(date)+' · пар '+counts[n])
+    if(date===today) b.setAttribute('aria-current','date')
+    bars.append(b)
+  })
+  page.append(bars,node('small','Нажми на день, чтобы открыть расписание.'))
+  if(delta<=0) page.append(action('Посещаемость за неделю',()=>openAttendance(back).report({period:delta?'lastWeek':'week',personal:true},back)))
+  page.append(node('h3','События и сроки · '+deadlines.length))
+  if(!deadlines.length) page.append(node('small','На эту неделю ничего не запланировано.'))
+  for(const d of deadlines){
+    const button=action('',()=>d.private?openPlanner(back,d):openCalendarDay(d.date))
+    button.className='center-row'
+    button.append(node('small',[dateLabel(d.date),d.time,d.done?'Выполнено':''].filter(Boolean).join(' · ')),node('strong',d.title))
+    page.append(button)
+  }
+  if(delta<=0){
+    page.append(node('h3','Новые оценки · '+marks.length))
+    if(!marks.length) page.append(node('small','За неделю нет оценок с датой записи.'))
+    for(const g of marks){
+      const b=action('',()=>openStudy({courseTitle:g.subject,back}))
+      b.className='center-row'
+      b.append(node('strong',g.subject+' · '+g.value+(['5','10','100'].includes(g.scale)?' / '+g.scale:'')),node('small',g.title))
+      page.append(b)
+    }
   }
 }
