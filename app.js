@@ -4,6 +4,7 @@ import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=
 import {greeting,dayBackup,restoreDay,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
 import {quickAccess} from './quick-access.js?v=59'
 import {planner,dailyPanel} from './daily-ui.js?v=67'
+import {gradeProgress} from './grade-progress.js?v=54'
 import {examEvents} from './study-tools.js?v=68'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
@@ -2099,7 +2100,7 @@ function openProfile(back=mainMenu) {
   const theme=action('',()=>{el('theme').click();paintTheme()})
   function paintTheme(){theme.textContent=document.documentElement.dataset.theme==='dark'?'Включить светлую тему':'Включить тёмную тему'}
   paintTheme()
-  quick.append(action('Мои достижения',()=>personalMilestones(returnTo)),action('Быстрые действия',()=>accessMenu(returnTo,true)))
+  quick.append(action('Цели на семестр',()=>semesterGoals(returnTo)),action('Мои достижения',()=>personalMilestones(returnTo)),action('Быстрые действия',()=>accessMenu(returnTo,true)))
   quick.append(action('Настроить главную',()=>{
     const page=show('Настроить главную',returnTo)
     page.append(node('small','На этом устройстве. Срочные объявления останутся видны.'))
@@ -2657,6 +2658,7 @@ function notificationSettings(back) {
     ['Замены и срочные объявления группы','alerts','schedule_alerts'],
     ['Напоминания о сроках сдачи и праздниках','deadlineAlerts','deadline_alerts'],
     ['Опросы перед парами','attendanceAlerts','attendance_alerts'],
+    ['Итоги недели · Вс 19:00','weekly','weekly'],
     ['Утренняя сводка · 07:00','morning','morning'],
     ...(group.manager?[['Вечерний отчёт · 20:00','evening','evening']]:[]),
     ['Обновления Междупарья','productUpdates','product_updates']
@@ -3299,6 +3301,7 @@ function weekReview(delta=0){
     bars.append(b)
   })
   page.append(bars,node('small','Нажми на день, чтобы открыть расписание.'))
+  page.append(action('Цели на семестр',()=>semesterGoals(back)),action('Подписка на итоги недели',()=>notificationSettings(back)))
   if(delta<=0) page.append(action('Посещаемость за неделю',()=>openAttendance(back).report({period:delta?'lastWeek':'week',personal:true},back)))
   page.append(node('h3','События и сроки · '+deadlines.length))
   if(!deadlines.length) page.append(node('small','На эту неделю ничего не запланировано.'))
@@ -3395,4 +3398,69 @@ function personalMilestones(back){
     page.append(card)
   }
   page.append(action('Мои задачи',()=>openPlanner(()=>personalMilestones(back))))
+}
+
+function semesterGoals(back){
+  const page=show('Цели на семестр',back)
+  const term=group.study?.find(t=>!t.closedAt)
+  const grades=(term?.grades || []).filter(g=>g.student===group.uid)
+  const choices=[...new Set(grades.map(g=>g.subject))].flatMap(subject=>
+    gradeProgress(grades.filter(g=>g.subject===subject)).byScale.map(r=>({...r,subject})))
+  if(!choices.length){
+    page.append(node('p','Цели появятся, когда в текущем семестре будет хотя бы одна числовая оценка за работу.'))
+    return
+  }
+  const here=()=>semesterGoals(back)
+  const fmt=n=>n.toLocaleString('ru',{maximumFractionDigits:2})
+  const goals=(group.semesterGoals || []).filter(g=>g.term===term.id)
+  const match=(a,b)=>a.subject===b.subject && a.scale===b.scale
+  const form=node('form','')
+  form.className='goal-form'
+  form.innerHTML='<label>Предмет и шкала<select name="course"></select></label><small></small><label>Желаемый средний балл<input type="number" name="score" min="0.01" step="0.01" required inputmode="decimal"></label><button class="primary">Сохранить цель</button>'
+  const {course,score}=form.elements
+  choices.forEach((g,i)=>course.add(new Option(g.subject+' · до '+g.scale,String(i))))
+  course.onchange=()=>{
+    const r=choices[Number(course.value)]
+    score.max=r.scale
+    score.value=goals.find(g=>match(g,r))?.target ?? Number(r.scale)*0.8
+    form.querySelector('small').textContent='Сейчас · '+fmt(r.average)+' из '+r.scale+' · Работ '+r.total
+  }
+  course.onchange()
+  let busy=false
+  async function save(r,remove){
+    if(busy) return
+    const body={term:term.id,subject:r.subject,scale:r.scale,target:score.valueAsNumber,remove}
+    busy=true
+    for(const b of page.querySelectorAll('button')) b.disabled=true
+    try {
+      if(demo) group.semesterGoals=goals.filter(g=>!match(g,r)).concat(remove?[]:[body])
+      else group=await request('semester_goal',body)
+      if(form.isConnected){here();notice(remove?'Цель удалена':'Цель сохранена')}
+    }catch(error){
+      notice(error.message)
+      busy=false
+      for(const b of page.querySelectorAll('button')) b.disabled=false
+    }
+  }
+  form.onsubmit=e=>{e.preventDefault();save(choices[Number(course.value)],false)}
+  page.append(node('small',term.name+' · Только для тебя. Каждая шкала считается отдельно.'),form)
+  for(const g of goals){
+    const row=choices.find(r=>match(g,r))
+    const hit=row && row.average+1e-10>=g.target
+    const card=node('article','')
+    card.className='holiday-row'
+    card.dataset.state=hit?'rest':'study'
+    card.append(node('strong',g.subject+' · до\u00a0'+g.scale))
+    if(row){
+      const bar=node('progress','')
+      bar.max=g.target
+      bar.value=Math.min(g.target,row.average)
+      bar.setAttribute('aria-label',g.subject)
+      card.append(node('span','Средний · '+fmt(row.average)+' / Цель · '+fmt(g.target)+(hit?' · Цель достигнута':'')),bar,
+        action('Изменить цель',()=>{course.value=String(choices.indexOf(row));course.onchange();score.focus()}),
+        action('Прогноз по предмету',()=>openStudy({courseTitle:g.subject,back:here})))
+    }else card.append(node('small','Оценок по этой шкале больше нет.'))
+    card.append(action('Удалить цель',()=>{if(confirm('Удалить цель по предмету «'+g.subject+'»?')) save(g,true)}))
+    page.append(card)
+  }
 }
