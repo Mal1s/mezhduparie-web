@@ -3,7 +3,7 @@ import {periodsOn,periodLabel} from './holidays.js'
 import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=61'
 import {greeting,dayBackup,restoreDay,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
 import {quickAccess} from './quick-access.js?v=59'
-import {planner,dailyPanel} from './daily-ui.js?v=59'
+import {planner,dailyPanel} from './daily-ui.js?v=67'
 import {examEvents} from './study-tools.js?v=54'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
@@ -100,6 +100,7 @@ function applyTheme() {
   const theme=preferredTheme || (tg?.initData && tg.colorScheme) || system
   const dark=theme==='dark'
   document.documentElement.dataset.theme=dark?'dark':'light'
+  try {document.documentElement.dataset.palette=localStorage.getItem('mp-palette') || 'mint'} catch {}
   el('theme').setAttribute('aria-checked',String(dark))
   const background=dark?'#192731':'#f4f2e7'
   document.querySelector('meta[name=theme-color]').content=background
@@ -1974,9 +1975,9 @@ function openDaily(back=mainMenu) {
       return panel
     }})
 }
-function center(back=mainMenu,selectedTab='Все') {
+function center(back=mainMenu,selectedTab='Все',searchText='') {
   const page=academicScreen('profile')('Центр уведомлений',back)
-  const here=()=>center(back,selectedTab)
+  const here=()=>center(back,selectedTab,query.value)
   const tabs=node('div','')
   tabs.className='center-tabs'
   const list=node('div','')
@@ -1985,10 +1986,22 @@ function center(back=mainMenu,selectedTab='Все') {
   const notices=visibleBoardNews().filter(recentNews)
   const events=visibleBoardItems().filter(i=>i.kind==='event' && !i.cancelled && i.date>=today)
   const read=new Set(group.personal.read)
+  const changes=editList().map(r=>({
+    id:'edit:'+r.id,category:'Замены',requiresAck:r.active && r.mine && !r.seen,
+    type:!r.active?'Архив':r.mine && !r.seen?'Нужно подтвердить':r.seen?'Подтверждено':'Замена',
+    label:r.after.title,detail:[dateLabel(r.after.date),r.after.time,r.after.cancelled?'Отмена':r.after.room].filter(Boolean).join(' · '),
+    open:()=>editDetail(r,here)
+  }))
+  const tasks=group.personal.tasks.filter(t=>!t.done && t.date && t.date<=offset(today,7)).sort((a,b)=>a.date.localeCompare(b.date))
   const feed=[
+    ...changes.filter(r=>r.requiresAck),
+    ...tasks.map(t=>({id:'task:'+t.id+':'+t.date+':'+(t.time || '')+':'+t.title,category:'Задачи',
+      type:t.date<today?'Срок прошёл':t.date===today?'Сегодня':'На неделе',label:t.title,
+      detail:[dateLabel(t.date),t.time].filter(Boolean).join(' · '),open:()=>openPlanner(here,t)})),
     ...nextHolidays(group,today).filter(r=>r.lead && r.date<=offset(today,r.lead)).map(r=>({
       id:'holiday:'+r.id+':'+(r.annual?r.date:r.from),category:'Календарь',type:r.off?'День без пар':'Праздник',
       label:r.title,detail:dateLabel(r.date),open:()=>openCalendarDay(r.date)})),
+    ...changes.filter(r=>!r.requiresAck),
     ...notices.map(n=>({id:'n'+n.id+n.publishedAt,category:'Новости',type:n.urgent?'Срочно':newsTypes[n.type] || 'Объявление',label:n.title,detail:dateLabel(n.publishedAt),open:()=>{
       const detail=academicScreen('profile')('Объявление',here)
       detail.append(newsCard(n))
@@ -2000,34 +2013,47 @@ function center(back=mainMenu,selectedTab='Все') {
       id:'g'+JSON.stringify([t.id,g.title,g.subject,g.value,g.recordedAt]),category:'Оценки',type:g.subject,
       label:g.title+' · '+g.value,detail:'Открыть предмет',open:()=>openStudy({courseTitle:g.subject,back:here})})))
   ]
+  for(const entry of editList()) if(entry.seen) read.add('edit:'+entry.id)
+  const unread=r=>r.requiresAck || !read.has(r.id)
+  const visible=name=>feed.filter(r=>name==='Все' || (name==='Новые'?unread(r):name===r.category))
   const mark=action('Прочитать все',async()=>{
     mark.disabled=true
     mark.textContent='Сохраняем…'
     try {
-      await savePersonal('personal_read',{ids:feed.filter(r=>!read.has(r.id)).map(r=>r.id).slice(0,1500)})
+      await savePersonal('personal_read',{ids:visible(selectedTab).filter(r=>!r.requiresAck && !read.has(r.id)).map(r=>r.id).slice(0,1500)})
       for(const id of group.personal.read) read.add(id)
     } catch { /* The list remains available for retry. */ }
     if(mark.isConnected) draw(selectedTab)
   })
-  const filters=['Все','Новости','Календарь','Оценки']
+  const filters=['Все','Новые','Замены','Задачи','Новости','Календарь','Оценки']
+  const query=node('input','')
+  query.type='search'
+  query.value=searchText
+  query.placeholder='Поиск по уведомлениям'
+  query.setAttribute('aria-label',query.placeholder)
+  query.oninput=()=>draw(selectedTab)
   function draw(name) {
     selectedTab=name
     list.replaceChildren()
     for(const b of tabs.children) b.setAttribute('aria-pressed',String(b.textContent===name))
-    const pending=feed.filter(r=>!read.has(r.id)).length
-    mark.textContent=pending?'Прочитать все · '+pending:'Всё прочитано'
+    const rows=visible(name)
+    const pending=rows.filter(r=>!r.requiresAck && !read.has(r.id)).length
+    mark.hidden=!pending || !!query.value.trim()
+    mark.textContent=pending?'Прочитать в разделе · '+pending:rows.some(r=>r.requiresAck)?'Замены подтверждаются отдельно':'Всё прочитано'
     mark.disabled=!pending
-    for(const row of feed.filter(r=>name==='Все' || name===r.category)){
-      const button=action('',()=>{rememberRead([row.id]);row.open()})
+    const search=query.value.trim().toLowerCase()
+    for(const row of rows.filter(r=>[r.type,r.label,r.detail].join(' ').toLowerCase().includes(search))){
+      const button=action('',()=>{if(!row.requiresAck && !read.has(row.id)) rememberRead([row.id]);row.open()})
       button.className='center-row'
-      button.dataset.unread=String(!read.has(row.id))
-      button.append(node('small',row.type+(read.has(row.id)?'':' · Новое')),node('strong',row.label),node('span',row.detail))
+      button.dataset.unread=String(unread(row))
+      button.append(node('small',row.type+(unread(row) && !row.requiresAck?' · Новое':'')),node('strong',row.label),node('span',row.detail))
       list.append(button)
     }
-    if(!list.children.length) list.append(node('p','Здесь пока нет уведомлений.'))
+    if(!list.children.length) list.append(node('p',search?'Ничего не найдено. Измени запрос.':'Здесь пока нет уведомлений.'))
   }
   for(const name of filters) tabs.append(action(name,()=>draw(name)))
-  page.append(action('Настроить уведомления',()=>notificationSettings(here)),tabs,mark,list)
+  tabs.classList.add('inbox-tabs')
+  page.append(query,tabs,mark,list,action('Настроить уведомления',()=>notificationSettings(here)))
   draw(selectedTab)
   activeCenter={list,refresh:()=>{
     const scroll=page.scrollTop
@@ -2084,7 +2110,25 @@ function openProfile(back=mainMenu) {
       page.append(field)
     }
   }))
-  quick.append(theme,action('Изменить ФИО',()=>editProfileName(returnTo)))
+  quick.append(theme,action('Цвет оформления',()=>{
+    const page=show('Цвет оформления',returnTo)
+    page.append(node('p','Выбери акцент для кнопок и выделений. Он сохранится в этом браузере для светлой и тёмной темы.'))
+    const buttons=[]
+    for(const [key,name,color] of [['mint','Мята','#299c7c'],['ocean','Океан','#448fe0'],['iris','Ирис','#9766d0'],['rose','Вишня','#cb547c']]){
+      const button=action('',()=>{
+        document.documentElement.dataset.palette=key
+        try {localStorage.setItem('mp-palette',key)} catch {notice('Цвет включён до перезагрузки')}
+        for(const b of buttons) b.setAttribute('aria-pressed',String(b===button))
+      })
+      button.className='palette-option'
+      button.setAttribute('aria-pressed',String((document.documentElement.dataset.palette || 'mint')===key))
+      const dot=node('span','')
+      dot.style.backgroundColor=color
+      button.append(dot,node('strong',name))
+      buttons.push(button)
+      page.append(button)
+    }
+  }),action('Изменить ФИО',()=>editProfileName(returnTo)))
   const credits=node('a','Иконки · Tama Design на Flaticon')
   credits.href='https://www.flaticon.com/authors/tama-design'
   credits.target='_blank'
@@ -3156,8 +3200,8 @@ function showEdits(){
     page.append(row)
   }
 }
-function editDetail(entry){
-  const page=show('Что изменилось',showEdits)
+function editDetail(entry,back=showEdits){
+  const page=show('Что изменилось',back)
   const block=node('div','')
   block.className='quick-lesson-preview'
   for(const [key,label] of [['before','Было'],['after','Стало']]){
@@ -3186,7 +3230,7 @@ function editDetail(entry){
         if(demo) receiptAction(demoHistoryData(),{...fields,action:command},group.uid,group.manager)
         else group=await request(command,fields,version)
         render()
-        showEdits()
+        back()
         notice(command==='ack_edit'?'Просмотр подтверждён':demo?'Демо · Сообщения не отправлены':deliveryStatus('Напоминание',group.delivery))
       } catch(error){notice(error.message);buttons.forEach(x=>x.disabled=false)}
     })

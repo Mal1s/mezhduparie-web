@@ -152,16 +152,27 @@ export async function dailyPanel({show,node,action,back,load,openLesson,applicat
     if(!panel.lessons.length) page.append(node('p','Сегодня нет занятий.'))
     const list=node('div','')
     list.className='daily-list'
-    const incomplete=panel.lessons.filter(l=>l.unmarked).length
-    if (incomplete && incomplete<panel.lessons.length) {
-      const filter=action('Незаполненные журналы · '+incomplete,()=>{
-        const active=filter.getAttribute('aria-pressed')!=='true'
-        filter.setAttribute('aria-pressed',String(active))
-        for(const [i,l] of panel.lessons.entries()) list.children[i].hidden=active && !l.unmarked
-      })
-      filter.className='journal-filter'
-      filter.setAttribute('aria-pressed','false')
-      page.append(filter)
+    const total=panel.lessons.length
+    if(total){
+      const completed=panel.lessons.filter(l=>!l.unmarked).length
+      const meter=node('progress','')
+      meter.max=total
+      meter.value=completed
+      meter.setAttribute('aria-label','Заполнено журналов')
+      const filters=node('div','')
+      filters.className='center-tabs inbox-tabs'
+      const groups=[['Все',()=>true],['Неполные журналы',l=>l.unmarked>0],['Ждём ответ',l=>l.open && l.missing.length],['Без опроса',l=>!l.polled]]
+      for(const [label,test] of groups){
+        const count=panel.lessons.filter(test).length
+        if(!count) continue
+        const button=action(label+' · '+count,()=>{
+          for(const b of filters.children) b.setAttribute('aria-pressed',String(button===b))
+          panel.lessons.forEach((lesson,i)=>list.children[i].hidden=!test(lesson))
+        })
+        button.setAttribute('aria-pressed',String(label==='Все'))
+        filters.append(button)
+      }
+      page.append(node('strong','Журналы заполнены · '+completed+' из '+total),meter,filters)
     }
     page.append(list)
     for(const lesson of panel.lessons) {

@@ -1484,3 +1484,23 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .period-form label {min-width:0;display:grid;gap:5px}
 .period-form .day-preview {white-space:pre-line;font-size:14px}
 @media(max-width:380px){.period-days,.month-grid{gap:2px}.month-grid i{width:4px;height:4px}}
+
+#content .inbox-tabs {display:flex;flex-wrap:wrap;gap:6px}
+#content .inbox-tabs button {min-height:44px;padding:8px 12px;width:auto;flex:1 0 auto;font-size:14px}
+#content .center-row {display:grid;gap:5px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--border);padding:14px;white-space:normal;overflow-wrap:anywhere;line-height:1.35;color:var(--ink)}
+#content .center-row[data-unread=true] {border-left:4px solid var(--accent);background:var(--accent-soft)}
+#content .center-row small {color:var(--accent);font-weight:700}
+#content .center-row span {font-size:14px}
+#content progress {width:100%;height:12px;accent-color:var(--accent)}
+#content .daily-list [hidden] {display:none}
+
+:root[data-palette=ocean]{--accent:#1557a0;--accent-soft:#e0efff;--accent-shade:#12457d;--accent-strong:#153e70}
+:root[data-palette=iris]{--accent:#694099;--accent-soft:#f0e7fd;--accent-shade:#56327c;--accent-strong:#4e2c70}
+:root[data-palette=rose]{--accent:#99314e;--accent-soft:#ffebf0;--accent-shade:#7c253f;--accent-strong:#71223e}
+:root[data-theme=dark][data-palette=ocean]{--accent:#a5d6ff;--accent-soft:#233e5d;--accent-shade:#86bfe8;--accent-strong:#cce7ff}
+:root[data-theme=dark][data-palette=iris]{--accent:#d9bdff;--accent-soft:#413258;--accent-shade:#c9a7ea;--accent-strong:#eadbff}
+:root[data-theme=dark][data-palette=rose]{--accent:#ffb6cb;--accent-soft:#553042;--accent-shade:#ef98b2;--accent-strong:#ffd7e1}
+#content .palette-option {display:flex;align-items:center;gap:12px;padding:14px}
+.palette-option span {width:22px;height:22px;border-radius:50%}
+#content .palette-option[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.palette-option[aria-pressed=true]:after {content:'✓';margin-left:auto}
