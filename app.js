@@ -1,4 +1,4 @@
-import {planner,dailyPanel} from './daily-ui.js?v=56'
+import {planner,dailyPanel} from './daily-ui.js?v=57'
 import {examEvents} from './study-tools.js?v=54'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
 import {groupSetupState,groupInvitationLink} from './group-setup.js'
@@ -11,7 +11,7 @@ import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance
 import {showLeaderMail} from './leader-mail-ui.js?v=55'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
-import {nextUp} from './next-up.js?v=28'
+import {nextUp,lessonTiming} from './next-up.js?v=57'
 import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
   restoreScheduleCopy,undoScheduleCopy} from './schedule-copy.js?v=35'
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=54'
@@ -497,7 +497,8 @@ function renderNextUp() {
     timeZone:group.timeZone || deviceTimeZone,subgroup:group.subgroup})
   const cards=el('nextUpItems')
   section.hidden=!lesson && !deadline
-  const key=JSON.stringify([today,lesson,inProgress,deadline])
+  const timing=lessonTiming(lesson,group.timeZone || deviceTimeZone)
+  const key=JSON.stringify([today,lesson,inProgress,deadline,timing])
   if (key===nextUpKey) return
   nextUpKey=key
   const focused=document.activeElement?.dataset.nextUp
@@ -513,6 +514,18 @@ function renderNextUp() {
     const title=node('b',item.title)
     const tag=node('span',label)
     tag.className='next-up-label'
+    if (kind==='lesson' && timing) {
+      tag.textContent=timing.label
+      if (timing.percent!==undefined) {
+        const bar=node('span','')
+        bar.className='lesson-progress'
+        bar.setAttribute('aria-hidden','true')
+        const fill=node('span','')
+        fill.style.width=timing.percent+'%'
+        bar.append(fill)
+        button.append(bar)
+      }
+    }
     if (kind==='deadline' && item.urgent) tag.append(node('span',' · Срочно'))
     const room=kind==='lesson'?item.room || 'Аудитория уточняется':''
     const meta=node('small',[day,period(item),room,item.subgroup].filter(Boolean).join(' · '))

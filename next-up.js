@@ -26,3 +26,19 @@ export function nextUp(items,news,{timeZone,subgroup='',now=new Date()}) {
   }
   return {lesson:current || next,inProgress:!!current,deadline}
 }
+
+export function lessonTiming(lesson,timeZone,now=new Date()) {
+  if(!lesson) return
+  const [day,clock]=localClock(timeZone,now).split('T')
+  if (lesson.date!==day) return
+  const minutes=value=>Number(value.slice(0,2))*60+Number(value.slice(3,5))
+  const start=minutes(lesson.time), current=minutes(clock)
+  if(current<start) {
+    const left=start-current
+    const duration=[left>=60?Math.floor(left/60)+' ч':'',left%60?left%60+' мин':''].filter(Boolean).join(' ')
+    return {label:'До пары · '+duration}
+  }
+  if(!lesson.endTime) return
+  const end=minutes(lesson.endTime)
+  if(current<end) return {label:'До конца пары · '+(end-current)+' мин',percent:Math.floor(100*(current-start)/(end-start))}
+}

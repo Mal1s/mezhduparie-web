@@ -1,4 +1,5 @@
 export function planner({show,node,action,group,save,back,news,dateLabel,today}) {
+  let lastChange
   let completed=false
   let query=''
   let homeworkOnly=false
@@ -9,7 +10,7 @@ export function planner({show,node,action,group,save,back,news,dateLabel,today})
     for (const n of news()) {
       if (n.type!=='homework') continue
       const event=group().items.find(i=>i.id===n.eventId)
-      tasks.push({...n,note:n.text,done:personal.done.includes(n.id),date:event?.date || '',time:event?.time})
+      tasks.push({...n,note:n.text,done:personal.done.includes(n.id),date:event && !event.cancelled?event.date:'',time:event && !event.cancelled?event.time:undefined})
     }
     const add=action('＋ Новая задача',()=>edit())
     add.className='primary'
@@ -24,12 +25,24 @@ export function planner({show,node,action,group,save,back,news,dateLabel,today})
       filters.append(button)
     }
     page.append(add,filters)
+    if(lastChange) {
+      const {command,id,done}=lastChange
+      const changed=tasks.find(t=>t.id===id && !!t.private===(command==='task_done'))
+      if (changed && changed.done===done) {
+        const notice=node('div','')
+        notice.className='task-feedback'
+        notice.setAttribute('role','status')
+        const undo=action('Отменить',()=>submit(undo,command,{id,done:!done},true))
+        notice.append(node('span',(done?'Готово · ':'Снова в работе · ')+changed.title),undo)
+        page.append(notice)
+      }
+    }
     const tools=node('div','')
     tools.className='planner-tools'
     const search=node('input','')
     search.type='search'
-    search.placeholder='Найти задачу или заметку'
-    search.setAttribute('aria-label',search.placeholder)
+    search.placeholder='Найти задачу'
+    search.setAttribute('aria-label','Поиск по задачам и заметкам')
     search.value=query
     const only=action('Только ДЗ',()=>{
       homeworkOnly=!homeworkOnly
@@ -72,6 +85,7 @@ export function planner({show,node,action,group,save,back,news,dateLabel,today})
       if (task.note) card.append(node('p',task.note))
       const buttons=node('div','')
       buttons.className='work-grid'
+      toggle.className='task-toggle'
       buttons.append(toggle)
       if (task.private) buttons.append(action('Изменить',()=>edit(task)))
       card.append(buttons)
@@ -79,10 +93,11 @@ export function planner({show,node,action,group,save,back,news,dateLabel,today})
     }
     filter()
   }
-  async function submit(button,command,fields) {
+  async function submit(button,command,fields,undo=false) {
     button.disabled=true
     try {
       await save(command,fields)
+      lastChange=!undo && command.endsWith('_done')?{command,...fields}:null
       if (command==='task_add' || command==='task_edit') {
         query=''
         homeworkOnly=false
