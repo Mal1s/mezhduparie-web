@@ -28,7 +28,7 @@ export function quickAccess({today,reopen,show,action,node,group,items,news,sect
     page.append(hint,chosen,node('h3','Доступные действия'),list)
     const buttons=new Map()
     function sync(focus) {
-      hint.textContent='На главной · '+favorites.length+' из 3. Порядок сохраняется на этом устройстве.'
+      hint.textContent='На главной · '+favorites.length+' из 3. Стрелки меняют порядок, × убирает кнопку.'
       chosen.replaceChildren()
       for(const [i,id] of favorites.entries()){
         const entry=sections.find(s=>s.id===id)

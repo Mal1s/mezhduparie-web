@@ -1642,3 +1642,18 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #items.dense-agenda{gap:5px}
 #items.dense-agenda .row{padding-block:8px;min-height:48px;margin-block:0}
 #items.dense-agenda .row small{margin-block:1px;line-height:1.25}
+
+.day-context{display:flex;flex-wrap:wrap;gap:8px;grid-column:1/-1}
+#content .day-context button{flex:1 1 190px;min-height:48px;overflow-wrap:anywhere}
+.prep-list{display:grid;gap:8px;min-width:0;width:100%;margin-inline:auto;max-width:680px}
+.prep-list h3{margin:12px 0 4px}
+#content .prep-list button,#content .task-revert{min-width:0;min-height:46px;overflow-wrap:anywhere;text-align:left;padding:12px}
+.prep-list button small,.prep-list button strong{display:block;white-space:pre-line}
+.prep-list button small{font-weight:500;line-height:1.45}
+.prep-list button>*+*{margin-top:5px}
+.prep-task{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:6px;align-items:start}
+#content .prep-task button:last-child,#content .task-revert{color:var(--accent-strong);background:var(--accent-soft);text-align:center}
+#content .prep-task button:last-child{font-size:1.15rem}
+
+#content .day-shortcuts button[hidden]{display:none}
+#content .day-shortcuts:has(button[hidden]) button:last-child{grid-column:span 2}

@@ -69,6 +69,14 @@ export function travelAlerts(data,now=new Date()) {
 }
 
 export function updateHelper(personal,body) {
+  if(body.action==='layout_set') {
+    const {field,value}=body
+    const valid=['dense','compact','timing','events','details'].includes(field) ? typeof value==='boolean' : field==='favorites' &&
+      Array.isArray(value) && value.length<=3 && new Set(value).size===value.length &&
+      value.every(k=>typeof k==='string' && /^[a-zA-Z]{1,24}$/.test(k))
+    if(!valid) throw new RangeError('Проверь настройки главной')
+    return {...personal,layout:{...personal.layout,[field]:value}}
+  }
   if(body.action==='quiet_set') {
     if(body.enabled===false) return {...personal,quiet:null}
     const valid=t=>typeof t==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)
@@ -86,4 +94,31 @@ export function updateHelper(personal,body) {
   if(body.note.trim()) notes.unshift({subject,note:body.note.trim()})
   if(notes.length>50) throw new RangeError('Можно сохранить заметки для 50 предметов')
   return {...personal,notes}
+}
+
+export function tomorrowPlan(data,personal={},subgroup='',now=new Date()) {
+  const date=shiftDate(localStamp(data.timeZone,now).slice(0,10),1)
+  const items=(data.items || []).filter(i=>i.date===date && !i.cancelled && visible(i,subgroup) && !blocked(data,i)).sort(order)
+  const lessons=items.filter(i=>i.kind==='lesson')
+  const tasks=(personal.tasks || []).filter(t=>t.date===date && !t.done).map(t=>({...t,type:'task'}))
+  const homework=new Map((data.news || []).filter(n=>n.type==='homework' && visible(n,subgroup)).map(n=>[n.eventId,n]))
+  const events=[]
+  for(const item of items) {
+    if(item.kind!=='event') continue
+    const n=homework.get(item.id)
+    if(!n) events.push(item)
+    else if(!personal.done?.includes(n.id)) tasks.push({title:n.title,id:n.id,time:item.time,note:n.text,type:'homework'})
+  }
+  tasks.sort((a,b)=>(a.time||'23:59').localeCompare(b.time||'23:59'))
+  const subjects=new Set(lessons.map(l=>l.title))
+  const notes=(personal.notes || []).filter(n=>subjects.has(n.subject))
+  return {date,lessons,tasks,events,notes,depart:departure(lessons[0],personal.travel)}
+}
+
+export function dayAction(plan,poll) {
+  if(poll && poll.date===plan.date && !plan.current && !plan.pause) return 'poll'
+  if(plan.pause) return 'break'
+  if(plan.current) return 'note'
+  if(plan.finished===plan.lessons.length || plan.time>='18:00') return 'prepare'
+  return 'travel'
 }

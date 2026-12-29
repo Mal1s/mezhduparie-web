@@ -1,10 +1,10 @@
 import {monthScreen} from './month-ui.js?v=62'
 import {periodsOn,periodLabel} from './holidays.js'
-import {personalDay,updateHelper} from './my-day.js'
+import {personalDay,updateHelper,tomorrowPlan,dayAction} from './my-day.js'
 import {dayRhythm,validateRhythm,noticeCurrent,localStamp} from './rhythm.js'
 import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=74'
 import {greeting,dayBackup,restoreDay,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
-import {quickAccess} from './quick-access.js?v=76'
+import {quickAccess} from './quick-access.js?v=77'
 import {planner,dailyPanel} from './daily-ui.js?v=76'
 import {gradeProgress} from './grade-progress.js?v=54'
 import {examEvents} from './study-tools.js?v=68'
@@ -277,7 +277,31 @@ function setupNavigation() {
   }
 }
 setupNavigation()
+const layoutPending=new Map()
+async function syncLayout(field,value) {
+  const account=accountKey()
+  const key=account+':'+field
+  const previous=layoutPending.get(key)
+  const pending=(async()=>{
+    if(previous) await previous
+    if(!group || group.pending || accountKey()!==account) return
+    try {
+      await savePersonal('layout_set',{field,value})
+    } catch {
+      if(group && accountKey()===account) notice('Не удалось синхронизировать. Проверь подключение и повтори выбор.')
+    }
+  })()
+  layoutPending.set(key,pending)
+  await pending
+  if(layoutPending.get(key)===pending) layoutPending.delete(key)
+}
 function preference(key,value) {
+  if(value===undefined && group?.personal?.layout && !layoutPending.has(key) && key.startsWith(accountKey()+':')) {
+    const field=key.slice(accountKey().length+1)
+    const setting=group.personal.layout[field]
+    if(field==='favorites' && Array.isArray(setting)) return setting.join(',')
+    if(typeof setting==='boolean') return setting?'on':'off'
+  }
   if (value!==undefined) {
     pageMemory.set(key,value)
     if (!demo) try {localStorage.setItem(key,value)} catch {}
@@ -597,7 +621,7 @@ function renderNextUp() {
   const cards=el('nextUpItems')
   section.hidden=!lesson && !deadline
   const timing=lessonTiming(lesson,group.timeZone || deviceTimeZone)
-  const key=JSON.stringify([today,lesson,inProgress,deadline,timing])
+  const key=JSON.stringify([accountKey(),today,lesson,inProgress,deadline,timing,preference(accountKey()+':events'),preference(accountKey()+':timing')])
   if(preference(accountKey()+':events')==='off' && !lesson) section.hidden=true
   if(preference(accountKey()+':timing')==='off' && (!deadline || preference(accountKey()+':events')==='off')) section.hidden=true
   if (key===nextUpKey) return
@@ -1137,7 +1161,7 @@ function newsEditor(lesson,back) {
     const templates=node('select','')
     templates.setAttribute('aria-label','Шаблоны объявлений')
     templates.add(new Option('Шаблоны объявлений',''))
-    const samples=[['Замена пары','Предмет: …\nНовое время: …\nАудитория: …'],['Собрание группы','Когда: …\nГде: …\nТема: …'],['Консультация','Предмет: …\nПреподаватель: …\nВремя и место: …']]
+    const samples=[['Перенос пары','Предмет: …\nБыло: …\nТеперь: …\nАудитория: …'],['Смена аудитории','Предмет: …\nКогда: …\nНовая аудитория: …'],['Отмена пары','Предмет: …\nДата и время: …\nОтработка: …'],['Срочная сдача','Что сдать: …\nДо какого времени: …\nКуда отправить: …'],['Замена пары','Предмет: …\nНовое время: …\nАудитория: …'],['Собрание группы','Когда: …\nГде: …\nТема: …'],['Консультация','Предмет: …\nПреподаватель: …\nВремя и место: …']]
     for(const [name] of samples) templates.add(new Option(name,name))
     templates.onchange=()=>{
       const sample=samples.find(([name])=>name===templates.value)
@@ -1150,10 +1174,12 @@ function newsEditor(lesson,back) {
         const gap=body.value.indexOf('…')
         if(gap>=0) body.setSelectionRange(gap,gap+1)
       }
+      form.elements.text.dispatchEvent(new Event('input',{bubbles:true}))
       templates.value=''
     }
     const queue=action('Отложенные · '+(group.noticeQueue || []).length,()=>scheduledNotices(back,form))
     tools.append(templates,queue)
+    form.prepend(node('small','Шаблон заполняет текст. Расписание и срочную рассылку меняй отдельно.'))
     form.before(tools)
   }
   const reminder=node('label','')
@@ -1836,6 +1862,7 @@ function examplePanel(back=mainMenu) {
 }
 function shortcuts() {
   const links=[
+    ['prepare','Собраться на завтра',back=>prepareTomorrow(back),'подготовка материалы пары выход'],
     ['day','Мой день',back=>openMyDay(back),'таймер сейчас'],
     ['addTask','Добавить задачу',back=>openPlanner(back,{create:true}),'новая личная'],
     ['notes','Личные заметки',back=>subjectNotes(back),'по предмету записать'],
@@ -1871,6 +1898,9 @@ function paintFastBar() {
   const bar=el('fastBar')
   const links=shortcuts()
   const ids=favoriteIds(links)
+  const signature=JSON.stringify([accountKey(),group.role,group.owner,group.manager,group.canEdit,ids])
+  if(bar.dataset.layout===signature && bar.children.length===ids.length) return
+  bar.dataset.layout=signature
   bar.replaceChildren()
   bar.hidden=!ids.length
   for(const id of ids) {
@@ -1887,7 +1917,7 @@ function accessMenu(back=mainMenu,customize=false,query='',initialCount=15) {
     openTask:(item,go)=>openPlanner(go,item),
     openNote:(name,go)=>subjectNotes(go,name),
     recent:recentSections(sections),clearRecent:()=>preference(accountKey()+':recent',''),
-    favorites:favoriteIds(sections),store:ids=>{preference(accountKey()+':favorites',ids.join(','));paintFastBar()}})
+    favorites:favoriteIds(sections),store:ids=>{preference(accountKey()+':favorites',ids.join(','));void syncLayout('favorites',ids);paintFastBar()}})
 }
 function mainMenu() {
   const content=show('Меню',undefined,{drawer:true})
@@ -1914,7 +1944,7 @@ function mainMenu() {
   search.className='primary'
   quick.append(search,action('Быстрые действия',()=>accessMenu(mainMenu,true)))
   content.append(quick)
-  const updates=action(preference(accountKey()+':release')==='76'?'Что нового':'Что нового · 76',()=>releaseCenter(mainMenu))
+  const updates=action(preference(accountKey()+':release')==='77'?'Что нового':'Что нового · 77',()=>releaseCenter(mainMenu))
   updates.className='release-entry'
   content.append(updates)
   const study=node('div','')
@@ -2039,7 +2069,7 @@ async function savePersonal(command,fields) {
   try {
     if (demo) {
       const personal=group.personal
-      if(command==='travel_set' || command==='subject_note' || command==='quiet_set') Object.assign(personal,updateHelper(personal,{...fields,action:command}))
+      if(command==='travel_set' || command==='subject_note' || command==='quiet_set' || command==='layout_set') Object.assign(personal,updateHelper(personal,{...fields,action:command}))
       const task=personal.tasks.find(t=>t.id===fields.id)
       if (command==='task_add') personal.tasks.unshift({...fields,id:crypto.randomUUID(),done:false})
       if (command==='task_edit') Object.assign(task,fields)
@@ -2204,7 +2234,7 @@ function openProfile(back=mainMenu) {
   quick.append(action('Цели на семестр',()=>semesterGoals(returnTo)),action('Мои достижения',()=>personalMilestones(returnTo)),action('Быстрые действия',()=>accessMenu(returnTo,true)))
   quick.append(action('Настроить главную',()=>{
     const page=show('Настроить главную',returnTo)
-    page.append(node('small','На этом устройстве. Срочные объявления останутся видны.'))
+    page.append(node('small','Вид главной синхронизируется в группе. Экономия трафика и вибрация зависят от устройства.'))
     for(const [key,name,defaultOn] of [['timing','Ближайшая пара и таймер',true],['events','Ближайший дедлайн или событие',true],['details','Учебное заведение и подгруппа',true],['dense','Компактное расписание',false],['compact','Компактные кнопки группы',false],['lite','Экономить трафик · без картинок свободного дня',false],['vibration','Отклик при выборе отметки в Telegram',false]]) {
       const field=node('label','')
       field.className='home-switch'
@@ -2213,6 +2243,7 @@ function openProfile(back=mainMenu) {
       input.checked=(preference(accountKey()+':'+key) ?? (defaultOn?'on':'off'))==='on'
       input.onchange=()=>{
         preference(accountKey()+':'+key,input.checked?'on':'off')
+        if(!['lite','vibration'].includes(key)) void syncLayout(key,input.checked)
         nextUpKey=''
         render()
       }
@@ -3135,6 +3166,13 @@ async function start() {
         if (launchScreen==='daily' && group.manager) openDaily(mainMenu)
         if (launchScreen==='planner') openPlanner(mainMenu)
         if (launchScreen==='myday') openMyDay()
+        if (launchScreen==='prepare') prepareTomorrow(mainMenu)
+        if (launchScreen==='pair' && group.manager) {
+          const id=new URLSearchParams(location.search).get('lesson')
+          const lesson=visibleBoardItems().find(l=>l.id===id && l.kind==='lesson' && !l.cancelled)
+          if(lesson) openAttendance(openDaily).pair(lesson,()=>openDaily())
+          else notice('Пара недоступна. Проверь расписание.')
+        }
         if (launchScreen==='newTask') openPlanner(openMyDay,{create:true})
         if (launchScreen==='myNotes') subjectNotes(openMyDay)
         if (launchScreen==='quiet') quietHours(mainMenu)
@@ -3218,7 +3256,7 @@ document.addEventListener('click',event=>{
   try {if(tg?.isVersionAtLeast?.('6.1')) tg.HapticFeedback?.selectionChanged()} catch {}
 },true)
 function refreshVisible() {
-  const panel=el('content').querySelector('.my-day')
+  const panel=el('content').querySelector('.my-day,.break-plan')
   if(panel && !document.hidden && el('modal').open) panel.tick?.()
   if(group && !document.hidden && !el('modal').open && newsClock!==localStamp(group.timeZone || deviceTimeZone)) render()
   if(demo && group?.noticeQueue?.some(n=>n.at<=Date.now()) && !el('modal').open) render()
@@ -3658,7 +3696,9 @@ function openMyDay(back=()=>el('modal').close()) {
   head.className='day-overview'
   actions.className='day-shortcuts'
   todo.className='day-todo'
-  panel.append(head,actions,todo)
+  const contextual=node('div','')
+  contextual.className='day-context'
+  panel.append(head,actions,contextual,todo)
   page.append(panel)
   function shortcut(name,title,go) {
     const b=action('',go)
@@ -3687,6 +3727,16 @@ function openMyDay(back=()=>el('modal').close()) {
     const {lessons,finished,focus,status,date,suggestions,overdue,depart}=plan
     poll.querySelector('span').textContent=openPoll?'Ответить на опрос':'Посещаемость'
     poll.classList.toggle('has-poll',!!openPoll)
+    const mode=dayAction(plan,openPoll)
+    const tomorrow=action('Собраться на завтра  ›',()=>prepareTomorrow(here))
+    contextual.replaceChildren(tomorrow)
+    if(mode==='poll') contextual.prepend(action('Ответить · '+openPoll.title,()=>poll.click()))
+    if(mode==='note') contextual.prepend(action('Заметка к паре',()=>subjectNotes(here,focus.title)))
+    if(mode==='break') contextual.prepend(action('Что успеть до '+plan.pause.end,()=>breakPlan(here)))
+    if(mode==='travel' && !group.personal.travel) contextual.prepend(action('Рассчитать выход',()=>travelSettings(here)))
+    contextual.firstChild.className='primary'
+    const duplicate={poll:4,note:1,travel:2}[mode]
+    Array.from(actions.children).forEach((button,i)=>button.hidden=i===duplicate && contextual.children.length>1)
     const label=node('div','')
     label.append(node('span',dateLabel(date)),node('span',lessons.length?'Прошло пар · '+finished+' из '+lessons.length:''))
     head.replaceChildren(label,node('h3',status))
@@ -3720,7 +3770,7 @@ function openMyDay(back=()=>el('modal').close()) {
           await savePersonal(t.type==='homework'?'homework_done':'task_done',{id:t.id,done:true})
           if(panel.isConnected) {
             panel.tick()
-            notice('Готово. Вернуть задачу можно в разделе «Выполнено».')
+            undoCompleted(todo,t,()=>panel.tick())
           }
         } catch {done.disabled=false}
       })
@@ -3733,7 +3783,7 @@ function openMyDay(back=()=>el('modal').close()) {
   panel.tick()
 }
 
-function travelSettings(back) {
+function travelSettings(back,tomorrow=false) {
   const page=workScreen('Когда выйти',back)
   page.innerHTML='<form class="travel-form"><p>Бот напомнит в личке перед первой парой твоей подгруппы. Укажи время на дорогу и сборы.</p><label>За сколько минут<input type="number" min="5" max="240" step="5" required name="minutes"></label><div></div><strong aria-live="polite"></strong><small>Проверка каждые 5 минут по времени группы. В выходные без пар сообщений не будет. Это напоминание, оно не заменяет будильник телефона.</small><button class="primary">Включить напоминание</button></form>'
   const form=page.firstChild, field=form.elements.minutes
@@ -3741,7 +3791,9 @@ function travelSettings(back) {
   if(group.personal.travel) form.querySelector('.primary').textContent='Сохранить время'
   const preview=()=>{
     const minutes=Number(field.value)
-    const {depart,date}=personalDay(group,{travel:field.validity.valid?minutes:0},group.subgroup)
+    const options={travel:field.validity.valid?minutes:0}
+    const {depart}=tomorrow?tomorrowPlan(group,options,group.subgroup):personalDay(group,options,group.subgroup)
+    const date=localDate(group.timeZone || deviceTimeZone)
     form.querySelector('strong').textContent=!field.validity.valid?'Выбери от 5 до 240 минут с шагом 5':depart?'Расчётное время выхода · '+(depart.date===date?'сегодня':dateLabel(depart.date))+' в '+depart.time:'В расписании пока нет следующего учебного дня.'
     for(const b of form.querySelectorAll('div button')) b.setAttribute('aria-pressed',String(Number(b.value)===minutes))
   }
@@ -3802,7 +3854,7 @@ function trackShortcut(id) {
   preference(key,[...new Set([id,...ids])].slice(0,4).join(','))
 }
 function rememberSection(title) {
-  const ids={'Мой день':'day','Моя неделя':'week','Мои задачи':'tasks','Пульт на сегодня':'daily',
+  const ids={'Собраться на завтра':'prepare','Мой день':'day','Моя неделя':'week','Мои задачи':'tasks','Пульт на сегодня':'daily',
     'Центр уведомлений':'alerts','Мой профиль':'profile','Пары, обед и окна':'bells','Личные заметки':'notes',
     'Когда выйти':'travel','Праздники и каникулы':'holidays','Рабочий стол':'work','Заявки на вступление':'applications',
     'Посещаемость':'roll','Предметы':'subjects','Импорт расписания':'import','Тихие часы':'quiet',
@@ -3825,6 +3877,7 @@ function layoutSettings(back) {
   }
   for(const [label,value] of [['Обычный','off'],['Компактный','on']]) row.append(action(label,()=>{
     preference(key,value)
+    void syncLayout('dense',value==='on')
     sync()
     render()
   }))
@@ -3833,9 +3886,10 @@ function layoutSettings(back) {
 }
 function releaseCenter(back) {
   const page=workScreen('Что нового',back)
-  preference(accountKey()+':release','76')
+  preference(accountKey()+':release','77')
   const here=()=>releaseCenter(back)
-  page.append(node('h3','76 · Настрой под себя'),node('p','Меняй порядок трёх любимых кнопок. В поиске появились недавние разделы и личные заметки.'),
+  page.append(node('h3','77 · Помощник дня'),node('p','На завтра собраны пары, записи и сроки. Порядок быстрых кнопок и вид главной теперь доступны на других устройствах.'),
+    action('Собраться на завтра',()=>prepareTomorrow(here)),node('h3','76 · Настрой под себя'),node('p','Меняй порядок трёх любимых кнопок. В поиске появились недавние разделы и личные заметки.'),
     action('Расставить кнопки',()=>accessMenu(here,true)),action('Выбрать вид расписания',()=>layoutSettings(here)),
     action('Настроить тихие часы',()=>quietHours(here)))
   if(group.manager) page.append(node('p','Пульт показывает, где пора заполнить журнал или проверить ответы.'),action('Открыть пульт дня',()=>openDaily(here)))
@@ -3896,4 +3950,101 @@ function quietHours(back) {
   page.append(node('strong',range?range.start+' – '+range.end:'Сейчас выключены'),
     node('p','Учебные уведомления в личке придут сразу, но без звука. Это касается и срочных замен, и напоминаний о выходе.'),
     node('small','Каждый день по времени группы · '+(group.timeZone||'UTC')),form)
+}
+
+function undoCompleted(container,t,refresh) {
+  container.querySelector('.task-revert')?.remove()
+  const revert=action('Отменить выполнение · '+t.title,async()=>{
+    revert.disabled=true
+    try {
+      await savePersonal(t.type==='homework'?'homework_done':'task_done',{id:t.id,done:false})
+      if(revert.isConnected) {revert.remove();refresh()}
+    } catch {revert.disabled=false}
+  })
+  revert.className='task-revert'
+  container.prepend(revert)
+}
+
+function prepareTomorrow(back=mainMenu) {
+  const page=workScreen('Собраться на завтра',back)
+  const here=()=>prepareTomorrow(back)
+  const panel=node('section','')
+  panel.className='prep-list'
+  page.append(panel)
+  function paint() {
+    const {lessons,tasks,events,notes,date,depart}=tomorrowPlan({...group,news:visibleBoardNews()},group.personal,group.subgroup)
+    const head=node('section','')
+    head.className='day-overview'
+    head.append(node('small',dateLabel(date)),node('h3',lessons.length?'Первая пара в '+lessons[0].time:'Пар в расписании нет'))
+    if(lessons.length) head.append(action(depart?'Выход '+(depart.date===date?'завтра':'сегодня')+' в '+depart.time+'  ›':'Рассчитать время выхода  ›',()=>travelSettings(here,true)))
+    panel.replaceChildren(head,node('h3','Подготовить · '+tasks.length))
+    if(!tasks.length) panel.append(node('small','На завтра открытых задач нет.'))
+    for(const t of tasks) {
+      const row=node('div','')
+      row.className='prep-task'
+      const info=action('',()=>openPlanner(here,{title:t.title}))
+      info.append(node('strong',(t.time?t.time+' · ':'')+t.title))
+      if(t.note) info.append(node('small',t.note))
+      const done=action('✓',async()=>{
+        done.disabled=true
+        try {
+          await savePersonal(t.type==='homework'?'homework_done':'task_done',{id:t.id,done:true})
+          if(panel.isConnected) {paint();undoCompleted(panel,t,paint)}
+        } catch {done.disabled=false}
+      })
+      done.setAttribute('aria-label','Выполнено · '+t.title)
+      row.append(info,done)
+      panel.append(row)
+    }
+    const items=[...lessons,...events].sort((a,b)=>a.time.localeCompare(b.time))
+    if(items.length) panel.append(node('h3','Расписание · '+items.length))
+    for(const item of items) {
+      const button=action('',()=>itemDetails(item,linkedNews(item),group.canEdit,group.manager,here))
+      button.append(node('small',[period(item),item.room].filter(Boolean).join(' · ')),node('strong',item.title+'  ›'))
+      if(item.description) button.append(node('small',item.description))
+      panel.append(button)
+    }
+    if(notes.length) panel.append(node('h3','Мои записи по предметам'))
+    for(const n of notes) {
+      const button=action('',()=>subjectNotes(here,n.subject))
+      button.append(node('strong',n.subject+'  ›'),node('small',n.note))
+      panel.append(button)
+    }
+    panel.append(action('Мои задачи',()=>openPlanner(here)))
+  }
+  paint()
+}
+
+function breakPlan(back) {
+  const {pause,focus,suggestions}=myPlan()
+  if(!pause) {back();notice('Перерыв закончился');return}
+  const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3))
+  const page=workScreen('Что успеть',back)
+  const here=()=>breakPlan(back)
+  const panel=node('section','')
+  panel.className='prep-list'
+  const head=node('section','')
+  head.className='day-overview'
+  const counter=node('h3','')
+  panel.classList.add('break-plan')
+  panel.tick=()=>{
+    const now=myPlan()
+    if(!now.pause || now.pause.end!==pause.end) {back();return}
+    const left=minutes(pause.end)-minutes(now.time)
+    counter.textContent='Осталось '+[left>=60?Math.floor(left/60)+' ч':'',left%60?left%60+' мин':''].filter(Boolean).join(' ')
+  }
+  panel.tick()
+  head.append(node('small',pause.title+' до '+pause.end),counter)
+  if(focus) head.append(action([focus.time,focus.title,focus.room].filter(Boolean).join(' · ')+'  ›',()=>itemDetails(focus,linkedNews(focus),group.canEdit,group.manager,here)))
+  panel.append(head)
+  if(focus) panel.append(action('Открыть записи · '+focus.title,()=>subjectNotes(here,focus.title)))
+  if(suggestions.length) panel.append(node('h3','Ближайшие задачи'))
+  else panel.append(node('p','Срочных дел нет. Можно передохнуть.'))
+  for(const t of suggestions.slice(0,3)) {
+    const button=action('',()=>openPlanner(here,{title:t.title}))
+    button.append(node('strong',t.title+'  ›'),node('small',t.date==='9999-12-31'?'Без срока':dateLabel(t.date)+(t.type==='homework'?' · '+t.time:'')))
+    panel.append(button)
+  }
+  panel.append(action('Добавить задачу',()=>openPlanner(here,{create:true})))
+  page.append(panel)
 }
