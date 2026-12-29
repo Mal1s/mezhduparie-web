@@ -1657,3 +1657,24 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 
 #content .day-shortcuts button[hidden]{display:none}
 #content .day-shortcuts:has(button[hidden]) button:last-child{grid-column:span 2}
+
+.move-picker,.student-preview,.copy-select{display:grid;min-width:0;gap:8px}
+#content .move-picker label{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border);border-radius:14px;cursor:pointer}
+.move-picker label:has(:checked){background:var(--accent-soft);color:var(--accent-strong)}
+.move-picker label:has(:disabled){opacity:.7;cursor:default}
+.move-picker small,.move-picker strong{display:block;overflow-wrap:anywhere}
+.move-picker input{flex-shrink:0}
+.shift-options{display:flex;gap:5px;flex-wrap:wrap}
+#content .shift-options button{flex:1 0 auto;min-height:44px;width:auto;padding:7px}
+#content .shift-options [aria-pressed=true]{background:var(--accent-soft);color:var(--accent-strong);border-color:var(--accent)}
+.student-preview details{padding:10px 12px;min-width:0;background:var(--accent-soft);border-radius:14px;color:var(--accent-strong)}
+.student-preview summary{cursor:pointer;line-height:24px;padding:8px 0;font-weight:700}
+.student-preview p{white-space:pre-line;overflow-wrap:anywhere;font-size:.94rem;line-height:1.55}
+.student-preview>p{padding:12px;border-radius:12px;background:var(--warning-bg)}
+.copy-select{grid-template-columns:1fr 1fr;align-items:center}
+.copy-select select{grid-column:1/-1}
+#content .journal-tally{display:block;color:var(--accent-strong);background:var(--accent-soft);padding:12px;border-radius:12px;line-height:1.6;font-weight:650}
+
+.move-picker input[type=checkbox]{width:21px;height:21px;accent-color:var(--accent)}
+#content .student-preview p{margin-block:10px}
+#content .student-preview small{display:block}

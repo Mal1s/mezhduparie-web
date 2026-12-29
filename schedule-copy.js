@@ -73,3 +73,35 @@ export function restoreScheduleCopy(data,id,now=Date.now()) {
   data.copyBatch ??= trash.batch
   delete data.copyTrash
 }
+
+const resourceKey=value=>String(value || '').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/\s+/g,' ').trim()
+export function lessonClashes(items,entry) {
+  if(entry.kind!=='lesson' || entry.cancelled) return []
+  const result=[]
+  for(const other of items) {
+    if(other===entry || (entry.id && other.id===entry.id) || other.date!==entry.date ||
+       other.kind!=='lesson' || other.cancelled || !(entry.time===other.time ||
+       (entry.time<other.time?entry.endTime>other.time:other.endTime>entry.time))) continue
+    const time=!entry.subgroup || !other.subgroup || other.subgroup===entry.subgroup
+    const room=resourceKey(entry.room).replace(/^(аудитория|ауд)\.?\s*/,'')
+    const reasons=[]
+    if(time) reasons.push('время')
+    if(room && room===resourceKey(other.room).replace(/^(аудитория|ауд)\.?\s*/,'')) reasons.push('аудитория')
+    if(resourceKey(entry.teacher) && resourceKey(entry.teacher)===resourceKey(other.teacher)) reasons.push('преподаватель')
+    if(reasons.length) result.push({time,other,text:other.time+' · '+other.title+' — '+reasons.join(', ')})
+  }
+  return result
+}
+
+export function changeText(code,lines) {
+  let text='Изменения расписания · '+code
+  for(const [index,line] of lines.entries()) {
+    if(text.length+line.length>3600) return text+'\n\nЕщё изменений: '+(lines.length-index)+'. Полный список в расписании.'
+    text+='\n\n'+line
+  }
+  return text
+}
+
+export const describe=item=>[item.title,item.date?.split('-').reverse().join('.'),
+  item.time && [item.time,item.endTime].filter(Boolean).join('–'),
+  item.cancelled?'Отменена':item.room,item.cancelled?'':item.teacher].filter(Boolean).join(' · ')

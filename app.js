@@ -15,13 +15,13 @@ import {openScheduleImport} from './import-ui.js?v=74'
 import {showStudy} from './study-ui.js?v=68'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
-import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=74'
+import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=78'
 import {showLeaderMail} from './leader-mail-ui.js?v=55'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp,lessonTiming} from './next-up.js?v=57'
-import {hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
-  restoreScheduleCopy,undoScheduleCopy} from './schedule-copy.js?v=35'
+import {describe,changeText,lessonClashes,hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
+  restoreScheduleCopy,undoScheduleCopy} from './schedule-copy.js?v=78'
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=54'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
 import {recordEdit,historyFor,receiptAction} from './receipts.js'
@@ -753,7 +753,9 @@ function quickLessonChange(item,back,onSaved=openScheduleItem) {
     form.querySelector('[data-hint]').textContent=isDemo?'В демо сообщение не отправляется.':
       next && (previous.date!==next.date || previous.time!==next.time || previous.endTime!==next.endTime || next.cancelled)?
         'Если на эту пару открыт опрос, он закроется. Домашнее задание останется у пары.':''
-    save.disabled=!next
+    const clashes=next?lessonClashes(group.items,next):[]
+    status.textContent=clashes.length?'Проверь совпадения · '+clashes.map(c=>c.text).join(' · '):''
+    save.disabled=!next || clashes.some(c=>c.time)
   }
   form.oninput=()=>{
     status.textContent=''
@@ -1757,7 +1759,7 @@ function scheduleWork(back=workspacePanel) {
   if (group.items.some(item=>item.date>=weekStart && item.date<=offset(weekStart,6) && item.kind==='lesson' && !item.cancelled))
     tasks.push(['Копировать пары','Повторить пары с сохранением оригинала',()=>openScheduleCopy(!hasDay,here)])
   if (group.manager) {
-    tasks.unshift(['Перенести день','Все пары на свободную дату',()=>dayEditor('move',here)],
+    tasks.unshift(['Перенести пары','Выбрать занятия, дату и сдвиг времени',()=>dayEditor('move',here)],
       ['Сократить пары','Изменить время окончания за день',()=>dayEditor('shorten',here)])
     if(group.dayUndo?.length) tasks.unshift(['Отменить изменение дня','Проверить и вернуть прежние дату и время',()=>undoDayEditor(here)])
     tasks.push(['Заменить сразу у нескольких пар','Аудитория или преподаватель на выбранный день',()=>bulkLessonEdit(here)])
@@ -1884,7 +1886,7 @@ function shortcuts() {
     ['profile','Профиль',back=>openProfile(back),'настройки']
   ]
   if(group.canEdit) links.unshift(['work','Рабочий стол',back=>workspacePanel(back),'расписание импорт файлы'])
-  if(group.manager) links.unshift(['daily','Пульт дня',back=>openDaily(back),'заявки письма'],['post','Объявление',back=>newsEditor(null,back),'создать публикацию'])
+  if(group.manager) links.unshift(['move','Перенести пары',back=>dayEditor('move',back),'сдвиг расписание замена перенос'],['daily','Пульт дня',back=>openDaily(back),'заявки письма'],['post','Объявление',back=>newsEditor(null,back),'создать публикацию'])
   if(group.canEdit) links.push(['import','Импорт расписания',back=>scheduleImport(back),'файл фото таблица pdf'])
   if(group.owner) links.push(['bells','Пары, обед и окна',back=>scheduleSettings(back),'настройки звонки перерыв подгруппы'])
   if(canReviewApplications()) links.push(['applications','Заявки на вступление',back=>applicationInbox(back),'принять отклонить'])
@@ -1944,7 +1946,7 @@ function mainMenu() {
   search.className='primary'
   quick.append(search,action('Быстрые действия',()=>accessMenu(mainMenu,true)))
   content.append(quick)
-  const updates=action(preference(accountKey()+':release')==='77'?'Что нового':'Что нового · 77',()=>releaseCenter(mainMenu))
+  const updates=action(preference(accountKey()+':release')==='78'?'Что нового':'Что нового · 78',()=>releaseCenter(mainMenu))
   updates.className='release-entry'
   content.append(updates)
   const study=node('div','')
@@ -3009,6 +3011,34 @@ function openScheduleCopy(week,back,source) {
     }
     const saveStatus=node('small','')
     saveStatus.setAttribute('role','status')
+    const pick=node('select','')
+    pick.setAttribute('aria-label','Выбор предмета для копирования')
+    pick.add(new Option('Все предметы',''))
+    for(const name of new Set(choices.map(c=>c.copy.title))) pick.add(new Option(name,name))
+    const selection=node('section','')
+    selection.className='copy-select'
+    const count=node('strong','')
+    const toggle=action('Снять выбор',()=>{
+      const fill=choices.some(c=>!c.box.checked)
+      choices.forEach(c=>c.box.checked=fill)
+      pick.value=''
+      sync()
+    })
+    selection.append(count,toggle,pick)
+    heading.after(selection)
+    function sync(){
+      const chosen=choices.filter(c=>c.box.checked)
+      count.textContent='Выбрано · '+chosen.length+' из '+choices.length
+      toggle.textContent=choices.length===chosen.length?'Снять выбор':'Выбрать все'
+      save.disabled=!chosen.length || chosen.length>copyLimits[command]
+      const now=chosen.map(c=>c.copy)
+      const warnings=new Set()
+      for(const row of now) for(const problem of lessonClashes([...group.items,...now],row))
+        warnings.add(row.title+' и '+problem.text)
+      saveStatus.textContent=warnings.size?'Проверь совпадения · '+[...warnings].join(' · '):''
+    }
+    pick.onchange=()=>{choices.forEach(c=>c.box.checked=!pick.value || c.copy.title===pick.value);sync()}
+    for(const c of choices) c.box.onchange=sync
     const save=action('Скопировать выбранные пары',async()=>{
       const chosen=choices.filter(choice=>choice.box.checked)
       if (!chosen.length || chosen.length>copyLimits[command]) {
@@ -3016,7 +3046,7 @@ function openScheduleCopy(week,back,source) {
         return
       }
       saveStatus.textContent=''
-      const controls=[save,target,review,...modes.children,...choices.map(choice=>choice.box)]
+      const controls=[save,target,review,pick,toggle,...modes.children,...choices.map(choice=>choice.box)]
       controls.forEach(control=>control.disabled=true)
       try {
         if (demo) {
@@ -3037,7 +3067,8 @@ function openScheduleCopy(week,back,source) {
       finally {controls.forEach(control=>control.disabled=false)}
     })
     save.className='primary'
-    preview.append(save,saveStatus)
+    preview.append(saveStatus,save)
+    sync()
   }
 }
 function bulkLessonEdit(back) {
@@ -3052,6 +3083,8 @@ function bulkLessonEdit(back) {
   if(candidates.some(i=>i.date===selected)) f.date.value=selected
   if(demo) f.notify.closest('label').hidden=true
   let entries=[],rows=[]
+  const audience=node('section','')
+  list.after(audience)
   const preview=()=>{
     rows=[]
     for(const {item,box,hint} of entries) {
@@ -3059,6 +3092,17 @@ function bulkLessonEdit(back) {
       box.disabled=!!next && item[field]===next
       hint.textContent=(item[field] || 'Не указано')+(box.disabled?' · без изменений':box.checked && next?' → '+next:'')
       if(box.checked && !box.disabled && next) rows.push({targetId:item.id,title:item.title,date:item.date,time:item.time,endTime:item.endTime,subgroup:item.subgroup,room:item.room,teacher:item.teacher,[field]:next})
+    }
+    audience.replaceChildren()
+    if(rows.length) {
+      const pairs=rows.map(r=>{
+        const item=candidates.find(i=>i.id===r.targetId)
+        return [item,{...item,...r}]
+      })
+      const changed=new Map(pairs.map(([a,b])=>[a.id,b]))
+      const items=group.items.map(i=>changed.get(i.id)||i)
+      const warnings=pairs.flatMap(([,i])=>lessonClashes(items,i).map(c=>i.title+' и '+c.text))
+      audience.append(studentChanges(pairs,warnings))
     }
     const checked=entries.every(r=>r.box.checked || r.box.disabled)
     all.textContent=checked?'Снять выбор':'Выбрать все пары дня'
@@ -3269,7 +3313,7 @@ setInterval(refreshVisible,30000)
 
 function dayEditor(mode,back) {
   const move=mode==='move'
-  const page=show(move?'Перенести день':'Сократить пары',back)
+  const page=workScreen(move?'Перенести пары':'Сократить пары',back)
   const version=group.version
   const days=[...new Set(group.items.filter(i=>i.kind==='lesson' && !i.cancelled && i.date>=today).map(i=>i.date))].sort()
   if(!days.length) {page.append(node('p','Впереди пока нет пар. Сначала добавь расписание.'));return}
@@ -3285,7 +3329,56 @@ function dayEditor(mode,back) {
   const explanation=node('small','')
   for(const date of days) from.add(new Option(date.split('-').reverse().join('.')+(datesOn(group,date).some(h=>h.off)?' · выходной':''),date))
   if(days.includes(selected)) from.value=selected
-  if(move) value.min=today
+  const picker=node('section','')
+  picker.className='move-picker'
+  const shiftBy=node('input','')
+  shiftBy.type='number'
+  shiftBy.min='-720'
+  shiftBy.max='720'
+  shiftBy.value='0'
+  const shiftLabel=node('label','Сдвиг в минутах')
+  shiftLabel.append(shiftBy)
+  const presets=node('div','')
+  presets.className='shift-options'
+  for(const n of [-30,-15,0,15,30]) {
+    const b=action(n===0?'Без сдвига':(n>0?'+':'')+n,()=>{shiftBy.value=n;update()})
+    b.value=n
+    presets.append(b)
+  }
+  let choices=[]
+  const selectLessons=()=>{
+    picker.replaceChildren()
+    const stamp=localStamp(group.timeZone)
+    const all=action('Выбрать все',()=>{
+      const check=choices.some(b=>!b.checked)
+      choices.forEach(b=>b.checked=check)
+      update()
+    })
+    all.className='select-lessons'
+    picker.append(all)
+    let started=0
+    choices=[]
+    for(const item of group.items.filter(i=>i.kind==='lesson' && !i.cancelled && i.date===from.value).sort((a,b)=>a.time.localeCompare(b.time))) {
+      const row=node('label',''),box=node('input',''),words=node('span','')
+      box.type='checkbox'
+      box.value=item.id
+      if(item.date+' '+item.time<=stamp) {started++;continue}
+      choices.push(box)
+      box.checked=true
+      words.append(node('strong',item.title),node('small',[period(item),item.subgroup,item.room].filter(Boolean).join(' · ')))
+      row.append(box,words)
+      picker.append(row)
+    }
+    if(started) picker.append(node('small','Уже начались и не переносятся · '+started))
+    all.disabled=!choices.length
+  }
+  if(move) {
+    value.min=today
+    value.value=from.value
+    selectLessons()
+    from.onchange=()=>{value.value=from.value;selectLessons();update()}
+    picker.onchange=shiftBy.oninput=()=>update()
+  }
   const preview=node('div','')
   preview.className='day-preview'
   preview.setAttribute('aria-live','polite')
@@ -3296,6 +3389,8 @@ function dayEditor(mode,back) {
     if(!plan || apply.disabled) return
     const target=move?plan.to:plan.from
     apply.disabled=from.disabled=value.disabled=true
+    const locking=[fields,picker,presets,shiftLabel,compact,alerts]
+    locking.forEach(e=>e.inert=true)
     const label=apply.textContent
     apply.textContent='Сохраняем…'
     try {
@@ -3303,42 +3398,51 @@ function dayEditor(mode,back) {
         const result=changeDay(group,plan)
         group.dayUndo=dayBackup(result)
         group.items=result.items
-        for(const [item] of result.rows) if(group.demoAttendance?.[item.id]) delete group.demoAttendance[item.id]
+        recordDemoMoves(result)
+        for(const [item,next] of result.rows) if(group.demoAttendance?.[item.id] && (item.date!==next.date || item.time!==next.time)) group.demoAttendance[item.id].open=false
       } else group=await request('change_day',{...plan,notify:alerts.firstChild.checked},version)
       selected=target
       view='schedule'
       el('modal').close()
       render()
-      notice(move?'Пары перенесены на '+dateLabel(target):'Время пар обновлено')
+      notice(deliveryStatus(move?'Пары перенесены на '+dateLabel(target):'Время пар обновлено',demo?null:group.delivery))
     } catch(error) {
       notice(error.message)
       apply.disabled=from.disabled=value.disabled=false
       apply.textContent=label
-    }
+    } finally {locking.forEach(e=>e.inert=false)}
   })
   apply.className='primary'
-  page.append(node('p',move?'Все пары и подгруппы перейдут на свободную дату. Время останется прежним.':'Укажи, на сколько минут сократить каждую пару.'),fields,...(move?[]:[compact,explanation]),preview,
+  page.append(node('p',move?'Выбери пары одного дня. Можно оставить дату и сдвинуть только время.':'Укажи, на сколько минут сократить каждую пару.'),fields,...(move?[picker,shiftLabel,presets]:[compact,explanation]),preview,
     node('small','Отменить можно только последнее изменение дня до начала занятий.'),
-    node('small','События и сроки сдачи останутся на месте. Открытые опросы этих пар закроются.'),
+    node('small','События и сроки сдачи останутся на месте. При смене даты или начала пары опрос закроется.'),
     demo?node('small','Демо · Сообщения не отправляются'):alerts,apply)
   let plan
   function update(){
     apply.disabled=true
     preview.replaceChildren()
     plan=null
-    if(move && !value.value) {preview.append(node('p','Выбери новую дату для предпросмотра.'));return}
+    if(move) {
+      const count=choices.filter(b=>b.checked).length
+      picker.firstChild.textContent=!choices.length?'Все пары уже начались':count===choices.length?'Снять выбор · '+count:'Выбрать все · '+choices.length
+      for(const b of presets.children) b.setAttribute('aria-pressed',String(b.value===shiftBy.value))
+      if(!count) {preview.append(node('p','Выбери предстоящие пары.'));return}
+      if(!shiftBy.value || !shiftBy.checkValidity()) {preview.append(node('p','Укажи целое число от −720 до 720.'));return}
+    }
+    if(move && (!value.value || value.value===from.value && Number(shiftBy.value)===0)) {preview.append(node('p','Выбери другую дату или сдвиг времени.'));return}
     const shift=!move && compact.firstChild.checked
     explanation.textContent=shift?'Первая пара начнётся как обычно. Остальные начнутся раньше.':'Начало пар останется прежним. Перемены станут длиннее.'
-    const input={mode,compact:shift,from:from.value,...(move?{to:value.value}:{minutes:Number(value.value)})}
+    const input={mode,compact:shift,from:from.value,...(move?{to:value.value,ids:choices.filter(b=>b.checked).map(b=>b.value),delta:Number(shiftBy.value)}:{minutes:Number(value.value)})}
     try {
-      const {rows}=changeDay(group,input)
+      const {rows,warnings}=changeDay(group,input)
       preview.append(node('strong','Пар в расписании · '+rows.length))
       for(const [before,after] of rows){
         const line=node('div','')
         line.append(node('span',[before.title,before.subgroup].filter(Boolean).join(' · ')),
-          node('b',move?[before.time,before.endTime].filter(Boolean).join('–'):before.time+'–'+before.endTime+' → '+(shift?after.time+'–':'')+after.endTime))
+          node('b',period(before)+' → '+(move && before.date!==after.date?dateLabel(after.date)+' · ':'')+period(after)))
         preview.append(line)
       }
+      preview.append(studentChanges(rows,warnings))
       plan=input
       apply.disabled=false
     } catch(error) {preview.append(node('p',error.message))}
@@ -3347,6 +3451,11 @@ function dayEditor(mode,back) {
   update()
 }
 
+function recordDemoMoves(result) {
+  const history=demoHistoryData()
+  for(const [a,b] of result.rows) recordEdit(history,a,b,group.uid)
+  group.receipts=history.receipts
+}
 function undoDayEditor(back){
   const page=show('Отменить изменение дня',back)
   const version=group.version
@@ -3370,9 +3479,11 @@ function undoDayEditor(back){
     apply.textContent='Возвращаем…'
     try {
       if(demo){
-        group.items=restoreDay(group).items
+        const restored=restoreDay(group)
+        group.items=restored.items
+        recordDemoMoves(restored)
         delete group.dayUndo
-        for(const [item] of result.rows) if(group.demoAttendance) delete group.demoAttendance[item.id]
+        for(const [item,next] of result.rows) if(group.demoAttendance?.[item.id] && (item.date!==next.date || item.time!==next.time)) group.demoAttendance[item.id].open=false
       } else group=await request('undo_day',{notify:alerts.firstChild.checked},version)
       selected=target
       view='schedule'
@@ -3382,7 +3493,7 @@ function undoDayEditor(back){
     } catch(error){notice(error.message);apply.disabled=false;apply.textContent='Вернуть расписание'}
   })
   apply.className='primary'
-  page.append(node('p','Вернутся только дата и время. Открытые опросы этих пар закроются.'),preview)
+  page.append(node('p','Вернутся только дата и время. Закрытые опросы не откроются заново.'),preview,studentChanges(result.rows))
   if(blocked(group,result.rows[0][1])) page.append(node('strong','На исходную дату назначен выходной. Пары останутся скрытыми.'))
   if(!demo) page.append(alerts)
   page.append(apply)
@@ -3886,8 +3997,10 @@ function layoutSettings(back) {
 }
 function releaseCenter(back) {
   const page=workScreen('Что нового',back)
-  preference(accountKey()+':release','77')
+  preference(accountKey()+':release','78')
   const here=()=>releaseCenter(back)
+  page.append(node('h3','78 · Переносы и замены'),node('p','Теперь можно перенести часть учебного дня. В уведомлении видны старые и новые время и дата.'))
+  if(group.manager) page.append(action('Перенести пары',()=>dayEditor('move',here)))
   page.append(node('h3','77 · Помощник дня'),node('p','На завтра собраны пары, записи и сроки. Порядок быстрых кнопок и вид главной теперь доступны на других устройствах.'),
     action('Собраться на завтра',()=>prepareTomorrow(here)),node('h3','76 · Настрой под себя'),node('p','Меняй порядок трёх любимых кнопок. В поиске появились недавние разделы и личные заметки.'),
     action('Расставить кнопки',()=>accessMenu(here,true)),action('Выбрать вид расписания',()=>layoutSettings(here)),
@@ -4047,4 +4160,34 @@ function breakPlan(back) {
   }
   panel.append(action('Добавить задачу',()=>openPlanner(here,{create:true})))
   page.append(panel)
+}
+
+function studentChanges(rows,warnings=[]) {
+  const box=node('section','')
+  box.className='student-preview'
+  for(const text of new Set(warnings)) box.append(node('p','Проверь совпадение · '+text))
+  const details=node('details','')
+  details.append(node('summary','Как увидит студент'))
+  const groups=[...new Set(rows.map(([,i])=>i.subgroup).filter(Boolean))]
+  const select=node('select','')
+  select.setAttribute('aria-label','Подгруппа для просмотра')
+  for(const name of groups) select.add(new Option(name,name))
+  if(groups.length && rows.some(([,i])=>!i.subgroup)) select.add(new Option('Без подгруппы',''))
+  if(select.length>1) details.append(select)
+  const text=node('p','')
+  select.onchange=()=>{
+    const lines=[]
+    for(const [a,b] of rows) {
+      if(b.subgroup && b.subgroup!==select.value) continue
+      const before=!blocked(group,a),after=!blocked(group,b)
+      if(before && after) lines.push('Было · '+describe(a)+'\nТеперь · '+describe(b))
+      else if(before) lines.push('Убрана из твоего расписания · '+describe(a))
+      else if(after) lines.push('Добавлена в твоё расписание · '+describe(b))
+    }
+    text.textContent=lines.length?changeText(group.code,lines):'Нет видимых изменений'
+  }
+  select.onchange()
+  details.append(text,node('small',demo?'Пример сообщения. В демо рассылка отключена.':'Личное сообщение получат подписчики, если включить уведомление перед сохранением.'))
+  box.append(details)
+  return box
 }

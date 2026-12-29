@@ -750,14 +750,28 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           sync()
         })
         multi.append(summary,picker,mark,apply)
+        const tally=node('small','')
+        tally.className='journal-tally'
+        tally.setAttribute('role','status')
+        const exceptions=action('Отметить пропуски',()=>{
+          for(const entry of entries) if(entry.box.checked && !entry.status) assign(entry,'absent')
+          for(const entry of entries) entry.box.checked=false
+          multi.open=false
+          sync()
+        })
+        multi.append(exceptions)
         bulk.append(fill,fromPoll,undo)
         function sync() {
           const selected=entries.filter(e=>e.box.checked).length
           apply.disabled=!selected
           apply.textContent=selected?'В черновик · '+selected:'Выбери студентов'
           const missing=entries.filter(entry=>!entry.status).length
+          const skipped=entries.filter(e=>e.box.checked && !e.status).length
+          exceptions.hidden=!skipped
+          exceptions.textContent='Пропуск без замены отметок · '+skipped
+          tally.textContent='Отмечено '+(entries.length-missing)+' из '+entries.length+' · Пропуски '+entries.filter(e=>e.status==='absent' || e.status==='excused').length+' · Опоздания '+entries.filter(e=>e.status==='late').length
           fill.disabled=!missing || !!search.value.trim()
-          fill.textContent=search.value.trim()?'Очисти поиск для общей отметки':missing?'Остальные на паре · '+missing:'Все отмечены'
+          fill.textContent=search.value.trim()?'Очисти поиск для общей отметки':missing?(missing===entries.length?'Все на паре · ':'Остальные на паре · ')+missing:'Все отмечены'
           const candidates=entries.filter(e=>!e.status && e.suggestion).length
           fromPoll.hidden=!entries.some(e=>e.suggestion)
           fromPoll.disabled=!candidates || !!search.value.trim()
@@ -815,7 +829,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           empty.hidden=!!list.querySelector('section:not([hidden])')
         }
         if (!focusId) {
-          page.append(search,bulk)
+          page.append(tally,search,bulk)
           if(entries.length>1) page.append(multi)
           if (!fromPoll.hidden) page.append(node('small','Опрос заполнит только пустые строки. Проверь явку и исправь исключения до сохранения.'))
         }

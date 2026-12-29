@@ -1,3 +1,4 @@
+import {lessonClashes} from './schedule-copy.js'
 const day=86400000
 export const shiftDate=(date,n)=>new Date(Date.parse(date)+n*day).toISOString().slice(0,10)
 export const spanDays=(from,to)=>1+(Date.parse(to)-Date.parse(from))/day
@@ -60,19 +61,24 @@ export function countdown(r,today) {
   return days===1?'Завтра':'Через '+days+' дн.'
 }
 
-export function changeDay(data,{mode,from,to,minutes,compact=false},now=new Date()) {
+export function changeDay(data,{mode,from,to,minutes,compact=false,ids,delta=0},now=new Date()) {
   const fail=text=>{throw new RangeError(text)}
   const local=new Intl.DateTimeFormat('sv-SE',{timeZone:data.timeZone || 'UTC',dateStyle:'short',timeStyle:'short',hourCycle:'h23'}).format(now).replace(',','')
   const move=mode==='move'
   if(!move && mode!=='shorten') fail('Выбери действие')
   if(!valid(from) || from<local.slice(0,10)) fail('Выбери сегодня или будущую дату')
   const active=i=>i.kind==='lesson' && !i.cancelled
-  const rows=data.items.filter(i=>active(i) && i.date===from)
+  const partial=ids!==undefined
+  if(partial && (!move || !Array.isArray(ids) || !ids.length || ids.length>32 || new Set(ids).size!==ids.length || ids.some(id=>typeof id!=='string')))
+    fail('Выбери от 1 до 32 разных пар')
+  if(!Number.isInteger(delta) || Math.abs(delta)>720 || (!partial && delta)) fail('Проверь сдвиг времени')
+  const rows=data.items.filter(i=>active(i) && i.date===from && (!partial || ids.includes(i.id)))
+  if(partial && rows.length!==ids.length) fail('Список пар изменился. Обнови расписание')
   if(!rows.length) fail('На эту дату нет пар')
   if(move) {
-    if(!valid(to) || to===from || to<local.slice(0,10)) fail('Выбери другую дату, начиная с сегодняшнего дня')
+    if(!valid(to) || (to===from && !delta) || to<local.slice(0,10)) fail('Выбери другую дату, начиная с сегодняшнего дня')
     if(blocked(data,{date:to,kind:'lesson'})) fail('В этот день группа отдыхает. Выбери учебный день')
-    if(data.items.some(i=>active(i) && i.date===to)) fail('На эту дату уже назначены пары. Выбери свободный день')
+    if(!partial && data.items.some(i=>active(i) && i.date===to)) fail('На эту дату уже назначены пары. Выбери свободный день')
   } else {
     if(blocked(data,rows[0])) fail('В этот день группа отдыхает')
     if(!Number.isInteger(minutes) || minutes<1 || minutes>120) fail('Укажи от 1 до 120 минут')
@@ -89,9 +95,15 @@ export function changeDay(data,{mode,from,to,minutes,compact=false},now=new Date
   }
   for(const i of rows) {
     if(!Number.isFinite(clock(i.time))) fail('Укажи начало пары «'+i.title+'»')
-    if(from+' '+i.time<=local || move && to+' '+i.time<=local) fail('Часть занятий уже началась. Измени оставшиеся пары по отдельности')
+    if(from+' '+i.time<=local || move && !delta && to+' '+i.time<=local) fail('Часть занятий уже началась. Измени оставшиеся пары по отдельности')
     if(data.attendance?.[i.id]?.facts && Object.keys(data.attendance[i.id].facts).length) fail('В журнале уже есть отметки. Проверь пару «'+i.title+'»')
-    if(move) changes.set(i,{...i,date:to})
+    if(move && delta) {
+      const start=clock(i.time)+delta,end=clock(i.endTime)+delta
+      if(!Number.isFinite(end) || start<0 || end>=1440 || end<=start) fail('Проверь время пары «'+i.title+'». Пара должна закончиться в тот же день')
+      const format=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
+      if(to+' '+format(start)<=local) fail('Новое время уже прошло')
+      changes.set(i,{...i,date:to,time:format(start),endTime:format(end)})
+    } else if(move) changes.set(i,{...i,date:to})
     else {
       const end=clock(i.endTime)-minutes
       if(!Number.isFinite(end) || end<=clock(i.time)) fail('Проверь окончание пары «'+i.title+'» или уменьши сокращение')
@@ -101,7 +113,16 @@ export function changeDay(data,{mode,from,to,minutes,compact=false},now=new Date
       changes.set(i,{...i,time:fmt(clock(i.time)-shift),endTime:fmt(end-shift)})
     }
   }
-  return {items:data.items.map(i=>changes.get(i) || i),rows:rows.sort((a,b)=>a.time.localeCompare(b.time)).map(i=>[i,changes.get(i)])}
+  const items=data.items.map(i=>changes.get(i) || i)
+  const warnings=new Set()
+  for(const entry of changes.values()) {
+    if(entry.date+' '+entry.time<=local) fail('Новое время уже прошло')
+    if(partial) for(const clash of lessonClashes(items,entry)) {
+      if(clash.time) fail('Пересечение «'+entry.title+'» с парой '+clash.text)
+      warnings.add(entry.title+' и '+clash.text)
+    }
+  }
+  return {partial,warnings:[...warnings],items,rows:rows.sort((a,b)=>a.time.localeCompare(b.time)).map(i=>[i,changes.get(i)])}
 }
 
 export function greeting(data,date) {
@@ -143,7 +164,7 @@ export function periodLabel(r) {
 
 export function dayBackup(result) {
   return result.rows.map(([a,b])=>({id:a.id,date:a.date,time:a.time,endTime:a.endTime,
-    newDate:b.date,newTime:b.time,newEnd:b.endTime}))
+    newDate:b.date,newTime:b.time,newEnd:b.endTime,...(result.partial?{partial:true,subgroup:b.subgroup || ''}:{})}))
 }
 export function restoreDay(data,now=new Date()) {
   const saved=data.dayUndo
@@ -152,13 +173,17 @@ export function restoreDay(data,now=new Date()) {
   const changes=new Map()
   for(const r of saved){
     const i=data.items.find(item=>item.id===r.id)
-    if(i?.kind!=='lesson' || i.cancelled || i.date!==r.newDate || i.time!==r.newTime || i.endTime!==r.newEnd)
+    if(i?.kind!=='lesson' || i.cancelled || i.date!==r.newDate || i.time!==r.newTime || i.endTime!==r.newEnd || r.partial && (i.subgroup || '')!==r.subgroup)
       throw new RangeError('Расписание уже изменилось. Проверь пары вручную')
     if(i.date+' '+i.time<=local || r.date+' '+r.time<=local || Object.keys(data.attendance?.[i.id]?.facts || {}).length)
       throw new RangeError('Пары уже начались или в журнале есть отметки')
     changes.set(i,{...i,date:r.date,time:r.time,endTime:r.endTime})
   }
-  if(data.items.some(i=>i.kind==='lesson' && !i.cancelled && i.date===saved[0].date && !changes.has(i)))
+  if(saved[0].partial) {
+    const restored=data.items.map(i=>changes.get(i) || i)
+    for(const entry of changes.values()) if(lessonClashes(restored,entry).some(c=>c.time))
+      throw new RangeError('На исходное время добавили занятия. Отмена недоступна')
+  } else if(data.items.some(i=>i.kind==='lesson' && !i.cancelled && i.date===saved[0].date && !changes.has(i)))
     throw new RangeError('На исходную дату добавили занятия. Проверь их перед отменой')
   return {items:data.items.map(i=>changes.get(i) || i),rows:[...changes]}
 }
