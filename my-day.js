@@ -69,6 +69,13 @@ export function travelAlerts(data,now=new Date()) {
 }
 
 export function updateHelper(personal,body) {
+  if(body.action==='quiet_set') {
+    if(body.enabled===false) return {...personal,quiet:null}
+    const valid=t=>typeof t==='string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)
+    if(body.enabled!==true || !valid(body.start) || !valid(body.end) || body.start===body.end)
+      throw new RangeError('Укажи разное время начала и окончания')
+    return {...personal,quiet:{start:body.start,end:body.end}}
+  }
   if(body.action==='travel_set') {
     if(!Number.isInteger(body.minutes) || body.minutes<0 || body.minutes>240 || body.minutes%5) throw new RangeError('Укажи от 0 до 240 минут с шагом 5')
     return {...personal,travel:body.minutes}

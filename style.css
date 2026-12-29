@@ -1617,3 +1617,28 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 @media(hover:hover){#content .day-shortcuts button:hover{border-color:var(--accent)}}
 
 @media(max-width:600px){.demo-board .group-actions:has(#applicationsShortcut:not([hidden])) #examples{grid-column:1/-1}}
+
+/* Быстрые действия и настройки дня */
+#content .quick-results button[hidden],.access-history[hidden],.access-history:empty,.pinned-actions:empty{display:none}
+.pinned-actions>div{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,44px);align-items:center;gap:4px;padding-block:6px;border-bottom:1px solid var(--border)}
+.pinned-actions strong,.leader-next strong{overflow-wrap:anywhere}
+#content .pinned-actions button{height:44px;min-width:0;padding:0;font-size:1.25rem;background:var(--accent-soft);color:var(--accent-strong)}
+#content .pinned-actions button:disabled{opacity:.35}
+.access-history{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.access-history>div{display:flex;width:100%;align-items:center;justify-content:space-between}
+#content .access-history button,#content .release-entry,#content .quiet-form div button{min-height:44px;width:auto;padding:8px 12px;color:var(--accent-strong);background:var(--accent-soft)}
+#content .access-history div button{background:transparent;font-size:.84rem}
+.quiet-form{display:grid;gap:14px}
+.quiet-form>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.quiet-form input,.quiet-form label{display:block;width:100%;min-width:0}
+.quiet-form input{margin-top:6px;min-height:48px}
+#content .quiet-form div button{padding:6px;font-size:.86rem}
+.quiet-form[aria-busy]{opacity:.6}
+.leader-next{display:grid;gap:6px}
+.leader-next summary{padding:12px 0;cursor:pointer;color:var(--accent-strong)}
+#content .leader-next button{display:flex;align-items:center;justify-content:space-between;text-align:left;background:var(--accent-soft);color:var(--accent-strong);gap:10px;padding:12px 14px}
+.leader-next small{display:block;font-weight:500;margin-top:3px}
+.leader-next button>span:last-child{font-size:1.4rem}
+#items.dense-agenda{gap:5px}
+#items.dense-agenda .row{padding-block:8px;min-height:48px;margin-block:0}
+#items.dense-agenda .row small{margin-block:1px;line-height:1.25}
