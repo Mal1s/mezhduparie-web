@@ -1585,3 +1585,35 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #content .bulk-slots section label{display:grid;grid-template-columns:24px minmax(0,1fr);gap:4px 10px;padding:12px;border-bottom:1px solid var(--border);overflow-wrap:anywhere;cursor:pointer}
 #content .bulk-slots section label:has(:checked){background:var(--accent-soft)}
 #content .bulk-slots section input{grid-row:span 2;width:20px;height:20px;align-self:center;accent-color:#076653}
+
+.group-actions #myDay{flex:1 1 auto;min-height:44px;background:var(--accent-soft);color:var(--accent-strong);font-weight:750}
+.my-day{display:grid;gap:18px;min-width:0;width:100%;margin:auto;max-width:740px}
+#content .day-overview{display:grid;gap:12px;background:#084d43;color:#fffdee;border-radius:20px;padding:18px;overflow-wrap:anywhere}
+#content .day-overview>div:first-child{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:.86rem;color:#cfeee0}
+#content .day-overview h3{margin:0;color:inherit;font-size:1.28rem;line-height:1.25}
+.day-meter{display:flex;gap:5px}
+.day-meter span{background:#ffffff40;height:7px;flex:1;border-radius:8px}
+.day-meter span.complete{background:#d7f584}
+.day-meter span.running{background:#f9cd72}
+#content .day-overview button{display:grid;gap:4px;padding:13px;border-radius:13px;text-align:left;background:#ffffff16;border:1px solid #ffffff44;color:#fff;white-space:normal;overflow-wrap:anywhere}
+#content .day-overview small{color:#d6eee8}
+#content .day-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#content .day-shortcuts button:not([hidden]){display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;min-height:82px;padding:9px 3px;white-space:normal;line-height:1.2;font-size:.86rem;border-radius:15px;overflow-wrap:normal}
+#content .day-shortcuts svg{width:24px;height:24px;color:var(--accent)}
+#content .day-todo h3{margin:0 0 6px}
+#content .day-todo>div{display:grid;grid-template-columns:minmax(0,1fr) 46px;align-items:center;border-bottom:1px solid var(--border);gap:10px}
+#content .day-todo>div button:first-child{display:grid;gap:5px;text-align:left;overflow-wrap:anywhere;white-space:normal;padding:14px 0;background:none;color:inherit;border:0;box-shadow:none}
+#content .day-todo>div button:last-child{padding:0;min-height:46px;color:var(--accent-strong);background:var(--accent-soft);font-size:1.35rem}
+#content .travel-form div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#content .travel-form div button{min-height:44px;font-size:.85rem;padding:4px}
+#content .travel-form button[aria-pressed=true]{background:#076653;color:white}
+@media(min-width:740px){.my-day{grid-template-columns:1fr 1fr}.day-todo{grid-column:1/-1}}
+@media(max-width:350px){#content .day-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#content .day-shortcuts button.has-poll{background:var(--accent-soft);color:var(--accent-strong);border-color:var(--accent)}
+#content .day-shortcuts button:active{transform:translateY(1px)}
+#content .day-shortcuts button:focus-visible,#content .day-overview button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+#content .my-day button:disabled{opacity:.55}
+@media(hover:hover){#content .day-shortcuts button:hover{border-color:var(--accent)}}
+
+@media(max-width:600px){.demo-board .group-actions:has(#applicationsShortcut:not([hidden])) #examples{grid-column:1/-1}}

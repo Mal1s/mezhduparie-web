@@ -133,7 +133,8 @@ export function planner({initial,draft,show,node,action,group,save,back,news,dat
       page.append(remove)
     }
   }
-  here()
+  if(initial?.create) edit()
+  else here()
 }
 
 export async function dailyPanel({show,node,action,back,load,openLesson,applications,letters}) {

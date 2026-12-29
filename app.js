@@ -1,10 +1,11 @@
 import {monthScreen} from './month-ui.js?v=62'
 import {periodsOn,periodLabel} from './holidays.js'
+import {personalDay,updateHelper} from './my-day.js'
 import {dayRhythm,validateRhythm,noticeCurrent,localStamp} from './rhythm.js'
 import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=74'
 import {greeting,dayBackup,restoreDay,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
 import {quickAccess} from './quick-access.js?v=59'
-import {planner,dailyPanel} from './daily-ui.js?v=67'
+import {planner,dailyPanel} from './daily-ui.js?v=75'
 import {gradeProgress} from './grade-progress.js?v=54'
 import {examEvents} from './study-tools.js?v=68'
 import {saveSubject,subjectSettings,personalRule,actions,checkBands} from './subjects.js?v=54'
@@ -367,6 +368,7 @@ function render() {
     el(section+'Tab').setAttribute('aria-pressed',String(section===view))
   el('workspace').hidden=!editable
   el('daily').hidden=!group.manager
+  el('myDay').onclick=()=>openMyDay()
   el('planner').hidden=group.manager
   el('planner').onclick=()=>openPlanner()
   el('daily').onclick=()=>openDaily()
@@ -667,6 +669,12 @@ function itemDetails(item,linked,editable,canPublish,returnTo=()=>el('modal').cl
   content.append(node('p',dateLabel(item.date)+' · '+period(item)),
     node('small',[formats[item.format],item.room,item.teacher,item.subgroup,item.cancelled && 'Отменено'].filter(Boolean).join(' · ')))
   if (item.description) content.append(node('p',item.description))
+  if(item.kind==='lesson') {
+    const saved=group.personal.notes?.find(n=>n.subject===item.title)
+    const note=action(saved?'Моя заметка · изменить':'＋ Заметка к предмету',()=>subjectNotes(back,item.title))
+    if(saved) note.append(node('small',saved.note))
+    content.append(note)
+  }
   if (editable && item.kind==='lesson') {
     const quick=action(item.cancelled?'Восстановить пару':'Быстрая замена или отмена',()=>quickLessonChange(item,back))
     quick.className='primary'
@@ -1890,7 +1898,7 @@ function mainMenu() {
   content.append(quick)
   const study=node('div','')
   study.className='menu-links'
-  study.append(action('Моя неделя',()=>weekReview()),action('Предметы',()=>openStudy({catalog:true})),action('Оценки и архив',openStudy),action('Посещаемость',()=>openAttendance().list()),
+  study.append(action('Мой день',()=>openMyDay(mainMenu)),action('Моя неделя',()=>weekReview()),action('Предметы',()=>openStudy({catalog:true})),action('Оценки и архив',openStudy),action('Посещаемость',()=>openAttendance().list()),
     action('План занятий',openLessonPlan))
   if (group.owner) study.append(action('Учебные долги',openFollowups))
   const groupLinks=node('div','')
@@ -2010,6 +2018,7 @@ async function savePersonal(command,fields) {
   try {
     if (demo) {
       const personal=group.personal
+      if(command==='travel_set' || command==='subject_note') Object.assign(personal,updateHelper(personal,{...fields,action:command}))
       const task=personal.tasks.find(t=>t.id===fields.id)
       if (command==='task_add') personal.tasks.unshift({...fields,id:crypto.randomUUID(),done:false})
       if (command==='task_edit') Object.assign(task,fields)
@@ -3102,6 +3111,10 @@ async function start() {
         if (launchScreen==='holidays') holidaySettings(mainMenu)
         if (launchScreen==='daily' && group.manager) openDaily(mainMenu)
         if (launchScreen==='planner') openPlanner(mainMenu)
+        if (launchScreen==='myday') openMyDay()
+        if (launchScreen==='newTask') openPlanner(openMyDay,{create:true})
+        if (launchScreen==='myNotes') subjectNotes(openMyDay)
+        if (launchScreen==='travel') travelSettings(openMyDay)
         if (launchScreen==='workspace' && group.canEdit) workspacePanel(mainMenu)
         if (launchScreen==='import' && group.canEdit) scheduleImport(mainMenu)
         if (launchScreen==='journal' && group.manager) openAttendance(mainMenu).report({period:'month',roster:true})
@@ -3181,6 +3194,8 @@ document.addEventListener('click',event=>{
   try {if(tg?.isVersionAtLeast?.('6.1')) tg.HapticFeedback?.selectionChanged()} catch {}
 },true)
 function refreshVisible() {
+  const panel=el('content').querySelector('.my-day')
+  if(panel && !document.hidden && el('modal').open) panel.tick?.()
   if(group && !document.hidden && !el('modal').open && newsClock!==localStamp(group.timeZone || deviceTimeZone)) render()
   if(demo && group?.noticeQueue?.some(n=>n.at<=Date.now()) && !el('modal').open) render()
   refreshNextUp()
@@ -3393,17 +3408,17 @@ function editDetail(entry,back=showEdits){
   }
 }
 
-function weekReview(delta=0){
+function weekReview(delta=0,returnTo=mainMenu){
   const first=offset(monday(today),delta*7)
   const last=offset(first,6)
   const inWeek=d=>d>=first && d<=last
-  const back=()=>weekReview(delta)
-  const page=show('Моя неделя',mainMenu)
+  const back=()=>weekReview(delta,returnTo)
+  const page=show('Моя неделя',returnTo)
   const nav=node('div','')
   nav.className='month-tools'
   nav.className='month-nav'
-  const prev=action('‹',()=>weekReview(delta-1))
-  const next=action('›',()=>weekReview(delta+1))
+  const prev=action('‹',()=>weekReview(delta-1,returnTo))
+  const next=action('›',()=>weekReview(delta+1,returnTo))
   prev.disabled=delta===-1
   next.disabled=delta===1
   prev.setAttribute('aria-label','Предыдущая неделя')
@@ -3419,6 +3434,9 @@ function weekReview(delta=0){
     .filter(g=>g.student===group.uid && g.recordedAt && Number.isFinite(new Date(g.recordedAt).getTime()) && inWeek(stamp.format(new Date(g.recordedAt))))
     .sort((a,b)=>b.recordedAt-a.recordedAt)
   page.append(nav,node('strong',dateLabel(first)+' — '+dateLabel(last)),node('h3','Пар в расписании · '+lessons.length))
+  const homework=visibleBoardNews().filter(n=>n.type==='homework' && due.some(i=>i.id===n.eventId))
+  const done=tasks.filter(t=>t.done).length+homework.filter(n=>group.personal.done.includes(n.id)).length
+  page.append(node('small','Выполнено задач и ДЗ · '+done+' из '+(tasks.length+homework.length)))
   const bars=node('div','')
   bars.className='week-load'
   const counts=weekdays.map((_,n)=>lessons.filter(i=>i.date===offset(first,n)).length)
@@ -3595,5 +3613,161 @@ function semesterGoals(back){
     }else card.append(node('small','Оценок по этой шкале больше нет.'))
     card.append(action('Удалить цель',()=>{if(confirm('Удалить цель по предмету «'+g.subject+'»?')) save(g,true)}))
     page.append(card)
+  }
+}
+
+function myPlan() {
+  return personalDay({...group,news:visibleBoardNews()},group.personal,group.subgroup)
+}
+const dayIcons={
+  task:'M12 5v14M5 12h14',notes:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
+  time:'M12 3a9 9 0 1 0 .01 0M12 7v5l3 2',
+  poll:'M4 13l5 5L20 6',week:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 15h3m2 0h3',
+  list:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11'
+}
+function openMyDay(back=()=>el('modal').close()) {
+  const page=workScreen('Мой день',back)
+  const here=()=>openMyDay(back)
+  const panel=node('div','')
+  panel.className='my-day'
+  const head=node('section',''),actions=node('div',''),todo=node('section','')
+  head.className='day-overview'
+  actions.className='day-shortcuts'
+  todo.className='day-todo'
+  panel.append(head,actions,todo)
+  page.append(panel)
+  function shortcut(name,title,go) {
+    const b=action('',go)
+    b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+dayIcons[name]+'"/></svg>'
+    b.append(node('span',title))
+    actions.append(b)
+    return b
+  }
+  let plan,key
+  shortcut('task','Добавить задачу',()=>openPlanner(here,{create:true}))
+  shortcut('notes','Заметки',()=>subjectNotes(here,plan.focus?.title))
+  shortcut('time','Когда выйти',()=>travelSettings(here))
+  shortcut('list','Все задачи',()=>openPlanner(here))
+  let openPoll
+  const poll=shortcut('poll','Опросы',()=>openPoll?openAttendance(here).pair(openPoll,here):openAttendance(here).list())
+  shortcut('week','Неделя',()=>weekReview(0,here))
+  panel.tick=()=>{
+    const next=myPlan()
+    openPoll=visibleBoardItems().filter(i=>i.kind==='lesson' && !i.cancelled && (!i.subgroup || i.subgroup===group.subgroup)
+      && i.date+' '+i.time>next.date+' '+next.time && (demo?group.demoAttendance?.[i.id]?.open:group.openPolls?.includes(i.id)))
+      .sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0]
+    const signature=JSON.stringify([next,openPoll?.id])
+    if(key===signature) return
+    key=signature
+    plan=next
+    const {lessons,finished,focus,status,date,suggestions,overdue,depart}=plan
+    poll.querySelector('span').textContent=openPoll?'Ответить на опрос':'Посещаемость'
+    poll.classList.toggle('has-poll',!!openPoll)
+    const label=node('div','')
+    label.append(node('span',dateLabel(date)),node('span',lessons.length?'Прошло пар · '+finished+' из '+lessons.length:''))
+    head.replaceChildren(label,node('h3',status))
+    if(lessons.length) {
+      const meter=node('div','')
+      meter.className='day-meter'
+      lessons.forEach((l,i)=>{
+        const part=node('span','')
+        if(i<finished) part.className='complete'
+        if(l===focus && plan.current) part.className='running'
+        meter.append(part)
+      })
+      head.append(meter)
+    }
+    if(focus) {
+      const card=action('',()=>itemDetails(focus,linkedNews(focus).filter(recentNews),group.canEdit,group.manager,here))
+      card.append(node('b',focus.title+' ›'),node('small',[focus.date!==date?dateLabel(focus.date):'',period(focus),focus.room || 'Аудитория уточняется'].filter(Boolean).join(' · ')))
+      head.append(card)
+    }
+    if(depart) head.append(node('small',depart.date+' '+depart.time<=date+' '+plan.time?'Время выходить · '+depart.time:'Выход · '+(depart.date===date?'сегодня':dateLabel(depart.date))+' в '+depart.time))
+    todo.replaceChildren(node('h3','В первую очередь'))
+    if(!suggestions.length) todo.append(node('p','На ближайшие дни открытых задач нет.'))
+    for(const t of suggestions.slice(0,3)) {
+      const row=node('div','')
+      const detail=action('',()=>openPlanner(here,{title:t.title}))
+      const due=t.date==='9999-12-31'?'Без срока':t.date===date?'Сегодня':t.date===offset(date,1)?'Завтра':dateLabel(t.date)
+      detail.append(node('b',t.title),node('small',due+(t.type==='homework'?' · ДЗ к '+t.time:'')))
+      const done=action('✓',async()=>{
+        done.disabled=true
+        try {
+          await savePersonal(t.type==='homework'?'homework_done':'task_done',{id:t.id,done:true})
+          if(panel.isConnected) {
+            panel.tick()
+            notice('Готово. Вернуть задачу можно в разделе «Выполнено».')
+          }
+        } catch {done.disabled=false}
+      })
+      done.setAttribute('aria-label','Выполнено · '+t.title)
+      row.append(detail,done)
+      todo.append(row)
+    }
+    if(overdue) todo.append(action('Срок прошёл · '+overdue+' ›',()=>openPlanner(here)))
+  }
+  panel.tick()
+}
+
+function travelSettings(back) {
+  const page=workScreen('Когда выйти',back)
+  page.innerHTML='<form class="travel-form"><p>Бот напомнит в личке перед первой парой твоей подгруппы. Укажи время на дорогу и сборы.</p><label>За сколько минут<input type="number" min="5" max="240" step="5" required name="minutes"></label><div></div><strong aria-live="polite"></strong><small>Проверка каждые 5 минут по времени группы. В выходные без пар сообщений не будет. Это напоминание, оно не заменяет будильник телефона.</small><button class="primary">Включить напоминание</button></form>'
+  const form=page.firstChild, field=form.elements.minutes
+  field.value=group.personal.travel || 30
+  if(group.personal.travel) form.querySelector('.primary').textContent='Сохранить время'
+  const preview=()=>{
+    const minutes=Number(field.value)
+    const {depart,date}=personalDay(group,{travel:field.validity.valid?minutes:0},group.subgroup)
+    form.querySelector('strong').textContent=!field.validity.valid?'Выбери от 5 до 240 минут с шагом 5':depart?'Расчётное время выхода · '+(depart.date===date?'сегодня':dateLabel(depart.date))+' в '+depart.time:'В расписании пока нет следующего учебного дня.'
+    for(const b of form.querySelectorAll('div button')) b.setAttribute('aria-pressed',String(Number(b.value)===minutes))
+  }
+  for(const n of [15,30,45,60]){
+    const b=action(n+' мин',()=>{field.value=n;preview()})
+    b.type='button';b.value=n
+    form.querySelector('div').append(b)
+  }
+  field.oninput=preview
+  preview()
+  async function save(minutes) {
+    if(form.inert) return
+    form.inert=true
+    try {
+      if(minutes && !demo && await askForTelegramMessages()===false) {notice('Разреши сообщения от бота, чтобы получать напоминания.');return}
+      await savePersonal('travel_set',{minutes})
+      if(form.isConnected) {back();notice(demo?'Демо · Сообщения не отправляются':minutes?'Напоминание включено':'Напоминание выключено')}
+    } catch { /* savePersonal reports the reason */ }
+    finally {form.inert=false}
+  }
+  form.onsubmit=e=>{e.preventDefault();save(Number(field.value))}
+  if(group.personal.travel) {
+    const off=action('Выключить напоминание',()=>save(0))
+    off.type='button';form.append(off)
+  }
+}
+
+function subjectNotes(back,subject) {
+  const page=workScreen('Личные заметки',back)
+  const notes=group.personal.notes || []
+  const names=new Set([subject,...notes.map(n=>n.subject),...group.items.filter(i=>i.kind==='lesson').map(i=>i.title),...(group.subjects || []).map(s=>s.title)].filter(Boolean))
+  if(!names.size) {page.append(node('p','Сначала добавь предмет или пару в расписание.'),action('Создать личную задачу',()=>openPlanner(back,{create:true})));return}
+  page.innerHTML='<form><label>Предмет<select name="subject"></select></label><label>Заметка<textarea name="note" rows="7" maxlength="1200" placeholder="Например, что повторить перед семинаром"></textarea></label><small>Только для тебя. На один предмет можно сохранить одну заметку.</small><button class="primary">Сохранить</button></form>'
+  const form=page.firstChild,field=form.elements.note,select=form.elements.subject
+  let current
+  for(const name of names) select.add(new Option(name,name))
+  const load=()=>{current=select.value;field.value=notes.find(n=>n.subject===current)?.note || '';field.defaultValue=field.value}
+  load()
+  select.onchange=()=>{
+    if(field.defaultValue!==field.value && !confirm('Сменить предмет без сохранения изменений?')) {select.value=current;return}
+    load()
+  }
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    if(!field.value.trim() && field.defaultValue && !confirm('Удалить заметку по предмету?')) return
+    if(!field.value.trim() && !field.defaultValue) {notice('Сначала напиши заметку.');return}
+    form.inert=true
+    try {
+      await savePersonal('subject_note',{subject:current,note:field.value})
+      if(form.isConnected) {back();notice(field.value.trim()?'Заметка сохранена':'Заметка удалена')}
+    } catch {form.inert=false}
   }
 }
