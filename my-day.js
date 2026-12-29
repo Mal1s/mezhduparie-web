@@ -49,13 +49,26 @@ export function travelAlerts(data,now=new Date()) {
   const stamp=localStamp(data.timeZone,now)
   const [date,time]=stamp.split(' ')
   const messages=[]
+  const dates=[date,shiftDate(date,1)]
+  const firstByGroup=new Map()
+  function firstLesson(day,subgroup) {
+    const key=day+'|'+(subgroup||'')
+    if(!firstByGroup.has(key)) {
+      let first
+      for(const item of data.items) {
+        if(item.date!==day || item.kind!=='lesson' || item.cancelled || !visible(item,subgroup) || blocked(data,item)) continue
+        if(!first || item.time<first.time) first=item
+      }
+      firstByGroup.set(key,first)
+    }
+    return firstByGroup.get(key)
+  }
   for(const uid of Object.keys(data.members || {})) {
     const settings=data.personal?.[uid]
     if(!settings?.travel || !/^u[1-9]\d*$/.test(uid)) continue
     const subgroup=data.memberSubgroups?.[uid]
-    for(const day of [date,shiftDate(date,1)]) {
-      const first=data.items.filter(i=>i.date===day && i.kind==='lesson' && !i.cancelled &&
-        visible(i,subgroup) && !blocked(data,i)).sort(order)[0]
+    for(const day of dates) {
+      const first=firstLesson(day,subgroup)
       if(!first || first.date+' '+first.time<=stamp) continue
       const due=departure(first,settings.travel)
       const wake=settings.prep?departure(first,settings.travel+settings.prep):null

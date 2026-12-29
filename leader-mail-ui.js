@@ -9,17 +9,21 @@ export async function showLeaderMail({show,node,action,request,notice,back,topic
   try {
     const {mail}=await request('leader_mail_get')
     if (!loading.isConnected || !content.closest('dialog')?.open) return
-    paint(mail,topic)
+    paint(mail,topic,true)
   } catch(error) {
     if (loading.isConnected) loading.textContent=error.message
   }
 
-  function paint(mail,initialTopic) {
-    show(initialTopic?'Новое письмо':'Письма старосте',initialTopic?()=>paint(mail):back)
+  function paint(mail,initialTopic,direct=false) {
+    show(initialTopic?'Новое письмо':'Письма старосте',initialTopic && !direct?()=>paint(mail):back)
     content.append(node('p',mail.inbox?'Здесь личные вопросы участников группы. Ответ виден только автору.':
       'Письмо прочитает староста группы. Ответ появится здесь.'))
     if (!mail.inbox && !initialTopic) content.append(action('Написать письмо',()=>paint(mail,'other')))
-    if (!mail.inbox && initialTopic) return composer(initialTopic)
+    if (!mail.inbox && initialTopic) {
+      composer(initialTopic)
+      if(direct) content.append(action('Мои письма · '+mail.items.length,()=>paint(mail)))
+      return
+    }
     if (!mail.items.length) content.append(node('small',mail.inbox?'Входящих писем пока нет.':'Отправленных писем пока нет.'))
     else {
       const list=node('div','')

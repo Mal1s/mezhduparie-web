@@ -17,7 +17,7 @@ import {showStudy} from './study-ui.js?v=68'
 import {gradePdfControls} from './grade-pdf.js?v=32'
 import {freeDayState} from './free-day.js?v=40'
 import {attendanceScreen,demoAttendance,saveAttendanceReport} from './attendance-ui.js?v=78'
-import {showLeaderMail} from './leader-mail-ui.js?v=55'
+import {showLeaderMail} from './leader-mail-ui.js?v=80'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp,lessonTiming} from './next-up.js?v=57'
@@ -88,6 +88,8 @@ let telegramPhoto=''
 tg?.ready()
 tg?.expand()
 const registration=el('registration')
+const blankRegistration=registration.cloneNode(true)
+let savedRegistration
 const registrationName=fullNameFields()
 el('registrationName').replaceWith(registrationName)
 const inviteParam=tg?.initDataUnsafe?.start_param || ''
@@ -215,10 +217,16 @@ function newsCard(item) {
   return card
 }
 let activeCenter
+let screenTransition
+let menuPosition
 function show(title,back,{drawer=false}={}) {
+  screenTransition?.cancel()
   activeCenter=null
   if(group && !group.pending) rememberSection(title)
   const heading=el('dialogTitle')
+  if(el('modal').open && el('modal').classList.contains('section-drawer') && !drawer) {
+    menuPosition={scroll:el('content').scrollTop,outer:el('modal').scrollTop}
+  }
   el('status').hidden=true
   el('modal').classList.remove('work-dialog','academic-screen')
   el('sectionNav').hidden=true
@@ -235,7 +243,7 @@ function show(title,back,{drawer=false}={}) {
   el('modal').scrollTop=0
   el('content').scrollTop=0
   if(switching && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    el('content').animate?.([{opacity:.7,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:135,easing:'ease-out'})
+    screenTransition=el('content').animate?.([{opacity:.7,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:135,easing:'ease-out'})
   }
   heading.focus({preventScroll:true})
   return el('content')
@@ -454,8 +462,15 @@ function render() {
   el('today').disabled=selected===today
   el('week').replaceChildren()
   let activeDay
+  const weekStart=monday(selected)
+  const byDay=new Map()
+  for(const item of boardItems) {
+    if(view==='calendar' && item.kind!=='event')continue
+    if(!byDay.has(item.date))byDay.set(item.date,[])
+    byDay.get(item.date).push(item)
+  }
   weekdays.forEach((day,index)=>{
-    const date=offset(monday(selected),index)
+    const date=offset(weekStart,index)
     const button=action(day,()=>{
       selected=date
       render()
@@ -463,8 +478,9 @@ function render() {
     })
     button.append(node('b',Number(date.slice(8))))
     const dot=node('em','')
-    dot.style.opacity=boardItems.some(item=>item.date===date && (view!=='calendar' || item.kind==='event'))?1:0
-    const exams=boardItems.filter(item=>item.date===date && item.exam)
+    const entries=byDay.get(date) || []
+    dot.style.opacity=entries.length?1:0
+    const exams=entries.filter(item=>item.exam)
     if (exams.length) {
       dot.className=exams.some(e=>e.exam==='examDate')?'exam-dot':'retake-dot'
       button.setAttribute('aria-label',dateLabel(date)+' · '+exams.map(e=>e.title).join(', '))
@@ -497,7 +513,7 @@ function render() {
   const list=el('items')
   list.replaceChildren()
   const nextLessonId=selected===today ? el('nextUpItems').querySelector('[data-next-up=lesson]')?.dataset.lessonId : null
-  const items=boardItems.filter(item=>item.date===selected && (view!=='calendar' || item.kind==='event'))
+  const items=(byDay.get(selected) || [])
     .sort((a,b)=>a.time.localeCompare(b.time))
   const special=datesOn(group,selected)
   const holidayStrip=el('holidayStrip')
@@ -1711,7 +1727,7 @@ function openGuide(back,role=guideRole(group),index=0) {
 }
 function openGuideBoard(section,archive=false) {
   el('modal').close()
-  registrationDemo=false
+  endSampleForm()
   view=section
   if (section==='news') newsArchived=archive
   selected=today
@@ -1928,6 +1944,8 @@ function accessMenu(back=mainMenu,customize=false,query='',initialCount=15) {
     favorites:favoriteIds(sections),store:ids=>{preference(accountKey()+':favorites',ids.join(','));void syncLayout('favorites',ids);paintFastBar()}})
 }
 function mainMenu() {
+  const restore=el('modal').open && !el('modal').classList.contains('section-drawer')?menuPosition:null
+  menuPosition=null
   const content=show('Меню',undefined,{drawer:true})
   const help=action('Инструкция в картинках',()=>openGuide(mainMenu))
   const files=action('Пробные файлы',()=>demoFiles(mainMenu))
@@ -1952,7 +1970,7 @@ function mainMenu() {
   search.className='primary'
   quick.append(search,action('Быстрые действия',()=>accessMenu(mainMenu,true)))
   content.append(quick)
-  const updates=action(preference(accountKey()+':release')==='79'?'Что нового':'Что нового · 79',()=>releaseCenter(mainMenu))
+  const updates=action(preference(accountKey()+':release')==='80'?'Что нового':'Что нового · 80',()=>releaseCenter(mainMenu))
   updates.className='release-entry'
   content.append(updates)
   const study=node('div','')
@@ -2004,6 +2022,10 @@ function mainMenu() {
     content.append(intro)
   }
   content.append(routes,node('h3','Учёба'),study,node('h3','Группа'),groupLinks,node('h3','Профиль и помощь'),profile,supportLink())
+  if(restore) {
+    content.scrollTop=restore.scroll
+    el('modal').scrollTop=restore.outer
+  }
 }
 function demoFiles(back) {
   const content=show('Пробные файлы',back)
@@ -2719,8 +2741,27 @@ function registrationMode() {
   el('registerButton').textContent=create?'Создать группу':'Отправить заявку'
   el('registrationError').hidden=true
 }
+function endSampleForm(){
+  if(!savedRegistration)return
+  registration.replaceChildren(...savedRegistration.nodes)
+  setupDates=savedRegistration.dates
+  savedRegistration=null
+  registrationDemo=false
+}
 function toggleRegistrationDemo() {
-  registrationDemo=!registrationDemo
+  if(registrationDemo) endSampleForm()
+  else {
+    savedRegistration={nodes:[...registration.childNodes],dates:setupDates}
+    setupDates=initialCalendar(today)
+    const blank=blankRegistration.cloneNode(true)
+    registration.replaceChildren(...blank.childNodes)
+    el('registrationName').replaceWith(fullNameFields())
+    registrationDemo=true
+    el('initialCalendar').onclick=()=>holidaySettings(()=>el('modal').close(),true)
+    for(const mode of registration.elements.mode) mode.onchange=registrationMode
+    registration.elements.invite.value=crypto.randomUUID()+'.'+crypto.randomUUID()
+    registrationMode()
+  }
   render()
   el(registrationDemo?'endRegistrationDemo':'menu').focus()
 }
@@ -2748,6 +2789,8 @@ async function register(event) {
   event.preventDefault()
   const errorLabel=el('registrationError')
   const button=el('registerButton')
+  errorLabel.dataset.valid='false'
+  errorLabel.setAttribute('role','alert')
   errorLabel.hidden=true
   button.disabled=true
   const attempt=loadAttempt
@@ -2755,11 +2798,6 @@ async function register(event) {
     const values=profileName(registration)
     const fields=registration.elements
     const command=fields.mode.value
-    if (registrationDemo) {
-      errorLabel.hidden=false
-      errorLabel.textContent='Демо: ФИО заполнено. В Telegram здесь отправится заявка или создастся группа.'
-      return
-    }
     if (command==='join') {
       const raw=fields.invite.value.trim().replace(/^https:\/\/t\.me\/mezhduparie_pmr_bot\?startapp=join_/,'').replace('_','.')
       if (!/^[a-f0-9-]{36}\.[a-f0-9-]{36}$/.test(raw)) {
@@ -2772,6 +2810,14 @@ async function register(event) {
       values.institution=fields.institution.value
       values.timeZone=fields.timeZone.value
       values.holidays=setupDates
+    }
+    if (registrationDemo) {
+      if(command==='create' && !values.code.trim()) throw new Error('Введи название группы.')
+      errorLabel.hidden=false
+      errorLabel.dataset.valid='true'
+      errorLabel.setAttribute('role','status')
+      errorLabel.textContent=command==='join'?'Демо · ФИО и формат кода проверены. Заявка не отправлена.':'Демо · Форма заполнена. Группа не создана.'
+      return
     }
     const result=await request(command,values)
     if (attempt===loadAttempt) {
@@ -2788,6 +2834,7 @@ async function register(event) {
     }
   } finally {button.disabled=false}
 }
+registration.oninput=()=>{el('registrationError').hidden=true}
 registration.onsubmit=register
 el('reload').onclick=()=>refreshApplication(true)
 function notificationSettings(back) {
@@ -2913,7 +2960,7 @@ el('menu').onclick=mainMenu
 el('sectionMenu').onclick=mainMenu
 el('deskStudy').onclick=()=>openStudy({active:true,back:()=>el('modal').close()})
 el('deskArchive').onclick=()=>openStudy({archive:true,back:()=>el('modal').close()})
-el('deskAttendance').onclick=()=>openAttendance().list()
+el('deskAttendance').onclick=()=>openAttendance(()=>el('modal').close()).list()
 el('deskSettings').onclick=()=>openGuide(mainMenu)
 el('welcomeGuide').onclick=()=>openGuide()
 el('profileShortcut').onclick=()=>openProfile()
@@ -3081,7 +3128,8 @@ function openScheduleCopy(week,back,source) {
 function bulkLessonEdit(back) {
   const page=workScreen('Замена у нескольких пар',back)
   const version=group.version
-  const candidates=group.items.filter(i=>i.kind==='lesson' && !i.cancelled && !blocked(group,i) && i.date+' '+i.time>localStamp(group.timeZone))
+  const stamp=localStamp(group.timeZone)
+  const candidates=group.items.filter(i=>i.kind==='lesson' && !i.cancelled && !blocked(group,i) && i.date+' '+i.time>stamp)
     .sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))
   if(!candidates.length) {page.append(node('p','В расписании нет предстоящих пар.'));return}
   page.innerHTML='<form class="bulk-slots"><label>Учебный день<select name="date"></select></label><label>Что изменить<select name="field"><option value="room">Аудиторию</option><option value="teacher">Преподавателя</option></select></label><label>Новое значение<input required name="value" maxlength="80"></label><button type="button">Выбрать все пары дня</button><section></section><small>Проверь замены. Их можно отменить в истории импорта вместо предыдущего пакета.</small><label><span><input type="checkbox" name="notify"> Уведомить подписчиков</span></label><button class="primary" disabled>Сохранить</button></form>'
@@ -3251,7 +3299,7 @@ function unavailableForDemo() {
 function toggleDemo() {
   if (!demo && unavailableForDemo()) return
   el('modal').close()
-  registrationDemo=false
+  endSampleForm()
   newsArchived=false
   view='schedule'
   temporaryDrafts.clear()
@@ -4024,8 +4072,9 @@ function layoutSettings(back) {
 }
 function releaseCenter(back) {
   const page=workScreen('Что нового',back)
-  preference(accountKey()+':release','79')
+  preference(accountKey()+':release','80')
   const here=()=>releaseCenter(back)
+  page.append(node('h3','80 · Навигация и вход'),node('p','В демо можно проверить форму на вымышленном коде. Из нового письма стрелка возвращает туда, откуда ты его открыл.'))
   page.append(node('h3','79 · Мой помощник'),node('p','Рассчитай подъём, собери вещи и составь личный план к экзамену.'),action('Открыть помощника',()=>openCoach(here)))
   page.append(node('h3','78 · Переносы и замены'),node('p','Теперь можно перенести часть учебного дня. В уведомлении видны старые и новые время и дата.'))
   if(group.manager) page.append(action('Перенести пары',()=>dayEditor('move',here)))

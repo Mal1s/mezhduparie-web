@@ -1707,3 +1707,5 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #content .coach-link.near-limit{background:var(--warning-bg)}
 @media(hover:hover){#content .coach-link:has(.coach-icon):hover{background:var(--accent-soft);border-color:var(--accent)}}
 @media(min-width:740px){.coach:has(.coach-icon){grid-template-columns:repeat(2,minmax(0,1fr))}.coach:has(.coach-icon) .day-overview,.coach:has(.coach-icon) button:last-child{grid-column:1/-1}}
+
+#registrationError[data-valid=true]{color:var(--success-fg);background:var(--success-bg);padding:10px 12px;border-radius:12px}
