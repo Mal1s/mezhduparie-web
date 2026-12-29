@@ -54,12 +54,17 @@ export function travelAlerts(data,now=new Date()) {
     if(!settings?.travel || !/^u[1-9]\d*$/.test(uid)) continue
     const subgroup=data.memberSubgroups?.[uid]
     for(const day of [date,shiftDate(date,1)]) {
-      if(settings.lastDeparture===day) continue
       const first=data.items.filter(i=>i.date===day && i.kind==='lesson' && !i.cancelled &&
         visible(i,subgroup) && !blocked(data,i)).sort(order)[0]
       if(!first || first.date+' '+first.time<=stamp) continue
       const due=departure(first,settings.travel)
-      if(due.date!==date || mins(time)<mins(due.time) || mins(time)-mins(due.time)>=10) continue
+      const wake=settings.prep?departure(first,settings.travel+settings.prep):null
+      const recent=t=>stamp>=t.date+' '+t.time && (date===t.date?0:1440)+mins(time)-mins(t.time)<10
+      if(wake && settings.lastWake!==day && recent(wake) && stamp<due.date+' '+due.time) {
+        messages.push({chat_id:uid.slice(1),text:'Пора вставать · '+first.title+' в '+first.time+'\nВыход в '+due.time+' · на сборы '+settings.prep+' мин'})
+        settings.lastWake=day
+      }
+      if(settings.lastDeparture===day || !recent(due)) continue
       messages.push({chat_id:uid.slice(1),text:['Пора выходить · '+(day===date?'сегодня':'завтра')+' к '+first.time,
         first.title,first.room,first.teacher].filter(Boolean).join('\n')})
       settings.lastDeparture=day
@@ -69,6 +74,7 @@ export function travelAlerts(data,now=new Date()) {
 }
 
 export function updateHelper(personal,body) {
+  if(body.action==='student_set') return studentSetting(personal,body)
   if(body.action==='layout_set') {
     const {field,value}=body
     const valid=['dense','compact','timing','events','details'].includes(field) ? typeof value==='boolean' : field==='favorites' &&
@@ -86,7 +92,9 @@ export function updateHelper(personal,body) {
   }
   if(body.action==='travel_set') {
     if(!Number.isInteger(body.minutes) || body.minutes<0 || body.minutes>240 || body.minutes%5) throw new RangeError('Укажи от 0 до 240 минут с шагом 5')
-    return {...personal,travel:body.minutes}
+    const prep=body.prep ?? 0
+    if(!Number.isInteger(prep) || prep<0 || prep>180 || prep%5) throw new RangeError('На сборы от 0 до 180 минут с шагом 5')
+    return {...personal,travel:body.minutes,prep:body.minutes?prep:0}
   }
   const subject=typeof body.subject==='string'?body.subject.trim():''
   if(!subject || subject.length>80 || typeof body.note!=='string' || body.note.length>1200) throw new RangeError('Проверь предмет и заметку')
@@ -112,7 +120,9 @@ export function tomorrowPlan(data,personal={},subgroup='',now=new Date()) {
   tasks.sort((a,b)=>(a.time||'23:59').localeCompare(b.time||'23:59'))
   const subjects=new Set(lessons.map(l=>l.title))
   const notes=(personal.notes || []).filter(n=>subjects.has(n.subject))
-  return {date,lessons,tasks,events,notes,depart:departure(lessons[0],personal.travel)}
+  const bags=(personal.bags || []).filter(r=>subjects.has(r.subject)).map(r=>({...r,done:r.date===date?r.done:[]}))
+  return {date,lessons,tasks,events,notes,bags,depart:departure(lessons[0],personal.travel),
+    wake:personal.travel && personal.prep?departure(lessons[0],personal.travel+personal.prep):null}
 }
 
 export function dayAction(plan,poll) {
@@ -121,4 +131,105 @@ export function dayAction(plan,poll) {
   if(plan.current) return 'note'
   if(plan.finished===plan.lessons.length || plan.time>='18:00') return 'prepare'
   return 'travel'
+}
+
+export const reminderKinds={bag:'Собрать вещи',revision:'Повторить темы',limits:'Проверить пропуски',tasks:'Задачи на завтра'}
+export const activeReminders=p=>!!(p?.travel || Object.values(p?.reminders || {}).some(Boolean))
+
+function studentSetting(personal,body) {
+  const fail=message=>{throw new RangeError(message)}
+  const {field,subject,date,value}=body
+  if(field==='preferences') {
+    if(!Number.isInteger(body.limit) || body.limit<0 || body.limit>100) fail('Лимит пропусков от 0 до 100')
+    const reminders={}
+    for(const key of Object.keys(reminderKinds)) {
+      const t=body.reminders?.[key] ?? ''
+      if(typeof t!=='string' || (t && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t))) fail('Проверь время уведомлений')
+      reminders[key]=t
+    }
+    if(!body.limit && reminders.limits) fail('Задай личный лимит пропусков')
+    return {...personal,reminders,limit:body.limit}
+  }
+  if(!['bag','studyPlan','packed','learned'].includes(field) || typeof subject!=='string' || !subject.trim() || subject.length>100) fail('Проверь предмет')
+  const bag=field==='bag'||field==='packed'
+  const name=bag?'bags':'plans'
+  const list=personal[name] || []
+  const current=list.find(i=>i.subject===subject)
+  const other=list.filter(i=>i.subject!==subject)
+  if(field==='bag'||field==='studyPlan') {
+    if(!Array.isArray(value) || value.length>(bag?20:80) || value.some(t=>typeof t!=='string'|| !t.trim() || t.length>100))
+      fail('Проверь число и длину строк')
+    const items=[...new Set(value.map(t=>t.trim()))]
+    if(items.length) {
+      if(other.length>=(bag?40:12)) fail('Удали один из старых списков')
+      if(!bag && (!validDate(date) || !validDate(body.start) || date<body.start)) fail('Проверь дату сдачи')
+      const keep=bag || current?.date===date
+      other.unshift({subject,items,done:keep?items.filter(t=>current?.done.includes(t)):[],date:bag?(current?.date||''):date,
+        ...(!bag?{start:body.start}:{})})
+    }
+  } else {
+    if(!current || !current.items.includes(value) || typeof body.done!=='boolean' || !validDate(date) || (!bag && current.date!==date))
+      fail('Список изменился. Открой его заново')
+    const done=new Set(current.date===date?current.done:[])
+    if(body.done) done.add(value)
+    else done.delete(value)
+    other.unshift({...current,date,done:[...done]})
+  }
+  return {...personal,[name]:other}
+}
+function validDate(date) {
+  return typeof date==='string' && /^20\d\d-\d\d-\d\d$/.test(date) && Number.isFinite(Date.parse(date)) && shiftDate(date,0)===date
+}
+
+export function topicDays(plan,today) {
+  if(plan.date<today) return []
+  const days=Math.max(1,(Date.parse(plan.date)-Date.parse(plan.start))/86400000)
+  return plan.items.flatMap((topic,i)=>{
+    if(plan.done.includes(topic)) return []
+    const date=shiftDate(plan.start,Math.floor(i*days/plan.items.length))
+    return [{topic,date:date<today?today:date}]
+  })
+}
+
+export function warningText(absent,limit) {
+  if(!limit || absent<limit-1) return ''
+  return absent>limit?'Сверх лимита · '+(absent-limit)+' (всего '+absent+')':absent===limit?'Личный лимит достигнут · '+absent+' из '+limit:'До лимита один пропуск · '+absent+' из '+limit
+}
+
+export function studentAlerts(data,now,absences) {
+  const [day,time]=localStamp(data.timeZone,now).split(' ')
+  const messages=[]
+  for(const uid of Object.keys(data.members || {})) {
+    const p=data.personal?.[uid]
+    if(!p?.reminders || !/^u[1-9]\d*$/.test(uid)) continue
+    const lines=[]
+    let tomorrow
+    for(const kind of Object.keys(reminderKinds)) {
+      const at=p.reminders[kind]
+      if(!at) continue
+      const elapsed=(mins(time)-mins(at)+1440)%1440
+      const dueDay=time<at?shiftDate(day,-1):day
+      if(p.sent?.[kind]===dueDay || elapsed>=10) continue
+      let line=''
+      if(kind==='limits' && p.limit) line=warningText(absences(uid),p.limit)
+      if(kind==='revision') {
+        const plans=(p.plans || []).filter(r=>r.date>=day && r.start<=day && r.done.length<r.items.length)
+        line=plans.flatMap(r=>{
+          const due=topicDays(r,day).filter(t=>t.date===day).map(t=>t.topic)
+          return due.length?[r.subject+' · '+due.join(', ')]:[]
+        }).join('\n')
+      }
+      if(kind==='bag' || kind==='tasks') {
+        tomorrow ??= tomorrowPlan(data,p,data.memberSubgroups?.[uid],new Date(Number(now)-elapsed*60000))
+        line=kind==='bag'?tomorrow.bags.map(r=>r.items.filter(t=>!r.done.includes(t)).join(', ')).filter(Boolean).join('\n'):
+          tomorrow.tasks.map(t=>t.title).join('\n')
+      }
+      if(!line) continue
+      lines.push(reminderKinds[kind]+'\n'+line.slice(0,800))
+      p.sent ??= {}
+      p.sent[kind]=dueDay
+    }
+    if(lines.length) messages.push({chat_id:uid.slice(1),text:lines.join('\n\n')})
+  }
+  return messages
 }

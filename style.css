@@ -1678,3 +1678,32 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .move-picker input[type=checkbox]{width:21px;height:21px;accent-color:var(--accent)}
 #content .student-preview p{margin-block:10px}
 #content .student-preview small{display:block}
+
+/* Личный помощник */
+.coach{display:grid;width:100%;max-width:680px;margin-inline:auto;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.coach>*{min-width:0;overflow-wrap:anywhere}
+#content .coach-link{display:flex;align-items:center;text-align:left;justify-content:space-between;gap:12px;width:100%;padding:14px 16px;min-width:0;min-height:64px;white-space:normal}
+.coach-link>span:first-child{min-width:0;overflow-wrap:anywhere}
+.coach-link>span:last-child{color:var(--accent);font-size:1.55rem}
+.coach-link small{display:block;font-size:.86rem;font-weight:500;line-height:1.35;margin-top:4px}
+.coach progress{width:100%;accent-color:var(--accent);margin:10px 0}
+.coach section:not(.day-overview){display:grid;gap:5px;min-width:0}
+#content .coach .coach-check,#content .coach .coach-reminder{display:flex;align-items:center;gap:10px;min-height:50px;border-bottom:1px solid var(--border);padding:6px 0}
+.coach-check span,.coach-reminder span{flex:1;min-width:0;overflow-wrap:anywhere}
+.coach-check input:checked+span{text-decoration:line-through;color:var(--accent-strong)}
+.coach input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent);flex:none}
+#content .coach input[type=time]{width:110px;min-width:0;min-height:44px}
+.coach textarea,.coach select,.coach input[type=date]{width:100%;min-width:0;max-width:100%}
+.coach summary{padding:14px 0;cursor:pointer}
+#content .coach .near-limit{background:var(--warning-bg)}
+.travel-form strong{white-space:pre-line}
+#content .day-context button:last-child{background:var(--accent-soft);color:var(--accent-strong)}
+
+#content .coach-reminder label{display:flex;align-items:center;gap:8px;flex:1}
+.coach-icon{color:var(--accent-strong);flex:0 0 26px}
+.coach-icon svg{display:block;width:26px;height:26px}
+.coach-icon+span{flex:1;min-width:0}
+#content .coach-link:has(.coach-icon){background:var(--surface);border:1px solid var(--border)}
+#content .coach-link.near-limit{background:var(--warning-bg)}
+@media(hover:hover){#content .coach-link:has(.coach-icon):hover{background:var(--accent-soft);border-color:var(--accent)}}
+@media(min-width:740px){.coach:has(.coach-icon){grid-template-columns:repeat(2,minmax(0,1fr))}.coach:has(.coach-icon) .day-overview,.coach:has(.coach-icon) button:last-child{grid-column:1/-1}}
