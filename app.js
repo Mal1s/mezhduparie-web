@@ -30,7 +30,10 @@ import {prepareLessonChange} from './quick-lesson.js?v=65'
 import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from './demo-group.js?v=79'
 
 const el = id => document.getElementById(id)
+import {languageUI,groupHelp} from './access.js?v=81'
 const tg = window.Telegram?.WebApp
+const locale=languageUI(tg)
+const t=locale.t
 document.documentElement.classList.toggle('telegram-app',Boolean(tg?.initData))
 const hasTelegram=Boolean(tg?.initData)
 const visualViewport=window.visualViewport
@@ -165,7 +168,7 @@ async function request(action,fields={},expectedVersion=group?.version) {
   return result
 }
 function action(label,handler) {
-  const button=node('button',label)
+  const button=node('button',t(label))
   button.onclick=handler
   return button
 }
@@ -232,7 +235,7 @@ function show(title,back,{drawer=false}={}) {
   el('sectionNav').hidden=true
   el('sectionMenu').hidden=true
   const switching=heading.textContent!==title
-  heading.textContent=title
+  heading.textContent=t(title)
   el('back').hidden=!back
   el('back').onclick=back || null
   el('content').replaceChildren()
@@ -379,12 +382,13 @@ function render() {
     account.className='profile-avatar'
     account.setAttribute('aria-hidden','true')
     setAvatar(account,'Т',telegramPhoto)
-    el('telegramIdentity').replaceChildren(account,node('span','Вход через Telegram'))
+    el('telegramIdentity').replaceChildren(account,node('span',t('Вход через Telegram','Signed in via Telegram')))
   }
   el('endRegistrationDemo').hidden=!registrationDemo
   el('registrationExample').hidden=!registrationDemo
+  if(!group||registrationDemo)locale.apply()
   if (group?.pending) {
-    el('waiting').textContent='Группа '+group.code+'. Как только староста или зам одобрит заявку, здесь откроется расписание.'
+    el('waiting').textContent=t('Группа '+group.code+'. Как только староста или зам одобрит заявку, здесь откроется расписание.',group.code+' · Your timetable will open once the leader or deputy approves your request.')
     el('info').textContent=''
     return
   }
@@ -457,7 +461,7 @@ function render() {
     }
     return
   }
-  const month=new Date(selected).toLocaleString('ru',{month:'long',timeZone:'UTC'})
+  const month=new Date(selected).toLocaleString(t('ru','en'),{month:'long',timeZone:'UTC'})
   el('month').textContent=month[0].toUpperCase()+month.slice(1)+' '+selected.slice(0,4)
   el('today').disabled=selected===today
   el('week').replaceChildren()
@@ -471,7 +475,7 @@ function render() {
   }
   weekdays.forEach((day,index)=>{
     const date=offset(weekStart,index)
-    const button=action(day,()=>{
+    const button=action(t(day,['Mo','Tu','We','Th','Fr','Sa','Su'][index]),()=>{
       selected=date
       render()
       el('week').children[index].focus({preventScroll:true})
@@ -1107,15 +1111,15 @@ function timeZoneField(current) {
   select.required=true
   for (const [section,zones] of timeZoneOptions(current,deviceTimeZone)) {
     const group=node('optgroup','')
-    group.label=section
-    for (const {zone,label} of zones) group.append(new Option(label,zone))
+    group.label=t(section,section==='Рекомендуемые'?'Suggested':zones[0]?.zone.split('/')[0]||'Other')
+    for (const {zone,label} of zones) group.append(new Option(t(label,zone.replaceAll('_',' ')+(zone===deviceTimeZone?' · Device':'')),zone))
     select.append(group)
   }
   select.value=current
   const hint=node('small','')
   const updateOffset=()=>{
     const offset=timeZoneOffset(select.value)
-    hint.textContent=(offset?offset+' сейчас · ':'')+'В этом поясе показываются пары и дедлайны.'
+    hint.textContent=(offset?offset+t(' сейчас · ',' now · '):'')+t('В этом поясе показываются пары и дедлайны.','Classes and deadlines use this time zone.')
   }
   select.onchange=updateOffset
   updateOffset()
@@ -1290,8 +1294,15 @@ function newsEditor(lesson,back) {
   }
 }
 
-function chatSettings(){
-  const content=show('Общий чат Telegram',manage)
+function chatGuide(back){
+  const content=show(t('Бот в чате группы'),back)
+  groupHelp(content,t,!demo && !group?.chatLinked)
+  if(group?.owner && !demo)content.append(action(t('Настроить подключение','Set up connection'),()=>chatSettings(()=>chatGuide(back))))
+}
+function chatSettings(back=manage){
+  if(typeof back!=='function')back=manage
+  const content=show('Общий чат Telegram',back)
+  if(!group.chatLinked)groupHelp(content,t,true)
   content.append(node('p',group.chatLinked ? 'Отсюда можно отключить чат. Команды и публикации в чате остановятся.' :
     'Добавь бота в чат группы. Затем отправь туда команду подключения от своего аккаунта администратора чата. Команда действует 10 минут. Чат сможет запрашивать общие записи расписания.'))
   const label=group.chatLinked?'Отключить чат':'Получить команду'
@@ -1659,8 +1670,58 @@ function editGradebookLink() {
     finally {input.disabled=button.disabled=false}
   }
 }
+function openSupport(event){
+  event.preventDefault()
+  const back=el('modal').open?(el('modal').classList.contains('section-drawer')?mainMenu:()=>openProfile()):()=>el('modal').close()
+  const content=show(t('Связаться с администратором'),back)
+  const form=node('form','')
+  form.className='contact-form'
+  const note=node('p',t('Опиши, что произошло и на каком экране. Администратор увидит твой Telegram ID и @username, если он есть. Не присылай пароли и коды. Ответ придёт в личный чат бота.','Tell us what happened and on which screen. Support sees your Telegram ID and username if available. Do not send passwords or codes. Replies arrive in the bot chat.'))
+  const status=node('p','')
+  status.setAttribute('role','status')
+  const fallback=node('a',t('Открыть поддержку в Telegram','Open support in Telegram'))
+  fallback.className='support-link'
+  fallback.href=el('supportLink').href
+  fallback.target='_blank'
+  fallback.rel='noopener'
+  const direct=node('a',t('Написать напрямую · @mal1sik','Message @mal1sik directly'))
+  direct.href='https://t.me/mal1sik'
+  direct.className='support-link'
+  direct.target='_blank'
+  direct.rel='noopener'
+  if(hasTelegram&&tg.openTelegramLink)for(const link of [direct,fallback])link.onclick=e=>{e.preventDefault();tg.openTelegramLink(link.href)}
+  content.append(note)
+  if(hasTelegram && !demo){
+    const label=node('label',t('Твоё сообщение','Your message'))
+    const text=node('textarea','')
+    Object.assign(text,{required:true,minLength:3,maxLength:2000,rows:5})
+    label.append(text)
+    const submit=node('button',t('Отправить администратору','Send to support'))
+    submit.className='primary'
+    let requestId=0
+    text.oninput=()=>{requestId=0}
+    form.onsubmit=async e=>{
+      e.preventDefault()
+      if(submit.disabled)return
+      if(text.value.trim().length<3){status.textContent=t('Напиши хотя бы 3 символа.','Enter at least 3 characters.');return}
+      submit.disabled=text.disabled=true
+      status.textContent=t('Отправляем…','Sending…')
+      requestId ||= Date.now()*1000+crypto.getRandomValues(new Uint16Array(1))[0]%1000
+      try{
+        const result=await request('support_ticket',{requestId,text:text.value.trim()})
+        form.remove()
+        status.textContent=(result.delivered?t('Передано администратору','Sent to support'):t('Сохранено в очереди. Если срочно, напиши напрямую','Queued. For urgent issues use the direct link'))+' · №'+result.number
+      }catch(error){status.textContent=error.message;submit.disabled=text.disabled=false}
+    }
+    form.append(label,submit)
+    content.append(form)
+  }else status.textContent=t('В демо сообщения не отправляются. В чате бота нажми «Старт» или отправь /support.','The demo cannot send messages. Tap Start or send /support in the bot chat.')
+  content.append(status,fallback,direct)
+}
+el('supportLink').onclick=openSupport
 function supportLink() {
   const support=el('supportLink').cloneNode(true)
+  support.onclick=openSupport
   support.removeAttribute('id')
   return support
 }
@@ -1982,6 +2043,7 @@ function mainMenu() {
   groupLinks.className='menu-links'
   groupLinks.append(action('Моя группа',()=>directoryScreen()),icon(action('Мои задачи',()=>openPlanner(mainMenu)),'planner'),icon(action('Центр уведомлений',()=>center(mainMenu)),'bell'),
     action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
+  groupLinks.append(action('Бот в чате группы',()=>chatGuide(mainMenu)))
   groupLinks.append(action('Праздники и каникулы',()=>holidaySettings(mainMenu)))
   if (group.canEdit) groupLinks.prepend(action('Рабочий стол',()=>workspacePanel()))
   if (group.manager) groupLinks.append(action('Управление группой',manage))
@@ -2305,7 +2367,15 @@ function openProfile(back=mainMenu) {
   credits.target='_blank'
   credits.rel='noopener noreferrer'
   credits.className='icon-credit'
-  content.append(identity,info,quick,node('h3','Учёба и подписки'),links)
+  const languagePicker=locale.select(async language=>{
+    if(!demo){
+      try{group=await request('language',{language})}
+      catch{notice(t('Язык изменён на этом устройстве','Language changed on this device'))}
+    }
+    render()
+    if(languagePicker.isConnected && el('modal').open) returnTo()
+  })
+  content.append(identity,languagePicker,info,quick,node('h3',t('Учёба и подписки','Studies and subscriptions')),links)
   const journal=gradebookLink(group.gradebookUrl)
   if (journal) content.append(journal)
   content.append(supportLink(),action('Участие и данные',()=>accountSettings(returnTo)),credits)
@@ -2403,7 +2473,7 @@ function profileName(form) {
   const inputs=[fields.family,fields.given,...(noPatronymic?[]:[fields.patronymic])]
   for (const input of inputs) {
     if (/^\p{L}[\p{L}\p{M}]*(?:[’'\p{Pd}]\p{L}[\p{L}\p{M}]*)*$/u.test(input.value.trim())) continue
-    input.setCustomValidity('Укажи одну часть ФИО буквами. Можно использовать дефис или апостроф.')
+    input.setCustomValidity(t('Укажи одну часть ФИО буквами. Можно использовать дефис или апостроф.'))
     input.reportValidity()
     throw new Error('Проверь поля ФИО.')
   }
@@ -2731,6 +2801,13 @@ function holidaySettings(back,creating=false) {
 }
 el('initialCalendar').onclick=()=>holidaySettings(()=>el('modal').close(),true)
 el('holidays').onclick=()=>holidaySettings(()=>el('modal').close())
+el('entryOptions').append(locale.select(()=>{
+  const zone=registration.elements.timeZone
+  if(zone)zone.closest('.time-zone-field').replaceWith(timeZoneField(zone.value))
+  registrationMode()
+  render()
+}))
+el('groupIntro').onclick=()=>chatGuide(()=>el('modal').close())
 function registrationMode() {
   const create=registration.elements.mode.value==='create'
   if (create && el('registrationTimeZone')) el('registrationTimeZone').replaceWith(timeZoneField(deviceTimeZone))
@@ -2738,7 +2815,23 @@ function registrationMode() {
     el(id).hidden=!active
     for (const field of el(id).querySelectorAll('input, select')) field.disabled=!active
   }
-  el('registerButton').textContent=create?'Создать группу':'Отправить заявку'
+  el('registerButton').textContent=t(create?'Создать группу':'Отправить заявку')
+  const user=tg?.initDataUnsafe?.user
+  const prefill=el('useTelegramName')
+  prefill.hidden=demo || !hasTelegram || !user?.first_name
+  prefill.onclick=()=>{
+    for(const [name,value] of [['family',user.last_name],['given',user.first_name]]){
+      const input=registration.elements[name]
+      if(!input.value.trim() && value && /^\p{L}[\p{L}\p{M}’'\p{Pd}]*$/u.test(value.trim())){
+        input.value=value.trim()
+        input.dispatchEvent(new Event('input',{bubbles:true}))
+      }
+    }
+    const next=[...registration.elements].find(e=>e.required&&!e.disabled&&!e.value)
+    next?.focus()
+    notice(t('Проверь ФИО перед отправкой','Check your full name before submitting'))
+  }
+  locale.apply()
   el('registrationError').hidden=true
 }
 function endSampleForm(){
@@ -2817,9 +2910,10 @@ async function register(event) {
       errorLabel.dataset.valid='true'
       errorLabel.setAttribute('role','status')
       errorLabel.textContent=command==='join'?'Демо · ФИО и формат кода проверены. Заявка не отправлена.':'Демо · Форма заполнена. Группа не создана.'
+      locale.apply()
       return
     }
-    const result=await request(command,values)
+    const result=await request(command,{...values,language:locale.choice()})
     if (attempt===loadAttempt) {
       group=result
       registrationOpen=false
@@ -2830,7 +2924,7 @@ async function register(event) {
   } catch(error) {
     if (attempt===loadAttempt) {
       errorLabel.hidden=false
-      errorLabel.textContent=error.message
+      errorLabel.textContent=t(error.message)
     }
   } finally {button.disabled=false}
 }
@@ -2841,12 +2935,14 @@ function notificationSettings(back) {
   const content=academicScreen('profile')('Уведомления',back)
   content.append(node('p',demo?'Демо · Настройки можно менять. Сообщения не отправляются.':
     'Учебные уведомления включены по умолчанию. Чтобы получать сообщения, нажми «Старт» в личке бота.'))
+  group.gradeAlerts??=true
   const quiet=group.personal.quiet
   content.append(action('Мои напоминания и пропуски',()=>openCoach(()=>notificationSettings(back),'settings')))
   content.append(action('Тихие часы · '+(quiet?quiet.start+'–'+quiet.end:'выкл.'),()=>quietHours(()=>notificationSettings(back))))
   for (const [label, setting, command] of [
     ['Замены и срочные объявления группы','alerts','schedule_alerts'],
     ['Напоминания о сроках сдачи и праздниках','deadlineAlerts','deadline_alerts'],
+    [t('Изменения оценок · личная карточка','Grade changes · private card'),'gradeAlerts','grade_alerts'],
     ['Опросы перед парами','attendanceAlerts','attendance_alerts'],
     ['Итоги недели · Вс 19:00','weekly','weekly'],
     ['Утренняя сводка · 07:00','morning','morning'],
@@ -3251,6 +3347,7 @@ async function start() {
     const result=await request('load',{includeProfile:true})
     if (attempt===loadAttempt) {
       group=result.group
+      locale.restore(group?.language)
       telegramPhoto=result.photo || ''
     }
   } catch(error) {

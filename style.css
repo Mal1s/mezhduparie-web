@@ -1709,3 +1709,16 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 @media(min-width:740px){.coach:has(.coach-icon){grid-template-columns:repeat(2,minmax(0,1fr))}.coach:has(.coach-icon) .day-overview,.coach:has(.coach-icon) button:last-child{grid-column:1/-1}}
 
 #registrationError[data-valid=true]{color:var(--success-fg);background:var(--success-bg);padding:10px 12px;border-radius:12px}
+
+#entryOptions,.locale-choice{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#entryOptions{margin:0 0 12px}
+.locale-choice{font-weight:600;font-size:14px;color:var(--ink);margin:0}
+.locale-choice select,#groupIntro{min-height:44px;width:auto;max-width:100%;margin:0;font-size:14px}
+#groupIntro{background:var(--control);color:var(--ink);border:1px solid var(--border)}
+#groupIntro::after{content:"  ›";font-size:18px}
+.chat-commands{display:grid;grid-template-columns:max-content 1fr;gap:12px 16px;padding:16px;background:var(--field);border-radius:16px}
+.chat-commands dt{font-weight:750}.chat-commands dd{margin:0}
+.chat-commands ~ a.support-link{display:flex;align-items:center;justify-content:center;min-height:48px;background:var(--accent);color:var(--on-accent);font-weight:700;border-radius:14px;text-decoration:none}
+@media(max-width:370px){#entryOptions{display:grid;grid-template-columns:1fr}#entryOptions .locale-choice span{position:static!important;clip-path:none!important}#entryOptions .locale-choice select{flex:1}}
+.contact-form{display:grid;gap:12px}.contact-form textarea{display:block;width:100%;min-height:120px;margin-top:8px}
+@media(max-width:440px){#entryOptions .locale-choice span{position:absolute;clip-path:inset(50%)}#entryOptions .locale-choice select,#groupIntro{font-size:13px;padding-inline:8px}#entryOptions .locale-choice select{padding-right:26px}}
