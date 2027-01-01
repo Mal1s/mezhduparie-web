@@ -2271,3 +2271,15 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
   #board .holiday-row{padding:10px 12px}
 }
 @media(max-width:359px){#nextUpItems .lesson .class-photo{display:none}}
+
+#content .day-link{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:16px;min-height:76px;color:white;background:#0a201b;border-radius:16px;font-size:1.12rem;border:none}
+.day-link img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 65%;z-index:-1}
+.day-link:after{content:'›';font-size:1.4rem}
+#content .day-link .ui-symbol{color:#d7ffa3}
+.section-drawer #content>.study-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:none;border:none;overflow:visible}
+.section-drawer #content>.study-tiles:empty{display:none}
+.section-drawer #content>.study-tiles button{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:7px;min-height:72px;padding:10px 12px;border-radius:14px;border:1px solid var(--border);background:var(--surface);text-align:left;overflow-wrap:anywhere;line-height:1.2}
+.section-drawer #content>.study-tiles button:last-child:nth-child(odd){grid-column:1/-1;flex-direction:row;justify-content:flex-start;align-items:center;min-height:48px}
+.section-drawer #content>.study-tiles button:after,.study-tiles button>span:last-child{display:none}
+.section-drawer #content>.study-tiles button:is(:hover,:active){background:var(--field)}
+@media(min-width:720px){.section-drawer #content>.study-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}

@@ -39,7 +39,7 @@ import {changeDemoImport,createDemoGroup,demoImportSummary,selectDemoRole} from 
 
 const el = id => document.getElementById(id)
 import {languageUI,groupHelp} from './access.js?v=86'
-import {focusPreview} from './focus.js?v=88'
+import {focusPreview,dayLink} from './focus.js?v=88'
 import {telegramBridge} from './telegram-compat.js'
 const tg = window.Telegram?.WebApp
 const bridge=telegramBridge(tg)
@@ -2664,7 +2664,7 @@ function mainMenu(full=false) {
   if(!demo || !focusMode)content.append(updates)
   const study=node('div','')
   study.className='menu-links'
-  study.append(tool('Мой день','schedule',()=>openMyDay(mainMenu)),tool('Мой помощник','focus',()=>openCoach(mainMenu)),tool('Моя неделя','week',()=>weekReview()))
+  study.append(tool('Мой помощник','focus',()=>openCoach(mainMenu)),tool('Моя неделя','week',()=>weekReview()))
   if(enabled('grades'))study.append(tool('Предметы','subjects',()=>openStudy({catalog:true})),tool('Оценки и архив','grades',openStudy),tool('План занятий','calendar',openLessonPlan))
   if(enabled('attendance'))study.append(tool('Посещаемость','attendance',()=>openAttendance().list()))
   if (enabled('grades') && group.owner) study.append(tool('Учебные долги','homework',openFollowups))
@@ -2707,9 +2707,10 @@ function mainMenu(full=false) {
     start.className='primary'
     controls.append(start,action('Убрать',()=>{dismissGuide();mainMenu()}))
     intro.append(text,controls)
-    content.append(intro)
+    profile.append(intro)
   }
-  content.append(routes,node('h3','Учёба'),study,node('h3','Группа'),groupLinks,node('h3','Профиль и помощь'),profile,supportLink())
+  study.classList.add('study-tiles')
+  content.append(routes,dayLink(action,t('Мой день','My day'),()=>openMyDay(mainMenu)),node('h3','Учёба'),study,node('h3','Группа'),groupLinks,node('h3','Профиль и помощь'),profile,supportLink())
   if(restore) {
     content.scrollTop=restore.scroll
     el('modal').scrollTop=restore.outer

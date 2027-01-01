@@ -1,4 +1,14 @@
 import {symbol} from './symbols.js'
+export function dayLink(action,label,open){
+  const button=action(label,open)
+  button.className='day-link'
+  const img=document.createElement('img')
+  img.src='./library.jpg'
+  img.alt=''
+  img.onerror=()=>img.remove()
+  button.prepend(img,symbol('schedule'))
+  return button
+}
 // Only the demo uses local preferences. Real groups use their server layout.
 export function focusPreview({el,action,node,t,group,render,choose,close,menu,all,tools,roleLabels}){
   let mode='simple'
@@ -92,6 +102,7 @@ export function focusPreview({el,action,node,t,group,render,choose,close,menu,al
       b.append(arrow)
       rows.append(b)
     }
+    content.append(dayLink(action,t('Мой день','My day'),()=>tools.day(menu)))
     const selected=(g.shortcuts || ['tasks','grades','attendance']).filter(id=>g.modules?.[id]!==false)
     if(g.owner || g.canEdit || (g.manager && selected.includes('attendance'))){
       section()
@@ -101,14 +112,17 @@ export function focusPreview({el,action,node,t,group,render,choose,close,menu,al
       if(g.canEdit)row(t('Рабочий стол','Workspace'),()=>tools.workspace(menu),'workspace')
     }
     section()
-    row(t('Мой день','My day'),()=>tools.day(menu),'schedule')
+    rows.classList.add('study-tiles')
     for(const [label,open,key] of tools.sections())row(label,open,key)
     section()
     row(t('Моя группа','My group'),()=>tools.group(menu),'people')
     row(t('Профиль и настройки','Profile and settings'),()=>tools.profile(menu),'profile')
     const more=action(t('Открыть полное меню','Open full menu'),all)
     more.className='primary'
-    content.append(more,action(t('Найти функцию','Find a tool'),()=>tools.search(menu)))
+    const toolsRow=node('div','')
+    toolsRow.className='pair-buttons'
+    toolsRow.append(more,action(t('Найти функцию','Find a tool'),()=>tools.search(menu)))
+    content.append(toolsRow)
     if(preview)content.append(picker,roleField)
     content.append(tools.support())
   }
