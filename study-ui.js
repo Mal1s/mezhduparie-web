@@ -1,3 +1,4 @@
+import {symbol} from './symbols.js'
 import {saveFile} from './save-file.js'
 import {calculator,editBands,editPersonal,countdown} from './study-tools.js?v=92'
 import {assessmentTypes,subjectKey,subjectSettings,subjectScale,courseName,courseKey,lessonFormats} from './subjects.js?v=90'
@@ -588,7 +589,9 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           card.classList.add('archive-card')
           if (term.deleteAt && !term.deleted) copy.append(node('small','Скачать до '+date(term.deleteAt)))
         }
-        card.append(node('span',term.closedAt?'▤':'◷'),copy,node('span','›'))
+          const mark=node('span','')
+          mark.append(symbol(term.closedAt?'archive':'schedule'))
+          card.append(mark,copy,node('span','›'))
         section.append(card)
       }
       content.append(section)

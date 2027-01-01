@@ -1,3 +1,4 @@
+import {symbol} from './symbols.js'
 import {attendanceReport,attendanceChange,attendanceLeads} from './attendance.js?v=94'
 import {saveFile} from './save-file.js?v=32'
 
@@ -76,15 +77,17 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
         button.className='academic-route'
         const copy=node('span','')
         copy.append(node('strong',title),node('small',description))
-        button.append(node('span',icon),copy,node('span','›'))
+        const mark=node('span','')
+        mark.append(symbol(icon))
+        button.append(mark,copy,node('span','›'))
         routes.append(button)
       }
       const mode=value.automatic?.mode || 'both'
-      route('◫','По предметам',value.manager?'Вся группа · процент и журнал каждого предмета':'Мои посещения, пропуски и даты',()=>report({period:'month',courses:true}))
-      if (value.manager && mode!=='polls') route('☷','Журнал студентов','ФИО и посещаемость по предметам',()=>report({period:'month',roster:true}))
-      route('◉',mode==='polls'?'Архив отметок':'Моя посещаемость','Процент, предметы и история',()=>report({personal:true}))
-      if (value.manager) route('▥',mode==='polls'?'Архив группы':'Сводка по группе','Общий процент, фильтры и CSV',()=>report())
-      if (value.automatic?.canEdit) route('◷','Режим посещаемости',modeNames[mode],()=>settings(value.automatic))
+      route('subjects','По предметам',value.manager?'Процент группы по каждой дисциплине':'Мои посещения, пропуски и даты',()=>report({period:'month',courses:true}))
+      if (value.manager && mode!=='polls') route('people','Журнал студентов','Посещения по каждому студенту',()=>report({period:'month',roster:true}))
+      route('attendance',mode==='polls'?'Архив отметок':'Моя посещаемость','Мой процент и история по датам',()=>report({personal:true}))
+      if (value.manager) route('grades',mode==='polls'?'Архив группы':'Сводка по группе','Общий процент, фильтры и CSV',()=>report())
+      if (value.automatic?.canEdit) route('settings','Режим посещаемости',modeNames[mode],()=>settings(value.automatic))
       if(pollsOnly && mode==='journal')return content.append(node('p','Опросы отключены. Группа ведёт только журнал.'))
       if(!pollsOnly)content.append(routes,node('h3',mode==='polls'?'Опросы по парам':mode==='journal'?'Журнал по парам':'Пары и отметки'))
       if (!value.lessons.length) content.append(node('small','Опросов и отметок пока нет.'))
@@ -96,7 +99,10 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
         const copy=node('span','')
         copy.append(node('strong',lesson.title),node('small',dateOf(lesson)+(lesson.endTime?'–'+lesson.endTime:'')))
         if (status) copy.append(node('small',lesson.open?'Опрос открыт':lesson.fact?'Журнал · '+status:'Ответ · '+status))
-        button.append(node('span','▤'),copy,node('span','›'))
+        const mark=node('span','')
+        mark.append(symbol(lesson.open?'polls':'calendar'))
+        button.dataset.pollOpen=String(!!lesson.open)
+        button.append(mark,copy,node('span','›'))
         content.append(button)
       }
     })

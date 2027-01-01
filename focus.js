@@ -1,3 +1,4 @@
+import {symbol} from './symbols.js'
 // Only the demo uses local preferences. Real groups use their server layout.
 export function focusPreview({el,action,node,t,group,render,choose,close,menu,all,tools,roleLabels}){
   let mode='simple'
@@ -77,26 +78,37 @@ export function focusPreview({el,action,node,t,group,render,choose,close,menu,al
   }
   function drawer(content){
     const g=group()
-    const rows=node('div','')
-    rows.className='focus-rows'
-    function row(name,fn){
+    let rows
+    function section(){
+      rows=node('div','')
+      rows.className='focus-rows'
+      content.append(rows)
+    }
+    function row(name,fn,key){
       const b=action(name,fn)
+      b.prepend(symbol(key))
       const arrow=node('span','›')
       arrow.setAttribute('aria-hidden','true')
       b.append(arrow)
       rows.append(b)
     }
     const selected=(g.shortcuts || ['tasks','grades','attendance']).filter(id=>g.modules?.[id]!==false)
-    if(g.owner)row(t('Режим и настройки группы','Group mode and settings'),tools.settings)
-    if(g.manager && selected.includes('attendance'))row(t('Журнал последней пары','Last class register'),()=>tools.journal(menu))
-    if(g.canEdit)row(t('Рабочий стол','Workspace'),()=>tools.workspace(menu))
-    row(t('Мой день','My day'),()=>tools.day(menu))
-    for(const [label,open] of tools.sections())row(label,open)
-    row(t('Моя группа','My group'),()=>tools.group(menu))
-    row(t('Профиль и настройки','Profile and settings'),()=>tools.profile(menu))
+    if(g.owner || g.canEdit || (g.manager && selected.includes('attendance'))){
+      section()
+      rows.classList.add('leader-links')
+      if(g.owner)row(t('Режим и настройки группы','Group mode and settings'),tools.settings,'settings')
+      if(g.manager && selected.includes('attendance'))row(t('Журнал последней пары','Last class register'),()=>tools.journal(menu),'tasks')
+      if(g.canEdit)row(t('Рабочий стол','Workspace'),()=>tools.workspace(menu),'workspace')
+    }
+    section()
+    row(t('Мой день','My day'),()=>tools.day(menu),'schedule')
+    for(const [label,open,key] of tools.sections())row(label,open,key)
+    section()
+    row(t('Моя группа','My group'),()=>tools.group(menu),'people')
+    row(t('Профиль и настройки','Profile and settings'),()=>tools.profile(menu),'profile')
     const more=action(t('Открыть полное меню','Open full menu'),all)
     more.className='primary'
-    content.append(rows,more,action(t('Найти функцию','Find a tool'),()=>tools.search(menu)))
+    content.append(more,action(t('Найти функцию','Find a tool'),()=>tools.search(menu)))
     if(preview)content.append(picker,roleField)
     content.append(tools.support())
   }

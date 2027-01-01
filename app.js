@@ -1,3 +1,4 @@
+import {symbol} from './symbols.js'
 import {goalsHub} from './goals.js'
 import {accountAge} from './account-age.js?v=98'
 import {companionCard} from './companion.js'
@@ -404,6 +405,17 @@ function render() {
   today=date
   const filling=registrationDemo || registrationOpen && hasTelegram && !group
   focusMode?.sync(!!group && !group.pending && !registrationDemo,demo)
+  const nextBlock=el('nextUp')
+  const urgent=el('urgentInbox')
+  if(focusMode?.current()==='pro'){
+    const week=el('weekCard')
+    if(urgent.nextElementSibling!==week)week.before(urgent)
+    if(nextBlock.nextElementSibling!==urgent)urgent.before(nextBlock)
+  }else{
+    const agenda=document.querySelector('.board-content > .agenda')
+    if(nextBlock.nextElementSibling!==agenda)agenda.before(nextBlock)
+    if(urgent.nextElementSibling!==el('holidayStrip'))el('holidayStrip').before(urgent)
+  }
   el('welcomeIntro').hidden=filling
   el('registrationBack').hidden=!filling || registrationDemo && !registration.querySelector('.registration-mode').hidden
   el('welcomeGuide').hidden=filling
@@ -2185,11 +2197,16 @@ function openSupport(event){
   const content=show(t('Связаться с администратором'),back)
   const form=node('form','')
   form.className='contact-form'
+  const title=node('strong',t('Поддержка','Support'))
+  title.className='support-heading'
+  title.prepend(symbol('support'))
+  content.append(title)
   const note=node('p',t('Опиши, что произошло и на каком экране. Администратор увидит твой Telegram ID и @username, если он есть. Не присылай пароли и коды. Ответ придёт в личный чат бота.','Tell us what happened and on which screen. Support sees your Telegram ID and username if available. Do not send passwords or codes. Replies arrive in the bot chat.'))
   const status=node('p','')
   status.setAttribute('role','status')
   const fallback=node('a',t('Открыть поддержку в Telegram','Open support in Telegram'))
-  fallback.className='support-link'
+  fallback.className='support-link support-fallback'
+  fallback.prepend(symbol('mail'))
   fallback.href=el('supportLink').href
   fallback.target='_blank'
   fallback.rel='noopener'
@@ -2532,7 +2549,7 @@ function accessMenu(back=mainMenu,customize=false,query='',initialCount=15) {
 function groupSections(){
   const keys=new Set([...(group.shortcuts||['tasks','grades','attendance']),...(group.menuSections||[])])
   const sections=[]
-  const add=(key,ru,en,open)=>{if(keys.has(key))sections.push([t(ru,en),open])}
+  const add=(key,ru,en,open)=>{if(keys.has(key))sections.push([t(ru,en),open,key])}
   add('calendar','Календарь','Calendar',()=>openGuideBoard('calendar'))
   add('news','Объявления','News',()=>openGuideBoard('news'))
   add('holidays','Праздники и каникулы','Holidays and breaks',()=>holidaySettings(mainMenu))
@@ -2578,11 +2595,17 @@ function mainMenu(full=false) {
   }
   const quick=node('div','')
   quick.className='access-tools'
-  const search=action('Поиск',()=>accessMenu())
-  search.className='primary'
-  quick.append(search,action('Быстрые действия',()=>accessMenu(mainMenu,true)))
+  const tool=(name,key,open)=>{
+    const button=action(name,open)
+    button.prepend(symbol(key))
+    button.classList.add('nav-tool')
+    return button
+  }
+  const search=tool('Поиск','search',()=>accessMenu())
+  search.classList.add('primary')
+  quick.append(search,tool('Быстрые действия','workspace',()=>accessMenu(mainMenu,true)))
   content.append(quick)
-  if(group.owner && !focusMode?.simple())content.append(action(t('Режим и настройки группы','Group mode and settings'),settings))
+  if(group.owner && !focusMode?.simple())content.append(tool(t('Режим и настройки группы','Group mode and settings'),'settings',settings))
   if(group.menuSections && focusMode?.current()==='pro'){
     const links=groupSections()
     if(links.length){
@@ -2591,33 +2614,37 @@ function mainMenu(full=false) {
       pinned.append(node('summary',t('Быстрые разделы','Shortcuts')+' · '+links.length))
       const list=node('div','')
       list.className='menu-links'
-      for(const [label,open] of links)list.append(action(label,open))
+      for(const [label,open,key] of links){
+        const button=action(label,open)
+        button.prepend(symbol(key))
+        list.append(button)
+      }
       pinned.append(list)
       content.append(pinned)
     }
   }
-  if(enabled('grades') && focusMode?.current()==='pro')content.append(action('Мои цели',()=>semesterGoals(mainMenu)))
-  const updates=action(preference(accountKey()+':release')==='80'?'Что нового':'Что нового · 80',()=>releaseCenter(mainMenu))
+  if(enabled('grades') && focusMode?.current()==='pro')content.append(tool('Мои цели','focus',()=>semesterGoals(mainMenu)))
+  const updates=action(preference(accountKey()+':release')==='103'?'Что нового':'Что нового · Меню и профиль',()=>releaseCenter(mainMenu))
   updates.className='release-entry'
   if(!demo || !focusMode)content.append(updates)
   const study=node('div','')
   study.className='menu-links'
-  study.append(action('Мой день',()=>openMyDay(mainMenu)),action('Мой помощник',()=>openCoach(mainMenu)),action('Моя неделя',()=>weekReview()))
-  if(enabled('grades'))study.append(action('Предметы',()=>openStudy({catalog:true})),action('Оценки и архив',openStudy),action('План занятий',openLessonPlan))
-  if(enabled('attendance'))study.append(action('Посещаемость',()=>openAttendance().list()))
-  if (enabled('grades') && group.owner) study.append(action('Учебные долги',openFollowups))
+  study.append(tool('Мой день','schedule',()=>openMyDay(mainMenu)),tool('Мой помощник','focus',()=>openCoach(mainMenu)),tool('Моя неделя','week',()=>weekReview()))
+  if(enabled('grades'))study.append(tool('Предметы','subjects',()=>openStudy({catalog:true})),tool('Оценки и архив','grades',openStudy),tool('План занятий','calendar',openLessonPlan))
+  if(enabled('attendance'))study.append(tool('Посещаемость','attendance',()=>openAttendance().list()))
+  if (enabled('grades') && group.owner) study.append(tool('Учебные долги','homework',openFollowups))
   const groupLinks=node('div','')
   groupLinks.className='menu-links'
-  groupLinks.append(action('Моя группа',()=>directoryScreen()),icon(action('Мои задачи',()=>openPlanner(mainMenu)),'planner'),icon(action('Центр уведомлений',()=>center(mainMenu)),'bell'),
-    action(group.owner?'Письма старосте':'Написать старосте',()=>openLeaderMail(group.owner?undefined:'other')))
-  groupLinks.append(action('Бот в чате группы',()=>chatGuide(mainMenu)))
-  groupLinks.append(action('Праздники и каникулы',()=>holidaySettings(mainMenu)))
-  if (group.canEdit) groupLinks.prepend(action('Рабочий стол',()=>workspacePanel()))
-  if (group.manager) groupLinks.append(action('Управление группой',manage))
+  groupLinks.append(tool('Моя группа','people',()=>directoryScreen()),tool('Мои задачи','tasks',()=>openPlanner(mainMenu)),tool('Центр уведомлений','news',()=>center(mainMenu)),
+    tool(group.owner?'Письма старосте':'Написать старосте','mail',()=>openLeaderMail(group.owner?undefined:'other')))
+  groupLinks.append(tool('Бот в чате группы','polls',()=>chatGuide(mainMenu)))
+  groupLinks.append(tool('Праздники и каникулы','holidays',()=>holidaySettings(mainMenu)))
+  if (group.canEdit) groupLinks.prepend(tool('Рабочий стол','workspace',()=>workspacePanel()))
+  if (group.manager) groupLinks.append(tool('Управление группой','settings',manage))
   if (group.owner || demo) groupLinks.append(action(demo?'Пробный запуск':'Первый запуск группы',groupSetup))
   const profile=node('div','')
   profile.className='menu-links'
-  profile.append(action('Мой профиль',()=>openProfile(mainMenu)),help)
+  profile.append(tool('Мой профиль','profile',()=>openProfile(mainMenu)),help)
   if (demo) profile.prepend(action('Все примеры и роли',()=>examplePanel()))
   if (demo) profile.append(action(registrationDemo?'В демогруппу':'Пример регистрации',()=>{
     el('modal').close()
@@ -2629,10 +2656,7 @@ function mainMenu(full=false) {
   routes.setAttribute('aria-label','Разделы группы')
   for (const [section,label] of [['schedule','Расписание'],['calendar','Календарь'],['news','Объявления']]) {
     const button=action(label,()=>openGuideBoard(section))
-    const mark=node('span','')
-    mark.className='route-mark route-'+section
-    mark.setAttribute('aria-hidden','true')
-    button.prepend(mark)
+    button.prepend(symbol(section))
     if (view===section) button.setAttribute('aria-current','page')
     if (section==='news' && el('newsTab').dataset.unread) button.append(badge(el('newsTab').dataset.unread,'urgent-badge'))
     routes.append(button)
@@ -2861,6 +2885,8 @@ function center(back=mainMenu,selectedTab='Все',searchText='') {
       const button=action('',()=>{if(!row.requiresAck && !read.has(row.id)) rememberRead([row.id]);row.open()})
       button.className='center-row'
       button.dataset.unread=String(unread(row))
+      button.dataset.tone=row.requiresAck?'confirm':['Срочно','Срок прошёл'].includes(row.type)?'urgent':'normal'
+      button.append(symbol(({'Замены':'change','Новости':'news','Задачи':'tasks','Календарь':'calendar','Оценки':'grades'})[row.category]))
       button.append(node('small',row.type+(unread(row) && !row.requiresAck?' · Новое':'')),node('strong',row.label),node('span',row.detail))
       list.append(button)
     }
@@ -2886,7 +2912,7 @@ function openProfile(back=mainMenu) {
   avatar.setAttribute('aria-hidden','true')
   setAvatar(avatar,group.name,demo?'':telegramPhoto)
   const person=node('div','')
-  person.append(node('h3',group.name))
+  person.append(node('h3',group.name),node('small',[group.code,groupRole(group)].filter(Boolean).join(' · ')))
   const age=accountAge(demo?'2025-09-01T10:00:00':firstSeen,new Date(),t('ru','en')==='en')
   identity.append(avatar,person)
   const companion=age?companionCard({age,t,node,action,back:returnTo,show:academicScreen('profile'),
@@ -2900,8 +2926,7 @@ function openProfile(back=mainMenu) {
     node('s',t('Призы','Rewards')),node('s',t('Мировой рейтинг групп','Global group rankings')))
   const info=node('dl','')
   info.className='profile-facts'
-  for (const [label,value] of [['Группа',group.code],['Роль',groupRole(group)],
-    ['Подгруппа',group.subgroup || 'Не назначена'],['Вуз или колледж',group.institution]]) {
+  for (const [label,value] of [['Подгруппа',group.subgroup || 'Не назначена'],['Вуз или колледж',group.institution]]) {
     if (!value) continue
     const item=node('div','')
     item.append(node('dt',label),node('dd',value))
@@ -4998,8 +5023,11 @@ function layoutSettings(back) {
 }
 function releaseCenter(back) {
   const page=workScreen('Что нового',back)
-  preference(accountKey()+':release','80')
+  preference(accountKey()+':release','103')
   const here=()=>releaseCenter(back)
+  page.append(node('h3','Меню и профиль'),node('p','В профиле нажми на карточку стажа, чтобы увидеть все 16 этапов. В уведомлениях замены, которые нужно подтвердить, выделены жёлтым, срочные сообщения — красным.'),
+    action('Открыть профиль',()=>openProfile(here)),action('Центр уведомлений',()=>center(here)))
+  if(group.owner)page.append(node('p','В настройках группы можно выбрать готовый набор быстрых кнопок или собрать свой.'),action('Режим и настройки группы',settings))
   page.append(node('h3','80 · Навигация и вход'),node('p','В демо можно проверить форму на вымышленном коде. Из нового письма стрелка возвращает туда, откуда ты его открыл.'))
   page.append(node('h3','79 · Мой помощник'),node('p','Рассчитай подъём, собери вещи и составь личный план к экзамену.'),action('Открыть помощника',()=>openCoach(here)))
   page.append(node('h3','78 · Переносы и замены'),node('p','Теперь можно перенести часть учебного дня. В уведомлении видны старые и новые время и дата.'))

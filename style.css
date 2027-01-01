@@ -2188,3 +2188,65 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .menu-preview strong{width:100%;font-size:.87rem}
 .menu-preview span{background:var(--accent-soft);color:var(--accent-strong);padding:4px 8px;border-radius:8px;font-size:.82rem;font-weight:600}
 .pinned-sections summary{padding:13px;font-weight:650;cursor:pointer;border:1px solid var(--border);border-radius:14px;background:var(--accent-soft);color:var(--accent-strong)}
+/* Navigation and status marks share the same stroke and follow theme tokens. */
+.ui-symbol{display:block;width:21px;height:21px;flex:none;stroke:currentColor;fill:none;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#content .nav-tool,#content .pinned-sections .menu-links button,.support-heading,.support-fallback{display:flex;align-items:center;gap:11px}
+#content .access-tools .nav-tool{gap:7px;justify-content:center;line-height:1.25}
+#content .nav-tool:not(.primary) .ui-symbol,.focus-rows .ui-symbol{color:var(--accent)}
+.essential82 #content .focus-rows button{justify-content:flex-start;gap:12px;padding:10px 14px;min-height:49px;line-height:1.3}
+.essential82 #content .focus-rows button>span:last-child{margin-left:auto}
+.essential82 #content .leader-links button{background:var(--accent-soft);color:var(--accent-strong)}
+#content .menu-links button.nav-tool{border-radius:0;padding:12px 30px 12px 10px}
+.section-drawer #content>.menu-links{border-radius:15px;overflow:hidden;border:1px solid var(--border);background:var(--surface)}
+.section-drawer #content>h3{margin:11px 0 0;font-size:1.04rem;color:var(--ink)}
+.section-drawer #content .drawer-routes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.section-drawer #content .drawer-routes button{position:relative;display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:.81rem;padding:10px 2px;line-height:1.25;overflow-wrap:anywhere;min-height:66px}
+.drawer-routes .urgent-badge{position:absolute;right:4px;top:3px}
+.section-drawer #content .drawer-routes [aria-current=page]{background:var(--accent);color:var(--on-accent)}
+#content .center-row[data-tone]{grid-template-columns:24px minmax(0,1fr);column-gap:11px;row-gap:4px;background:var(--surface);align-items:center;padding:13px}
+#content .center-row[data-tone] .ui-symbol{grid-column:1;grid-row:1/4;align-self:start;margin-top:2px;color:var(--accent)}
+#content .center-row[data-tone]>:not(svg){grid-column:2;min-width:0;overflow-wrap:anywhere}
+#content .center-row[data-tone] strong{font-size:1rem}
+#content .center-row[data-tone=urgent]{background:var(--danger-bg);border-color:var(--danger-border);border-inline-start:4px solid var(--danger-mark)}
+#content .center-row[data-tone=urgent] :is(.ui-symbol,small){color:var(--danger-fg)}
+#content .center-row[data-tone=confirm]{background:var(--warning-bg);border-color:var(--warning-border);border-inline-start:4px solid var(--warning-fg)}
+#content .center-row[data-tone=confirm] :is(.ui-symbol,small){color:var(--warning-fg)}
+#content .center-row[data-tone=normal][data-unread=false] :is(small,.ui-symbol){color:var(--muted)}
+#content button.academic-route[data-poll-open=true]{border-color:var(--accent);background:var(--accent-soft)}
+#content button.academic-route[data-poll-open=true] small:last-child{font-weight:750;color:var(--accent-strong)}
+.support-heading{font-size:1.1rem;color:var(--accent-strong)}
+.support-heading~p{margin:0;line-height:1.5}
+.support-heading~[role=status]:not(:empty){border-radius:14px;padding:14px;background:var(--accent-soft);color:var(--accent-strong)}
+#content .support-fallback{justify-content:center;padding:12px 14px;min-height:48px;border-radius:14px;background:var(--accent);color:var(--on-accent);font-weight:700;text-decoration:none}
+.preview82:not(.essential82) #board #nextUp{margin:6px 0 12px}
+#content .academic-metrics>div+div{border-inline-start:1px solid var(--border);padding-inline-start:12px}
+#content :is(.course-row,.academic-subject-open,.academic-route,.nav-tool,.focus-rows button,.center-row,.support-fallback):focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+@media(hover:hover){
+  #content .menu-links button:hover,.essential82 #content .focus-rows button:hover{background:var(--field)}
+}
+@media(prefers-reduced-motion:no-preference){
+  #content :is(.focus-rows button,.nav-tool,.center-row,.academic-route,.course-row,.academic-subject-open){transition:background-color .14s,border-color .14s,transform .12s}
+  #content :is(.focus-rows button,.nav-tool,.center-row,.academic-route,.course-row,.academic-subject-open):enabled:active{transform:scale(.985)}
+}
+@media(max-width:355px){
+  #content .access-tools .nav-tool svg{display:none}
+  .section-drawer #content .drawer-routes button{font-size:.76rem}
+}
+@media(min-width:730px){
+  .section-drawer #content>.menu-links{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .section-drawer #content>.menu-links>button{border:0;border-bottom:1px solid var(--border)}
+}
+#modal #content .access-tools button.nav-tool{display:flex;align-items:center;justify-content:center;flex-direction:row}
+#content .activity-list button.center-row[data-tone=confirm]{border-inline-start-color:var(--warning-fg)}
+#content .activity-list button.center-row[data-tone=urgent]{border-inline-start-color:var(--danger-mark)}
+#content .profile-facts div:only-child{grid-column:1/-1}
+#content .profile-identity h3{font-size:1.12rem}
+#content .profile-identity small{font-weight:600}
+#content .academic-overview:has(.score-ring) .academic-metrics>div+div{border:0;padding:0}
+#content form:has(.mode-save) :is(input,select,summary){scroll-margin-block:82px}
+#content form:has(.mode-save) .mode-save{box-shadow:0 0 0 6px var(--surface),0 12px 0 6px var(--surface)}
+#content .course-row>strong,.academic-subject-open strong{font-size:1.04rem;line-height:1.35}
+#content .course-row .course-tags{display:flex;gap:6px;flex-wrap:wrap}
+#board #week button:focus-visible,#board .agenda-tools button:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+#board #week button[aria-current=date]{font-weight:800;box-shadow:inset 0 0 0 2px var(--accent)}
+#board #week button[aria-pressed=true]:not([aria-current=date]){outline:2px solid var(--accent);outline-offset:-2px}
