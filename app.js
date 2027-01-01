@@ -1,4 +1,5 @@
 import {symbol} from './symbols.js'
+import {choiceBar} from './touch.js'
 import {goalsHub} from './goals.js'
 import {accountAge} from './account-age.js?v=98'
 import {companionCard} from './companion.js'
@@ -1214,6 +1215,7 @@ function editor(item={},back,onSaved) {
     form.elements[key].value=item[key] ?? defaults[key] ?? ''
   function updateFields() {
     const lesson=form.elements.kind.value==='lesson'
+    fields.title.placeholder=lesson?'Например, линейная алгебра':'Например, встреча группы'
     if (lesson) fields.title.setAttribute('list',options.id)
     else fields.title.removeAttribute('list')
     form.querySelector('summary').textContent=lesson?'Преподаватель, формат и описание':'Описание события'
@@ -1224,6 +1226,8 @@ function editor(item={},back,onSaved) {
     form.elements.teacher.disabled=form.elements.format.disabled=!lesson
   }
   form.elements.kind.onchange=updateFields
+  choiceBar(form.elements.kind,'Тип записи')
+  form.querySelector('.form-note').remove()
   updateFields()
   form.elements.cancelled.checked=!!item.cancelled
   fields.cancelled.closest('label').hidden=!item.id
@@ -1237,6 +1241,7 @@ function editor(item={},back,onSaved) {
     options.onchange=fields.format.onchange=suggest
     const label=node('label','Подгруппа')
     label.append(options)
+    label.hidden=options.length===1 && !item.subgroup
     submit.before(label)
     if (group.bells?.length) {
       const slots=node('select','')
@@ -1480,16 +1485,24 @@ function settings() {
   form.prepend(picker)
   saveButton.before(conflict)
   saveButton.classList.add('mode-save')
-  form.before(action('Настроить расписание',()=>scheduleWork(settings)))
-  if(enabled('attendance') && group.owner){
-    const configure=action(t('Опросы и журнал · режим и время','Polls and register · mode and timing'),()=>{
+  const routes=node('nav','')
+  routes.className='settings-links'
+  routes.setAttribute('aria-label','Разделы настроек')
+  form.before(routes)
+  form.addEventListener('input',()=>{form.dataset.edited='true'})
+  function route(name,icon,open){
+    const button=action(name,()=>{
       if(form.dataset.edited)return notice(t('Сначала сохрани настройки группы.','Save group settings first.'))
-      openAttendance(settings).configure()
+      open()
     })
-    form.addEventListener('input',()=>{form.dataset.edited='true'})
-    content.append(configure)
+    button.prepend(symbol(icon))
+    routes.append(button)
   }
-  content.append(action('Праздники и каникулы',()=>holidaySettings(settings)))
+  route('Настроить расписание','schedule',()=>scheduleWork(settings))
+  route('Праздники и каникулы','holidays',()=>holidaySettings(settings))
+  if(enabled('attendance') && group.owner){
+    route(t('Опросы и журнал · режим и время','Polls and register · mode and timing'),'attendance',()=>openAttendance(settings).configure())
+  }
   form.elements.code.value=group.code
   form.elements.institution.value=group.institution || ''
   form.querySelector('.time-zone-slot').replaceWith(timeZoneField(group.timeZone || deviceTimeZone))

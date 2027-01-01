@@ -791,6 +791,12 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
         search.setAttribute('aria-label',search.placeholder)
         const list=node('div','')
         list.className='roll-list register-list'
+        const filter=node('div','')
+        filter.className='pair-buttons register-filter'
+        let onlyMissing=false
+        const all=action('Все · '+editing.length,()=>{onlyMissing=false;filterRows()})
+        const blanks=action('Без отметки',()=>{onlyMissing=true;filterRows()})
+        filter.append(all,blanks)
         const save=action('',async()=>{
           if (!edits.size) return
           const controls=page.querySelectorAll('button:enabled,input:enabled,select:enabled')
@@ -880,6 +886,8 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           apply.disabled=!selected
           apply.textContent=selected?'В черновик · '+selected:'Выбери студентов'
           const missing=entries.filter(entry=>!entry.status).length
+          blanks.textContent='Без отметки · '+missing
+          if(entries.length===editing.length)filterRows()
           const skipped=entries.filter(e=>e.box.checked && !e.status).length
           exceptions.hidden=!skipped
           exceptions.textContent='Пропуск без замены отметок · '+skipped
@@ -931,28 +939,32 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
           for (const [id,label] of Object.entries({present:'На паре',late:'Опоздание',absent:'Пропуск',excused:'Уваж. причина'})) {
             choices.add(new Option(label,id))
           }
-          choose(initial)
           const person=node('div','')
           person.append(name)
           if(value.mode!=='journal' && student.answer?.status) person.append(node('small','Опрос · '+answerLabels[student.answer.status]))
           line.append(person,choices)
           list.append(line)
+          choices.value=initial
+          choices.dataset.status=initial
         }
-        sync()
         const empty=node('p','Студент не найден')
         empty.hidden=true
-        search.oninput=()=>{
-          sync()
-          for (const row of list.children) row.hidden=!row.querySelector('strong').textContent.toLowerCase().includes(search.value.trim().toLowerCase())
+        function filterRows(){
+          all.setAttribute('aria-pressed',String(!onlyMissing))
+          blanks.setAttribute('aria-pressed',String(onlyMissing))
+          for (const [i,row] of Array.from(list.children).entries()) row.hidden=(onlyMissing && !!entries[i].status) || !editing[i].name.toLowerCase().includes(search.value.trim().toLowerCase())
+          empty.textContent=onlyMissing && !search.value.trim()?'Все отмечены. Проверь список перед сохранением.':'Студент не найден'
           empty.hidden=!!list.querySelector('section:not([hidden])')
         }
+        search.oninput=sync
+        sync()
         if (!focusId) {
           const tools=node('details','')
           tools.className='register-tools'
           tools.append(node('summary','Групповые действия'),bulk)
           if(entries.length>1) tools.append(multi)
           if(value.mode!=='journal' && entries.some(e=>e.suggestion))tools.append(node('small','Ответы из опроса заполнят только пустые строки. Проверь явку перед сохранением.'))
-          page.append(tally,fill,undo,search,tools)
+          page.append(tally,fill,undo,filter,search,tools)
         }
         page.append(list,empty,save)
       }

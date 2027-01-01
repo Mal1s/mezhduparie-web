@@ -1,5 +1,6 @@
 import {parseSchedule,hasChanges,suggestOriginal,expandDates,sameLesson} from './import-parser.js?v=89'
 import {extractFile,splitGroups,groupKey} from './import-file.js?v=89'
+import {choiceBar} from './touch.js'
 
 export function openScheduleImport({content,day,weekOne,subgroups,groupCode='',bellEnds={},lessons,commit,checkRow,example='',offDays=()=>[]}) {
   content.innerHTML='<form class="import-source"><label>Что добавляем<select name="mode"><option value="add">Новое расписание</option><option value="changes">Замены и отмены</option></select></label><label>Файл расписания<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><details><summary>Вставить текст вручную</summary><label>Текст расписания<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label></details><button class="primary">Получить черновик</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
@@ -25,7 +26,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,groupCode='',b
   const picker=file.closest('label')
   picker.className='upload-zone'
   const hint=document.createElement('small')
-  hint.textContent='Фото, PDF, Excel или текст. Бесплатно, на устройстве. Проверь черновик перед сохранением.'
+  hint.textContent='Фото, PDF, Excel или текст · обработка на устройстве'
   const choose=document.createElement('span')
   choose.className='upload-choice'
   const updateName=()=>{choose.textContent=file.files[0]?.name || 'Выбрать фото или файл'}
@@ -33,6 +34,9 @@ export function openScheduleImport({content,day,weekOne,subgroups,groupCode='',b
   picker.append(choose,hint)
   form.prepend(picker)
   picker.after(source.closest('details'))
+  const syncMode=choiceBar(form.elements.mode,'Что добавляем',{add:'Расписание',changes:'Замены и отмены'})
+  form.prepend(form.querySelector('.choice-bar'))
+  picker.firstChild.textContent=''
 
   const groups=document.createElement('label')
   groups.innerHTML='Группа в файле<select name="fileGroup"></select>'
@@ -42,7 +46,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,groupCode='',b
   let previous,autoMode=false,manualMode=false
   choice.onchange=()=>{clearDraft();if(choice.value) form.requestSubmit()}
   const clearDraft=()=>{if(draft.contains(groups))picker.after(groups);draft.hidden=true;draft.replaceChildren()}
-  const resetMode=()=>{if(autoMode){form.elements.mode.value='add';recurrence.hidden=false;autoMode=false}}
+  const resetMode=()=>{if(autoMode){form.elements.mode.value='add';syncMode();recurrence.hidden=false;autoMode=false}}
   form.elements.file.onchange=()=>{
     resetMode()
     previous=undefined
@@ -72,12 +76,13 @@ export function openScheduleImport({content,day,weekOne,subgroups,groupCode='',b
     sampleButton.type='button'
     sampleButton.textContent='Подставить учебный пример'
     sampleButton.className='sample-import'
-    picker.before(sampleButton)
+    picker.after(sampleButton)
     sampleButton.onclick=()=>{
       previous=undefined;groups.hidden=true;manualMode=false;autoMode=false
       file.value=''
       updateName()
       form.elements.mode.value='add'
+      syncMode()
       recurrence.hidden=false;form.elements.until.value=''
       source.value=example
       source.closest('details').open=true
@@ -90,6 +95,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,groupCode='',b
     const submit=event.submitter || form.querySelector('.primary')
     const controls=[submit,file,form.elements.until,form.elements.date,form.elements.mode,source,sampleButton]
     controls.forEach(control=>control.disabled=true)
+    syncMode()
     clearDraft()
     try {
       const selected=file.files[0]
@@ -153,6 +159,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,groupCode='',b
         'Не удалось прочитать файл. Попробуй скриншот или вставь текст расписания.'
     } finally {
       controls.forEach(control=>control.disabled=false)
+      syncMode()
     }
   }
 
@@ -188,6 +195,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,groupCode='',b
       compare.textContent='Время занято · проверить как замены'
       compare.onclick=()=>{
         form.elements.mode.value='changes'
+        syncMode()
         autoMode=true
         recurrence.hidden=true
         clearDraft()

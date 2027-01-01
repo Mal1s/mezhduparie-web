@@ -143,15 +143,18 @@ export async function dailyPanel(options) {
 
   const status=node('p','Проверяем расписание и открытые дела…')
   page.append(status)
-  const here=()=>dailyPanel(options)
+  let active=options.active || 'Все'
+  const here=()=>dailyPanel({...options,active})
   try {
     const panel=await load()
     if(!status.isConnected) return
     const polls=panel.mode!=='journal',journalOn=panel.mode!=='polls'
     const top=node('div','')
     top.className='leader-next'
-    const steps=pendingSteps(panel)
-    top.append(node('h3',steps.length?'Что сделать · '+steps.length:'На сейчас всё готово'))
+    const ready=panel.lessons.filter(l=>journalOn && l.canRecord)
+    const next=ready.find(l=>l.unmarked)
+    const steps=pendingSteps(panel).filter(s=>s.kind!=='journal' || s.lesson!==next)
+    if(steps.length || !next)top.append(node('h3',steps.length?'Что сделать · '+steps.length:'На сейчас всё готово'))
     const limit=globalThis.matchMedia?.("(min-width:740px)").matches?4:3
     const extra=node('details','')
     if(steps.length>limit) extra.append(node('summary','Ещё действий · '+(steps.length-limit)))
@@ -170,7 +173,7 @@ export async function dailyPanel(options) {
     const routes=node('div','')
     routes.className='leader-routes'
     for(const [label,go] of tools)routes.append(action(label,()=>go(here)))
-    page.replaceChildren(top,routes)
+    page.replaceChildren(top)
     if(panel.exams?.length){
       const exams=node('details','')
       exams.className='leader-exams'
@@ -188,7 +191,6 @@ export async function dailyPanel(options) {
     list.className='daily-list'
     const total=panel.lessons.length
     if(total){
-      const ready=panel.lessons.filter(l=>l.canRecord)
       const completed=ready.filter(l=>!l.unmarked).length
       const meter=node('progress','')
       meter.max=ready.length || 1
@@ -196,18 +198,26 @@ export async function dailyPanel(options) {
       meter.setAttribute('aria-label','Заполнено журналов')
       const filters=node('div','')
       filters.className='center-tabs inbox-tabs'
-      const groups=[['Все',()=>true],['Неполные журналы',l=>l.canRecord && l.unmarked>0],['Ждём ответ',l=>l.open && l.missing.length],['Можно опросить',l=>polls && l.canOpen && !l.polled]]
+      const groups=[['Все',()=>true],['Без отметок',l=>journalOn && l.canRecord && l.unmarked>0],['Ждём ответ',l=>polls && l.open && l.missing.length],['Можно опросить',l=>polls && l.canOpen && !l.polled]]
+      if(!groups.some(([label,test])=>label===active && panel.lessons.some(test)))active='Все'
       for(const [label,test] of groups){
         const count=panel.lessons.filter(test).length
         if(!count) continue
         const button=action(label+' · '+count,()=>{
+          active=label
           for(const b of filters.children) b.setAttribute('aria-pressed',String(button===b))
           panel.lessons.forEach((lesson,i)=>list.children[i].hidden=!test(lesson))
         })
-        button.setAttribute('aria-pressed',String(label==='Все'))
+        button.setAttribute('aria-pressed',String(label===active))
         filters.append(button)
       }
-      if(ready.length) page.append(node('strong','Журналы заполнены · '+completed+' из '+ready.length),meter)
+      if(ready.length){
+        const progress=next?action('',()=>openLesson(next,here,true)):node('section','')
+        progress.className='journal-progress'
+        progress.append(node('strong','Заполнено журналов · '+completed+' из '+ready.length),meter)
+        if(next)progress.append(node('span','Открыть журнал · '+next.time+' · '+next.title+' ›'))
+        top.before(progress)
+      }
       if(filters.childElementCount>1)page.append(filters)
     }
     page.append(list)
@@ -235,8 +245,9 @@ export async function dailyPanel(options) {
       } else if (polls && lesson.open) card.append(node('small','Все ответили'))
       const controls=node('div','')
       controls.className='lesson-controls'
-      if(lesson.canRecord || polls && (lesson.open || lesson.canOpen || lesson.polled)){
-        const button=action(lesson.canRecord?'Журнал':lesson.open || lesson.polled?'Ответы':'Опрос',()=>openLesson(lesson,here,lesson.canRecord))
+      if(journalOn && lesson.canRecord || polls && (lesson.open || lesson.canOpen || lesson.polled)){
+        const record=journalOn && lesson.canRecord
+        const button=action(record?'Журнал':lesson.open || lesson.polled?'Ответы':'Опрос',()=>openLesson(lesson,here,record))
         button.className='primary'
         controls.append(button)
       }
@@ -244,6 +255,8 @@ export async function dailyPanel(options) {
       card.append(controls)
       list.append(card)
     }
+    if(active!=='Все')page.querySelector('.inbox-tabs [aria-pressed=true]')?.click()
+    if(routes.childElementCount)page.append(routes)
     page.append(action('Обновить',here))
   } catch(error) {
     if (status.isConnected) {status.textContent=error.message;page.append(action('Повторить',here))}
@@ -255,9 +268,9 @@ export function pendingSteps(panel) {
   if(panel.requests) steps.push({kind:'requests',title:'Проверить заявки · '+panel.requests})
   if(panel.letters) steps.push({kind:'letters',title:'Прочитать письма · '+panel.letters})
   for(const lesson of panel.lessons) {
-    if(lesson.canRecord && lesson.unmarked) steps.push({kind:'journal',lesson,title:'Заполнить журнал · '+lesson.unmarked})
-    else if(lesson.open && lesson.missing.length && !lesson.reminded) steps.push({kind:'answers',lesson,title:'Проверить ответы · ждём '+lesson.missing.length})
-    else if(lesson.canOpen && !lesson.polled) steps.push({kind:'poll',lesson,title:'Открыть опрос'})
+    if(panel.mode!=='polls' && lesson.canRecord && lesson.unmarked) steps.push({kind:'journal',lesson,title:'Заполнить журнал · '+lesson.unmarked})
+    else if(panel.mode!=='journal' && lesson.open && lesson.missing.length && !lesson.reminded) steps.push({kind:'answers',lesson,title:'Проверить ответы · ждём '+lesson.missing.length})
+    else if(panel.mode!=='journal' && lesson.canOpen && !lesson.polled) steps.push({kind:'poll',lesson,title:'Открыть опрос'})
   }
   if(panel.debts)steps.push({kind:'debts',title:'Открытые долги · '+panel.debts})
   return steps

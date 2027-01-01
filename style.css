@@ -2283,3 +2283,37 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .section-drawer #content>.study-tiles button:after,.study-tiles button>span:last-child{display:none}
 .section-drawer #content>.study-tiles button:is(:hover,:active){background:var(--field)}
 @media(min-width:720px){.section-drawer #content>.study-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Touch controls in staff workflows */
+#content :is(.choice-bar,.register-filter){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;background:var(--field);border-radius:16px}
+#content :is(.choice-bar,.register-filter) button{padding:9px 5px;min-height:44px;background:transparent;color:var(--text);border:none;line-height:1.2}
+#content :is(.choice-bar,.register-filter) [aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+.settings-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#content .settings-links button{display:flex;align-items:center;text-align:left;gap:8px;line-height:1.3;min-height:50px;padding:10px;overflow-wrap:anywhere}
+.settings-links button:last-child:nth-child(odd){grid-column:1/-1}
+.settings-links svg{flex:none;color:var(--accent)}
+#content .mode-save,#content .lesson-editor>button.primary{position:sticky;bottom:4px;z-index:2;min-height:48px;box-shadow:0 6px 0 6px var(--surface)}
+#content .marks-editor>button[type=submit]{position:static;min-height:48px}
+#content .marks-editor input[type=search]{scroll-margin-bottom:110px}
+#content form:has(.mode-save) .mode-option:not(:has(:checked))>small{display:none}
+#content .journal-progress progress::-webkit-progress-bar{border-radius:8px;background:#ffffff40}
+#content .journal-progress progress::-webkit-progress-value{background:var(--current);border-radius:8px}
+#content .journal-progress progress{appearance:none}
+#content :is(.marks-editor,.lesson-editor) :is(input,summary,select){scroll-margin-block:82px}
+#content .marks-editor>details{padding:0 12px}
+#content .marks-editor>details summary{display:flex;align-items:center;justify-content:space-between;font-size:.95rem;min-height:48px;padding:6px 0}
+.marks-editor>details summary:after{content:'＋'}
+.marks-editor>details[open] summary:after{content:'−'}
+#content .marks-editor>details[open]{padding-bottom:12px}
+.grade-count{color:var(--accent-strong)}
+#content :is(.marks-editor,.lesson-editor,.import-source,.register-list,.group-mode) :is(select,input:not([type=radio],[type=checkbox],[type=file]),textarea){font-size:16px}
+#content .journal-progress{display:grid;gap:9px;min-width:0;background:var(--rail);color:var(--rail-text);border:0;border-radius:16px;padding:15px;text-align:left;overflow-wrap:anywhere}
+.journal-progress progress{width:100%;height:8px;border:0;accent-color:var(--current)}
+.journal-progress span{color:var(--current);font-weight:650}
+#content .leader-next{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#content .leader-next>:is(h3,details,button:not([data-kind=requests],[data-kind=letters])){grid-column:1/-1}
+#content .leader-next>button:is([data-kind=requests],[data-kind=letters]){display:flex;padding:10px;gap:8px;min-height:54px}
+#content .leader-next>button:is([data-kind=requests],[data-kind=letters]) b{min-width:25px}
+#content .leader-next>button:is([data-kind=requests],[data-kind=letters])>span:last-child{display:none}
+#content .register-list section[hidden],#content .grade-grid label[hidden],#content .daily-list article[hidden]{display:none}
+@media(max-width:359px){#content .settings-links button{flex-wrap:wrap}}

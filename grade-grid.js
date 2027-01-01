@@ -122,8 +122,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     function setWeight(n){
       weight=n
       for(const b of buttons.children)b.setAttribute('aria-pressed',String(+b.value===weight))
-      hint.textContent=n===1?'Обычная работа. Вес действует только для заполненных строк.':
-        'При расчёте среднего эта оценка учитывается '+n+' '+(n===5?'раз':'раза')+'. Только для заполненных строк.'
+      hint.textContent=n===1?'Обычный вес':'В среднем балле учитывается '+n+' '+(n===5?'раз':'раза')
     }
     for(let n=1;n<=5;n++){
       const b=action('×'+n,()=>setWeight(n))
@@ -157,6 +156,22 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     const entries=node('div','')
     entries.className='grade-grid'
     const inputs=new Map()
+    const find=node('input','')
+    find.type='search'
+    find.placeholder='Найти по ФИО'
+    find.setAttribute('aria-label',find.placeholder)
+    find.onfocus=()=>find.scrollIntoView({block:'center',behavior:'instant'})
+    const total=node('strong','')
+    total.className='grade-count'
+    total.setAttribute('role','status')
+    const filled=new Set()
+    const empty=node('small','Студент не найден')
+    empty.hidden=true
+    find.oninput=()=>{
+      const query=find.value.trim().toLowerCase()
+      roster.forEach(({id,name})=>inputs.get(id).parentElement.hidden=!name.toLowerCase().includes(query))
+      empty.hidden=!!entries.querySelector('label:not([hidden])')
+    }
     const updatePlaceholders=()=>{
       const grades=term.grades.filter(row=>normalize(row.subject)===normalize(fields.subject.value) &&
         (result?row.kind==='result':row.kind!=='result' && normalize(row.title)===normalize(fields.title.value)))
@@ -177,6 +192,9 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       input.oninput=()=>{
         const scale=fields.scale.value
         const value=input.value.trim()
+        if(value)filled.add(id)
+        else filled.delete(id)
+        total.textContent='В черновике · '+filled.size+' из '+roster.length
         if (value) input.dataset.level=gradeTone({value,scale})
         else delete input.dataset.level
         const invalid=value && scale && scale!=='any' && input.dataset.level==='unknown'
@@ -190,10 +208,12 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       input.onkeydown=event=>{
         if (event.key!=='Enter') return
         event.preventDefault()
-        const next=roster[index+1]
+        const next=roster.slice(index+1).find(r=>!inputs.get(r.id).parentElement.hidden)
         if (next) inputs.get(next.id).focus()
         else form.querySelector('button[type=submit]').focus()
       }
+      input.oninvalid=()=>{if(label.hidden){find.value='';find.oninput()}}
+      input.enterKeyHint='next'
       label.append(input,error)
       entries.append(label)
       inputs.set(id,input)
@@ -216,7 +236,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       weights.hidden=result || !['5','10','100'].includes(scale)
       scaleHelp.textContent=scale==='any'?'Текст и числа без шкалы не входят в средний балл.':
         scale==='pass'?'Введи «зачёт» или «незачёт». Зачёты не входят в средний балл.':
-        scale?'От 0 до '+scale+' баллов. Шкала применяется только к заполненным строкам.':
+        scale?'От 0 до '+scale+' баллов':
         'У каждой работы может быть своя шкала. Средние считаются отдельно.'
       setInputMode()
     }
@@ -237,7 +257,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
       button.type='button'
       return button
     }
-    tray.append(node('summary','Вставить из Excel или Google Sheets'),node('small',
+    tray.append(node('summary','Из Excel или Google Sheets'),node('small',
       'Вставь два столбца — номер из списка или ФИО, затем оценку. Можно начать с шаблона.'),paste,
       helper('Скопировать список с номерами',async()=>{
         const text=['№\tФИО\tОценка',...template].join('\n')
@@ -275,7 +295,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     })
     undo.hidden=true
     for (const input of inputs.values()) input.addEventListener('input',()=>{auto.delete(input);undo.hidden=!auto.size})
-    bulk.append(node('summary','Одна оценка для нескольких студентов'),node('small','Сначала введи исключения вручную. Заполним только пустые строки без прежней оценки.'),common,
+    bulk.append(node('summary','Общая оценка'),node('small','Сначала введи исключения вручную. Заполним только пустые строки без прежней оценки.'),common,
       helper('Заполнить свободные строки',()=>{
         const value=common.value.trim(),scale=fields.scale.value
         if (!scale || !value || (scale!=='any' && gradeTone({value,scale})==='unknown')) {
@@ -293,7 +313,13 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
         undo.hidden=!auto.size
         status.textContent=count?'Заполнено строк · '+count+'. Проверь список.':'Свободных строк нет.'
       }),undo)
-    form.append(bulk,tray,status,node('small','Пустое поле оставляет прежнюю оценку. Enter переводит к следующему студенту.'),entries,submit)
+    function clearFilter(){find.value='';find.oninput()}
+    for(const panel of [bulk,tray])panel.addEventListener('toggle',()=>{
+      if(panel.open)clearFilter()
+    })
+    find.addEventListener('input',()=>{if(find.value)bulk.open=tray.open=false})
+    form.classList.add('marks-editor')
+    form.append(bulk,tray,status,node('small','Пустые строки не изменятся.'),total,find,empty,entries,submit)
     content.append(form)
     function hasValues(){return [...inputs.values()].some(input=>input.value.trim())}
     form.onsubmit=async event=>{
