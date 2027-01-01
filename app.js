@@ -4037,7 +4037,8 @@ function toggleDemo() {
 }
 el('leaveDemo').onclick=toggleDemo
 const previewEnabled=!hasTelegram && (document.documentElement.hasAttribute('data-preview82') || new URLSearchParams(location.search).get('preview')==='82')
-if(hasTelegram || previewEnabled){
+// Both the public demo and Telegram need the same menu. Only previews auto-start.
+{
   const choose=role=>selectDemoRole(sample,role)
   if(previewEnabled)choose('student')
   const later=node('section','')
