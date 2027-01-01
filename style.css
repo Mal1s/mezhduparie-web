@@ -2106,7 +2106,22 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #modal #content .age-banner[data-stage="3"]{--tint:#32204e;--deep:#fff1ff}
 .age-banner>span:first-child{display:grid;justify-items:start;gap:5px;font-weight:550;font-size:.86rem;overflow-wrap:anywhere}
 #content .age-banner .profile-age{color:inherit;font-size:clamp(1.3rem,5.6vw,1.8rem);line-height:1.07;font-weight:800;letter-spacing:-.03em}
-.age-banner b{font-size:.84rem;margin-top:5px;padding:5px 10px;background:#ffffffa8;border-radius:12px}
+.age-banner b{display:flex;align-items:center;gap:5px;font-size:.86rem;margin-top:5px;padding:3px 10px 3px 4px;background:#ffffffb8;border-radius:16px}
+.spark-icon{display:inline-flex;width:44px;flex:none;aspect-ratio:1;align-items:center;justify-content:center}
+.spark-icon svg{display:block;width:100%;height:auto;overflow:visible}
+.age-banner .spark-icon{width:36px}
+.stage-caption{display:flex;align-items:center;gap:10px}
+.stage-caption .spark-icon{width:58px}
+@media(prefers-reduced-motion:no-preference){
+  .spark-icon.animated .flame{transform-origin:0 24px;animation:mp-fire 1.3s ease-in-out infinite alternate}
+  .spark-icon.animated .eyes{transform-origin:0 0;animation:mp-blink 5s linear infinite}
+  .spark-icon.animated .rays{animation:mp-rays 30s linear infinite}
+  .spark-icon.animated .orbit{stroke-dasharray:12 4 38 3;animation:mp-orbit 3s linear infinite}
+  @keyframes mp-fire{0%,62%{transform:scale(.97,1.03) skewX(3deg)}36%,100%{transform:scale(1.02,.92) skewX(-4deg)}}
+  @keyframes mp-blink{0%,90%,96%,100%{transform:scaleY(1)}93%{transform:scaleY(.08)}}
+  @keyframes mp-rays{to{transform:rotate(360deg)}}
+  @keyframes mp-orbit{to{stroke-dashoffset:-57}}
+}
 .age-banner[data-stage="3"] b{background:#ffffff25}
 .companion-art{position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;clip-path:inset(0 2% 2% 0 round 28%);width:var(--diameter,52px);aspect-ratio:1;border-radius:28%;font-size:2rem;flex-shrink:0}
 #content .companion-art img{position:absolute;width:400%;height:400%;max-width:none;max-height:none;object-fit:fill;pointer-events:none;filter:brightness(var(--depth,1));border-radius:0}
@@ -2121,7 +2136,7 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 #content .companion-line button>span:nth-child(2){flex:1}
 #content .companion-line button:active{background:var(--accent-soft)}
 .portrait-gallery{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
-.portrait-gallery .companion-art{width:min(64vw,260px)}
+.portrait-gallery .companion-art{width:min(58vw,27vh,260px)}
 .companion-line [aria-current]{background:var(--accent-soft)}
 .companion-line button>b{margin-left:auto;font-size:.8rem;color:var(--accent-strong)}
 .companion-line small{display:block;color:var(--muted)}

@@ -20,5 +20,6 @@ export function accountAge(first,now=new Date(),en=false){
   })
   const fraction=days*86400000/(anniversary(months+1)-anniversary(months))
   return {months:months+fraction,duration:parts.join(' ') || (en?'First day':'Первый день'),
+    daysTo:month=>Math.max(0,(anniversary(month)-day(now))/86400000),
     since:start.toLocaleDateString(en?'en-GB':'ru-RU',{year:'numeric',month:'long',day:'numeric'})}
 }
