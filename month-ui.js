@@ -5,7 +5,7 @@ const pretty=d=>d.split('-').reverse().join('.')
 const hours=r=>r.time?[r.time,r.endTime].filter(Boolean).join('–'):''
 const first=d=>d.slice(0,7)+'-01'
 const shiftMonth=(d,n)=>new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7)-1+n,1)).toISOString().slice(0,10)
-export function monthScreen({show,node,action,group,items,selected,today,close,open,save}) {
+export function monthScreen({show,node,action,group,items,selected,today,close,open,save,week:review}) {
   let date=selected
   const byDay=new Map()
   for(const item of items.filter(i=>!i.cancelled)) {
@@ -14,7 +14,7 @@ export function monthScreen({show,node,action,group,items,selected,today,close,o
   }
   const slots=d=>[...datesOn(group,d).map(h=>({title:h.title,tag:h.off?'rest':'event',time:''})),
     ...periodsOn(group,d).map(r=>({...r,title:periodLabel(r),tag:r.type})),
-    ...(byDay.get(d)||[]).map(i=>({...i,tag:i.exam?'exam':i.kind}))]
+    ...(byDay.get(d)||[]).map(i=>({...i,tag:i.exam || ['test','homework','project'].includes(i.newsType)?'exam':i.kind}))]
     .sort((a,b)=>a.time.localeCompare(b.time))
   function month() {
     const page=show('Календарь месяца',close)
@@ -32,6 +32,7 @@ export function monthScreen({show,node,action,group,items,selected,today,close,o
     const tools=node('div','')
     tools.className='month-tools'
     tools.append(action('Сегодня',()=>{date=today;paint()}),action('Сессия и практика',periods))
+    if(review)tools.append(action('Сдачи за неделю',()=>review(date,month)))
     page.append(nav,grid,legend,tools,list)
     function paint(){
       title.textContent=new Date(date).toLocaleString('ru',{month:'long',year:'numeric',timeZone:'UTC'})

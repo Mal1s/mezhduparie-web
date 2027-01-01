@@ -53,8 +53,9 @@ async function gradePages({group,term,rows}) {
   return pages
 }
 
-export async function gradePdfFile(input) {
+export async function gradePdfFile(input,onPages) {
   const pages=await gradePages(input)
+  onPages?.(pages)
   const parts=[]
   const offsets=[0]
   let length=0
@@ -88,10 +89,12 @@ export async function gradePdfFile(input) {
 export function gradePdfControls({action,label,notice,input,isAvailable=()=>true}) {
   const controls=document.createElement('div')
   controls.className='plan-actions'
-  let file
+  let file,pages
   async function save(share) {
     if (!isAvailable()) {
       file=undefined
+      pages=undefined
+      controls.closest('#content')?.querySelector('.local-export')?.remove()
       button.textContent=label
       shareButton.hidden=true
       notice('Срок хранения оценок истёк.')
@@ -100,16 +103,15 @@ export function gradePdfControls({action,label,notice,input,isAvailable=()=>true
     button.disabled=shareButton.disabled=true
     try {
       if (file) {
-        if (share) await saveFile(file,'Ведомость оценок')
-        else downloadFile(file)
+        if (share) await saveFile(file,'Ведомость оценок',pages)
+        else downloadFile(file,pages)
       }
       else {
         button.textContent='Готовим PDF…'
-        file=await gradePdfFile(input())
+        file=await gradePdfFile(input(),images=>{pages=images})
         button.textContent='Сохранить PDF'
         try {shareButton.hidden=!(navigator.share && navigator.canShare?.({files:[file]}))}
         catch {shareButton.hidden=true}
-        if (button.isConnected && button.closest('dialog')?.open) notice('PDF готов. Нажми «Сохранить PDF».')
       }
     } catch (error) {
       if (!file) button.textContent=label
@@ -118,6 +120,7 @@ export function gradePdfControls({action,label,notice,input,isAvailable=()=>true
     } finally {button.disabled=shareButton.disabled=false}
   }
   const button=action(label,()=>save(false))
+  button.setAttribute('aria-live','polite')
   const shareButton=action('Поделиться PDF',()=>save(true))
   shareButton.hidden=true
   controls.append(button,shareButton)

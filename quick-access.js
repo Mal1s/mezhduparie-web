@@ -86,7 +86,7 @@ export function quickAccess({today,reopen,show,action,node,group,items,news,sect
   }
   page.append(input,history,hint,list)
   const entries=[...sections]
-  for(const course of group.subjects || []) entries.push({title:course.title,detail:'Предмет',keywords:course.teacher,open:back=>openItem(course,back,true)})
+  for(const course of group.modules?.grades===false?[]:group.subjects || []) entries.push({title:course.title,detail:'Предмет',keywords:course.teacher,open:back=>openItem(course,back,true)})
   const sorted=items.slice().sort((a,b)=>{
     const pastA=a.date<today,pastB=b.date<today
     if(pastA!==pastB) return pastA?1:-1

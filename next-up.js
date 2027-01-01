@@ -6,10 +6,10 @@ function localClock(timeZone,now) {
   return fields.year+'-'+fields.month+'-'+fields.day+'T'+fields.hour+':'+fields.minute
 }
 
-export function nextUp(items,news,{timeZone,subgroup='',now=new Date()}) {
+export function nextUp(items,news,{timeZone,subgroup='',done=[],bellEnds={},now=new Date()}) {
   const clock=localClock(timeZone,now)
   const visible=item=>!item.subgroup || item.subgroup===subgroup
-  const deadlines=new Set(news.filter(item=>item.eventId && visible(item)).map(item=>item.eventId))
+  const deadlines=new Set(news.filter(item=>item.eventId && visible(item) && !(item.type==='homework' && done.includes(item.id))).map(item=>item.eventId))
   const start=item=>item.date+'T'+item.time
   const earlier=(item,previous)=>!previous || start(item)<start(previous)
   let current,next,deadline
@@ -17,10 +17,11 @@ export function nextUp(items,news,{timeZone,subgroup='',now=new Date()}) {
     if (item.cancelled || !visible(item)) continue
     const starts=start(item)
     if (item.kind==='lesson') {
-      if (starts<=clock && item.endTime && clock<item.date+'T'+item.endTime) {
-        if (earlier(item,current)) current=item
-      } else if (starts>=clock && earlier(item,next)) next=item
-    } else if (item.kind==='event' && deadlines.has(item.id) && starts>=clock && earlier(item,deadline)) {
+      const lesson=!item.endTime && bellEnds[item.time]>item.time?{...item,endTime:bellEnds[item.time]}:item
+      if (starts<=clock && lesson.endTime && clock<item.date+'T'+lesson.endTime) {
+        if (earlier(lesson,current)) current=lesson
+      } else if (starts>=clock && earlier(lesson,next)) next=lesson
+    } else if (item.kind==='event' && (item.exam?item.date>=clock.slice(0,10):deadlines.has(item.id) && starts>=clock) && earlier(item,deadline)) {
       deadline=item
     }
   }

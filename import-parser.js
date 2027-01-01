@@ -86,8 +86,9 @@ export function parseSchedule(text,fallbackDate,weekOne='') {
       const range=get('time').split(/\s*[-–—−]\s*/)
       const time=range[0]
       const cellDate=explicitDate(get('date'))
+      const cancellation=/^отмен(?:а|ено|ена|ены|яется)(?:\s|$)/iu.test(title)
       if (title && time) rows.push({date:cellDate || date,...details,...(cellDate && parity?{explicit:true}:{}),
-        time:normalizeTime(time),endTime:normalizeTime(get('endTime') || range[1]),title,room:get('room').slice(0,100),source,
+        ...(cancellation?{cancellation}:{}),time:normalizeTime(time),endTime:normalizeTime(get('endTime') || range[1]),title,room:get('room').slice(0,100),source,
         ...(get('teacher')?{teacher:get('teacher').slice(0,80)}:{})})
       continue
     }
@@ -99,7 +100,7 @@ export function parseSchedule(text,fallbackDate,weekOne='') {
     }
     const withoutDate=source.replace(dateToken,'').replace(/"([^"]*)"/g,'$1').trim()
     const matches=[...withoutDate.matchAll(new RegExp(clock,'g'))]
-    const cancellation=/\b(?:cancelled|canceled)\b|(?:^|[^а-яё])отмен(?:а|ено|ена|ены|яется)(?:$|[^а-яё])/i.test(source)
+    const cancellation=/\b(?:cancelled|canceled)\b|(?:^|[^а-яё])отмен(?:а|ено|ена|ены|яется|яются)(?:$|[^а-яё])/i.test(source)
     if (!matches.length) {
       const previous=rows.at(-1)
       if (previous && !previous.title && !foundDate && !tag && day<0 && !cancellation && source.length<=80) {
@@ -127,11 +128,17 @@ export function parseSchedule(text,fallbackDate,weekOne='') {
   return rows
 }
 
+export function hasChanges(text){
+  return /(?:^|\n)\s*(?:замен[аы]|изменения(?: в расписании)?|переносы?)(?=\s|:|$)/iu.test(text) ||
+    /(?:^|[\s;])отмен(?:а|ено|ена|ены|яется|яются)(?=$|[\s;,.!])/iu.test(text)
+}
+
 export function suggestOriginal(row,lessons) {
-  const day=lessons.filter(item=>item.date===row.date && !item.cancelled)
+  const day=lessons.filter(item=>item.date===row.date && !item.cancelled && (!row.subgroup || item.subgroup===row.subgroup))
   const exact=day.filter(item=>row.time && item.time===row.time)
   if(exact.length===1) return exact[0].id
   const name=row.title.trim().toLocaleLowerCase('ru')
+  if(row.cancellation && row.time && !exact.length)return ''
   const named=(exact.length?exact:day).filter(item=>name && item.title.trim().toLocaleLowerCase('ru')===name)
   return named.length===1 ? named[0].id : ''
 }

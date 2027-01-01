@@ -1,13 +1,26 @@
-import {parseSchedule,suggestOriginal,expandDates,sameLesson} from './import-parser.js?v=73'
-import {extractFile,splitGroups} from './import-file.js?v=73'
+import {parseSchedule,hasChanges,suggestOriginal,expandDates,sameLesson} from './import-parser.js?v=89'
+import {extractFile,splitGroups,groupKey} from './import-file.js?v=89'
 
-export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit,checkRow,example=''}) {
+export function openScheduleImport({content,day,weekOne,subgroups,groupCode='',bellEnds={},lessons,commit,checkRow,example='',offDays=()=>[]}) {
   content.innerHTML='<form class="import-source"><label>Что добавляем<select name="mode"><option value="add">Новое расписание</option><option value="changes">Замены и отмены</option></select></label><label>Файл расписания<input name="file" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.xlsx,.csv,.tsv,.txt"></label><label>Дата для строк без даты<input name="date" type="date" required></label><details><summary>Вставить текст вручную</summary><label>Текст расписания<textarea name="source" placeholder="08:30–10:00 Математика ауд. 101"></textarea></label></details><button class="primary">Получить черновик</button><p class="form-note" role="status"></p></form><section class="import-draft" hidden></section>'
   const form=content.querySelector('form')
   const draft=content.querySelector('.import-draft')
   const message=form.querySelector('[role=status]')
   const source=form.elements.source
   form.elements.date.value=day
+  const warning=document.createElement('small')
+  warning.className='import-date-warning'
+  warning.setAttribute('role','status')
+  warning.id='import-date-warning'
+  form.elements.date.setAttribute('aria-describedby',warning.id)
+  form.elements.date.after(warning)
+  function showDayOff(){
+    const date=form.elements.date.value
+    const titles=date?offDays(date):[]
+    warning.hidden=!titles.length
+    warning.textContent=titles.length?titles.join(', ')+' · выходной. Для пар без даты выбери учебный день. Даты в файле сохранятся.':''
+  }
+  showDayOff()
   const file=form.elements.file
   const picker=file.closest('label')
   picker.className='upload-zone'
@@ -15,9 +28,10 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
   hint.textContent='Фото, PDF, Excel или текст. Бесплатно, на устройстве. Проверь черновик перед сохранением.'
   const choose=document.createElement('span')
   choose.className='upload-choice'
-  const updateName=()=>{choose.textContent=file.files[0]?.name || 'Выбрать файл'}
+  const updateName=()=>{choose.textContent=file.files[0]?.name || 'Выбрать фото или файл'}
   updateName()
   picker.append(choose,hint)
+  form.prepend(picker)
   picker.after(source.closest('details'))
 
   const groups=document.createElement('label')
@@ -25,10 +39,12 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
   groups.hidden=true
   picker.after(groups)
   const choice=groups.querySelector('select')
-  let previous
+  let previous,autoMode=false,manualMode=false
   choice.onchange=()=>{clearDraft();if(choice.value) form.requestSubmit()}
-  const clearDraft=()=>{draft.hidden=true;draft.replaceChildren()}
+  const clearDraft=()=>{if(draft.contains(groups))picker.after(groups);draft.hidden=true;draft.replaceChildren()}
+  const resetMode=()=>{if(autoMode){form.elements.mode.value='add';recurrence.hidden=false;autoMode=false}}
   form.elements.file.onchange=()=>{
+    resetMode()
     previous=undefined
     groups.hidden=true
     updateName()
@@ -39,17 +55,18 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
   }
   const resetReview=()=>{clearDraft();message.textContent=''}
   source.oninput=()=>{
+    resetMode()
     previous=undefined;groups.hidden=true
     if (source.value.trim()) file.value=''
     updateName()
     resetReview()
   }
-  form.elements.date.onchange=resetReview
+  form.elements.date.onchange=()=>{resetReview();showDayOff()}
   const recurrence=document.createElement('details')
   recurrence.innerHTML='<summary>Повторять занятия</summary><label>До какой даты включительно<input type="date" name="until"></label><small>Только для строк с пометкой недели, «раз в две недели» или «раз в месяц». Без даты добавится одна пара.</small>'
   form.elements.date.closest('label').after(recurrence)
   form.elements.until.onchange=resetReview
-  form.elements.mode.onchange=()=>{recurrence.hidden=form.elements.mode.value==='changes';resetReview()}
+  form.elements.mode.onchange=()=>{manualMode=true;autoMode=false;recurrence.hidden=form.elements.mode.value==='changes';resetReview()}
   const sampleButton=document.createElement('button')
   if (example) {
     sampleButton.type='button'
@@ -57,7 +74,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
     sampleButton.className='sample-import'
     picker.before(sampleButton)
     sampleButton.onclick=()=>{
-      previous=undefined;groups.hidden=true
+      previous=undefined;groups.hidden=true;manualMode=false;autoMode=false
       file.value=''
       updateName()
       form.elements.mode.value='add'
@@ -92,18 +109,35 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
       groups.hidden=!options.length
       if(options.length && previous!==source.value){
         choice.replaceChildren(new Option('Выбери свою группу',''),...options.map((o,i)=>new Option(o.name,String(i))))
+        const matching=options.map((entry,i)=>groupKey(entry.name)===groupKey(groupCode)?i:-1).filter(i=>i>=0)
+        if(matching.length===1)choice.value=String(matching[0])
+        else if(options.length===1)choice.value='0'
         previous=source.value
       }
       if(options.length && !choice.value){
         message.textContent='Найдено групп · '+options.length+'. Выбери одну для черновика.'
         choice.focus()
+        groups.scrollIntoView({block:'center'})
         return
       }
       const input=options.length?options[Number(choice.value)].text:source.value
-      if(!options.length && /^(?:время|день|дата|пара)[^\n]*[а-яa-z]+-\d+[^\n]*[а-яa-z]+-\d+/imu.test(input))
+      if(options.length && !input.trim())throw new RangeError('В выбранной колонке нет занятий. Проверь группу или выбери другую.')
+      if(!options.length && /^(?:время|день|дата|пара|начало)[^\n]*[а-яёa-z]+[-–— ]?\d+[^\n]*[а-яёa-z]+[-–— ]?\d+/imu.test(input))
         throw new RangeError('Колонки групп сместились. Вставь только свою колонку вместе со временем.')
+      resetMode()
+      if(!manualMode && hasChanges(input)){
+        autoMode=true
+        form.elements.mode.value='changes'
+        recurrence.hidden=true
+      }
       const changes=form.elements.mode.value==='changes'
       const rows=expandDates(parseSchedule(input,form.elements.date.value,weekOne),changes?'':form.elements.until.value,weekOne)
+      for(const row of rows){
+        if(!changes && !row.endTime && bellEnds[row.time]>row.time){
+          row.endTime=bellEnds[row.time]
+          row.fromBell=true
+        }
+      }
       if(!changes && rows.some(r=>r.cancellation)) throw new RangeError('В файле есть отмены. Выбери «Замены и отмены», чтобы сопоставить их с расписанием.')
       if (!rows.length && !changes) {
         source.closest('details').open=true
@@ -112,7 +146,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
       }
       if(rows.length>64) throw new RangeError('Больше 64 строк. Раздели таблицу на части или сократи период повторов.')
       message.textContent=''
-      review(rows.length ? rows.slice(0,64) : [{date:form.elements.date.value,time:'',endTime:'',title:'',room:'',
+      showReview(rows.length ? rows.slice(0,64) : [{date:form.elements.date.value,time:'',endTime:'',title:'',room:'',
         source:'Время не распознано. Выбери пару вручную.'}],changes)
     } catch (error) {
       message.textContent=error instanceof RangeError?error.message:
@@ -122,10 +156,10 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
     }
   }
 
-  function review(rows,changes) {
+  function showReview(rows,changes) {
     draft.hidden=false
     const heading=document.createElement('h3')
-    heading.textContent=groups.hidden?'Черновик расписания':'Черновик · '+choice.selectedOptions[0].textContent
+    heading.textContent=changes?'Проверка замен':'Черновик расписания'
     heading.tabIndex=-1
     requestAnimationFrame(()=>{
       if (!heading.isConnected || draft.hidden) return
@@ -133,9 +167,35 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
       heading.scrollIntoView({block:'start'})
     })
     const note=document.createElement('p')
-    note.textContent='Нажми на пару, чтобы сверить исходную строку и поправить детали. До сохранения расписание не изменится.'
+    note.textContent='Нажми на пару, чтобы проверить или исправить её.'
+    if(changes)note.textContent='Сверь, что изменилось. Каждую отмену отметь отдельно.'
     const review=document.createElement('form')
-    draft.append(heading,note,review)
+    draft.append(heading)
+    if(!groups.hidden){
+      draft.append(groups)
+      if(groupCode && groupKey(choice.selectedOptions[0].textContent)!==groupKey(groupCode)){
+        const warning=document.createElement('strong')
+        warning.className='row-warning'
+        warning.textContent='Название отличается от «'+groupCode+'». Убедись, что выбрана нужная группа.'
+        draft.append(warning)
+      }
+    }
+    draft.append(note)
+    if(!changes && rows.some(row=>lessons.some(item=>!item.cancelled && item.date===row.date && item.time===row.time && !sameLesson(row,item)))){
+      const compare=document.createElement('button')
+      compare.type='button'
+      compare.className='import-switch'
+      compare.textContent='Время занято · проверить как замены'
+      compare.onclick=()=>{
+        form.elements.mode.value='changes'
+        autoMode=true
+        recurrence.hidden=true
+        clearDraft()
+        showReview(rows.map(r=>r.fromBell?{...r,endTime:'',fromBell:false}:r),true)
+      }
+      draft.append(compare)
+    }
+    draft.append(review)
     const photo=file.files[0]
     if(photo && /\.(png|jpe?g|webp)$/i.test(photo.name)){
       const original=document.createElement('details')
@@ -175,6 +235,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
       }
       fields.querySelector('.import-original').textContent=row.source
       const reasons=[]
+      if(row.fromBell)reasons.push('окончание подставлено по звонкам')
       if(!row.endTime || row.endTime<=row.time) reasons.push('окончание пары')
       if(!row.title || row.title.length<3 || /[?�]|\d[:.]\d{2}/.test(row.title)) reasons.push('название')
       if(/[оo](?=\d?[:.])|[:.]\d?[оo]/i.test(row.source)) reasons.push('цифры времени')
@@ -204,7 +265,7 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
     notify.hidden=!changes
     notify.innerHTML='<span><input type="checkbox" name="notify"> Сообщить подписчикам в личку бота</span>'
     const notifyBox=notify.querySelector('input')
-    notifyBox.checked=changes
+    notifyBox.checked=changes && !autoMode
     const tools=document.createElement('div')
     tools.className='import-actions'
     tools.innerHTML='<button type="button">Выбрать готовые</button><button type="button">Снять выбор</button>'
@@ -245,8 +306,10 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
           checkRow?.(item,op==='edit'?existing.filter(l=>l.id!==original.id):existing)
         const caution=get.reasons.length || (op==='edit' && (original?.time!==item.time || original?.cancelled || original?.title!==item.title))
         get.safe=!error && !caution && !cancel && (!changes || op==='edit')
-        if(get.safe) available++
-        get.state.textContent=error || (cancel?'Отмена · проверь':caution?'Сверь с оригиналом':op==='edit'?'Замена':'Новая пара')
+        if(get.safe && !selected) available++
+        const difference=original && op==='edit'?['date','time','endTime','title','room','teacher','subgroup']
+          .filter(k=>(original[k] || '')!==item[k]).map(k=>(original[k] || '—')+' → '+(item[k] || '—')).join(' · '):''
+        get.state.textContent=error || (cancel?'Отмена · '+original.title:difference || (caution?'Сверь с оригиналом':op==='edit'?'Замена':'Новая пара'))
         container.dataset.state=error || caution || cancel?'review':selected?'selected':'ready'
         note.hidden=!selected || !error
         if(selected && error) {note.textContent=error;publish.disabled=true}
@@ -255,6 +318,9 @@ export function openScheduleImport({content,day,weekOne,subgroups,lessons,commit
       }
       ready.disabled=!available || busy || count>=32
       clear.disabled=!count || busy
+      if(!count)selection.textContent=available?'Отметь нужные пары или нажми «Выбрать готовые».':'Проверь строки и отметь нужные галочками.'
+      if(count && count<=32)publish.textContent=(changes?'Применить изменения':'Сохранить пары')+' · '+count
+      else publish.textContent=changes?'Применить выбранные замены':'Сохранить выбранные пары'
       if(publish.disabled && count>0 && count<=32) selection.textContent+=' · Исправь отмеченные строки'
     }
     ready.onclick=()=>{

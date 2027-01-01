@@ -137,30 +137,52 @@ export function planner({initial,draft,show,node,action,group,save,back,news,dat
   else here()
 }
 
-export async function dailyPanel({show,node,action,back,load,openLesson,applications,letters}) {
+export async function dailyPanel(options) {
+  const {show,node,action,back,load,openLesson,applications,letters,replace,debts,tools=[],openDate}=options
   const page=show('Пульт на сегодня',back)
-  const status=node('p','Загружаем пары…')
+
+  const status=node('p','Проверяем расписание и открытые дела…')
   page.append(status)
-  const here=()=>dailyPanel({show,node,action,back,load,openLesson,applications,letters})
+  const here=()=>dailyPanel(options)
   try {
     const panel=await load()
     if(!status.isConnected) return
+    const polls=panel.mode!=='journal',journalOn=panel.mode!=='polls'
     const top=node('div','')
     top.className='leader-next'
     const steps=pendingSteps(panel)
     top.append(node('h3',steps.length?'Что сделать · '+steps.length:'На сейчас всё готово'))
+    const limit=globalThis.matchMedia?.("(min-width:740px)").matches?4:3
     const extra=node('details','')
-    if(steps.length>3) extra.append(node('summary','Ещё действий · '+(steps.length-3)))
+    if(steps.length>limit) extra.append(node('summary','Ещё действий · '+(steps.length-limit)))
     steps.forEach(({title,lesson,kind},i)=>{
-      const button=action('',()=>kind==='requests'?applications(here):kind==='letters'?letters(here):openLesson(lesson,here))
+      const button=action('',()=>kind==='requests'?applications(here):kind==='letters'?letters(here):kind==='debts'?debts(here):openLesson(lesson,here,kind==='journal'))
+      button.dataset.kind=kind
+      const symbol=node('b',({requests:'＋',letters:'✉',journal:'✓',answers:'…',poll:'?',debts:'!'})[kind])
+      symbol.setAttribute('aria-hidden','true')
       const label=node('span','')
       label.append(node('strong',title))
       if(lesson) label.append(node('small',[lesson.time,lesson.title,lesson.subgroup].filter(Boolean).join(' · ')))
-      button.append(label,node('span','›'))
-      ;(i<3?top:extra).append(button)
+      button.append(symbol,label,node('span','›'))
+      ;(i<limit?top:extra).append(button)
     })
-    if(steps.length>3) top.append(extra)
-    page.replaceChildren(top,node('h3','Пары сегодня · '+panel.lessons.length))
+    if(steps.length>limit) top.append(extra)
+    const routes=node('div','')
+    routes.className='leader-routes'
+    for(const [label,go] of tools)routes.append(action(label,()=>go(here)))
+    page.replaceChildren(top,routes)
+    if(panel.exams?.length){
+      const exams=node('details','')
+      exams.className='leader-exams'
+      exams.append(node('summary','Сдачи на ближайшие дни · '+panel.exams.length))
+      for(const event of panel.exams){
+        const link=action('',()=>openDate(event.date))
+        link.append(node('strong',event.title),node('small',event.date.split('-').reverse().join('.')+' · '+event.room))
+        exams.append(link)
+      }
+      page.append(exams)
+    }
+    page.append(node('h3','Пары сегодня · '+panel.lessons.length))
     if(!panel.lessons.length) page.append(node('p','Сегодня нет занятий.'))
     const list=node('div','')
     list.className='daily-list'
@@ -174,7 +196,7 @@ export async function dailyPanel({show,node,action,back,load,openLesson,applicat
       meter.setAttribute('aria-label','Заполнено журналов')
       const filters=node('div','')
       filters.className='center-tabs inbox-tabs'
-      const groups=[['Все',()=>true],['Неполные журналы',l=>l.canRecord && l.unmarked>0],['Ждём ответ',l=>l.open && l.missing.length],['Без опроса',l=>!l.polled]]
+      const groups=[['Все',()=>true],['Неполные журналы',l=>l.canRecord && l.unmarked>0],['Ждём ответ',l=>l.open && l.missing.length],['Можно опросить',l=>polls && l.canOpen && !l.polled]]
       for(const [label,test] of groups){
         const count=panel.lessons.filter(test).length
         if(!count) continue
@@ -186,7 +208,7 @@ export async function dailyPanel({show,node,action,back,load,openLesson,applicat
         filters.append(button)
       }
       if(ready.length) page.append(node('strong','Журналы заполнены · '+completed+' из '+ready.length),meter)
-      page.append(filters)
+      if(filters.childElementCount>1)page.append(filters)
     }
     page.append(list)
     for(const lesson of panel.lessons) {
@@ -202,15 +224,24 @@ export async function dailyPanel({show,node,action,back,load,openLesson,applicat
       facts.className='daily-status'
       const journal=node('span',!lesson.canRecord?'Журнал после пары':lesson.unmarked?'Без отметки · '+lesson.unmarked:'Журнал заполнен')
       journal.className=!lesson.canRecord?'':lesson.unmarked?'pending':'complete'
-      facts.append(node('span',status),journal)
+      if(polls)facts.append(node('span',status))
+      if(journalOn)facts.append(journal)
       card.append(facts)
-      if (lesson.polled && lesson.missing.length) {
+      if (polls && lesson.open && lesson.missing.length) {
         const list=node('details','')
         list.append(node('summary','Без ответа · '+lesson.missing.length))
         for (const name of lesson.missing) list.append(node('p',name))
         card.append(list)
-      } else if (lesson.polled) card.append(node('small','Все ответили'))
-      card.append(action('Открыть журнал и опрос',()=>openLesson(lesson,here)))
+      } else if (polls && lesson.open) card.append(node('small','Все ответили'))
+      const controls=node('div','')
+      controls.className='lesson-controls'
+      if(lesson.canRecord || polls && (lesson.open || lesson.canOpen || lesson.polled)){
+        const button=action(lesson.canRecord?'Журнал':lesson.open || lesson.polled?'Ответы':'Опрос',()=>openLesson(lesson,here,lesson.canRecord))
+        button.className='primary'
+        controls.append(button)
+      }
+      if(replace)controls.append(action('Заменить пару',()=>replace(lesson,here)))
+      card.append(controls)
       list.append(card)
     }
     page.append(action('Обновить',here))
@@ -228,5 +259,6 @@ export function pendingSteps(panel) {
     else if(lesson.open && lesson.missing.length && !lesson.reminded) steps.push({kind:'answers',lesson,title:'Проверить ответы · ждём '+lesson.missing.length})
     else if(lesson.canOpen && !lesson.polled) steps.push({kind:'poll',lesson,title:'Открыть опрос'})
   }
+  if(panel.debts)steps.push({kind:'debts',title:'Открытые долги · '+panel.debts})
   return steps
 }

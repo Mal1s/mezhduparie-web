@@ -6,26 +6,39 @@ export function countdown(date,today) {
 }
 
 export function examEvents(group,today) {
-  return (group.subjects || []).flatMap(course=>['examDate','retakeDate'].filter(key=>course[key]).map(key=>{
-    const label=key==='retakeDate'?'Пересдача':course.assessment || 'Сдача'
-    return {id:key+':'+course.title,kind:'event',course:course.title,exam:key,date:course[key],time:'',
-      title:label+' · '+course.title,room:countdown(course[key],today)}
-  })).sort((a,b)=>a.date.localeCompare(b.date))
+  return (group.subjects || []).flatMap(course=>{
+    const rows=[{key:'examDate',name:course.assessment || 'Сдача',date:course.examDate},
+      {key:'retakeDate',name:'Пересдача',date:course.retakeDate},...(course.assessments || [])]
+    const seen=new Set()
+    return rows.filter(r=>r.date).flatMap(({key,name,date})=>{
+      const signature=date+subjectKey(name)
+      if(seen.has(signature))return []
+      seen.add(signature)
+      return [{id:(key || 'work:'+signature)+':'+course.title,kind:'event',course:course.title,
+        exam:key || 'examDate',date,time:'',title:name+' · '+(course.displayName || course.title),room:countdown(date,today)}]
+    })
+  }).sort((a,b)=>a.date.localeCompare(b.date))
 }
 
-export function goal(series,target,remaining) {
+export function goal(series,target,remaining,weight=1) {
+  if(!Number.isInteger(weight) || weight<1 || weight>5)return null
+  const total=series.weightTotal ?? series.total
   const max=Number(series.scale)
   if (!Number.isInteger(remaining) || remaining<1 || remaining>100 || !Number.isFinite(target) ||
       target<=0 || target>max || Math.abs(target*100-Math.round(target*100))>1e-8) return null
-  const need=Math.max(0,Math.round(target*100)*(series.total+remaining)-Math.round(series.average*series.total*100))
+  const earned=Math.round(series.average*total*100)
+  const finalWeight=total+remaining*weight
+  const need=Math.max(0,Math.ceil((Math.round(target*100)*finalWeight-earned)/weight))
   return {sum:need/100,average:Math.ceil(need/remaining)/100,possible:need<=remaining*max*100,
-    best:Math.floor((Math.round(series.average*series.total*100)+remaining*max*100)/(series.total+remaining))/100}
+    best:Math.floor((earned+remaining*weight*max*100)/finalWeight)/100}
 }
 
-export function nextAverage(row,mark) {
+export function nextAverage(row,mark,weight=1) {
+  if(!Number.isInteger(weight) || weight<1 || weight>5)return null
+  const total=row.weightTotal ?? row.total
   if(!Number.isFinite(mark) || mark<0 || mark>Number(row.scale) ||
      Math.abs(mark*100-Math.round(mark*100))>1e-8) return null
-  return (Math.round(row.average*row.total*100)+Math.round(mark*100))/(100*(row.total+1))
+  return (Math.round(row.average*total*100)+Math.round(mark*100)*weight)/(100*(total+weight))
 }
 
 export function calculator({show,node,back,series,title}) {
@@ -33,6 +46,12 @@ export function calculator({show,node,back,series,title}) {
   const form=node('form','')
   form.className='goal-form'
   form.innerHTML='<label>Шкала<select name="scale"></select></label><p></p><label>Желаемый средний балл<input type="number" step="0.01" min="0.01" name="goal" required></label><label>Сколько работ осталось<input type="number" min="1" max="100" step="1" name="left" value="1" required></label><output aria-live="polite"></output>'
+  const weight=node('select','')
+  for(let n=1;n<=5;n++)weight.add(new Option(n===1?'×1 · обычный':'×'+n,String(n)))
+  const label=node('label','Вес каждой будущей работы')
+  label.append(weight)
+  form.querySelector('output').before(label)
+  weight.onchange=draw
   const {scale,goal:target,left}=form.elements
   for (const row of series) scale.add(new Option('До '+row.scale+' баллов',row.scale))
   scale.closest('label').hidden=series.length===1
@@ -40,7 +59,8 @@ export function calculator({show,node,back,series,title}) {
   const trial=node('section','')
   trial.className='forecast'
   trial.innerHTML='<label>Следующая оценка<input type="number" step="0.01" min="0" inputmode="decimal" name="trial"></label><div class="forecast-marks"></div><output aria-live="polite"></output>'
-  trial.append(node('small','Пробная оценка не записывается в журнал и не влияет на расчёт цели.'))
+  trial.append(node('small','Пробная оценка не попадёт в журнал. Вес выше применяется и к прогнозу, и к цели.'))
+  form.insertBefore(label,target.closest('label'))
   form.insertBefore(trial,target.closest('label'))
   form.insertBefore(node('h3','Расчёт цели'),target.closest('label'))
   const guess=trial.querySelector('input')
@@ -50,13 +70,13 @@ export function calculator({show,node,back,series,title}) {
   function draw() {
     const row=series.find(s=>s.scale===scale.value)
     form.querySelector('p').textContent=!row.total?'Оценок по этой шкале пока нет':'Сейчас · '+fmt(row.average)+' из '+scale.value+'  /  Работ · '+row.total
-    const next=nextAverage(row,guess.valueAsNumber)
+    const next=nextAverage(row,guess.valueAsNumber,+weight.value)
     estimate.replaceChildren()
     const delta=next-row.average
     estimate.append(node('strong',next===null?'Введи от 0 до '+row.scale:!row.total?'Первый балл · '+fmt(next):fmt(row.average)+' → '+fmt(next)),
       node('span',next===null?'До двух знаков после запятой':row.total?'Изменение среднего · '+(delta>0?'+':'')+fmt(delta):'Пример без записи в журнал'))
     for(const b of options.children) b.setAttribute('aria-pressed',String(Number(b.textContent)===guess.valueAsNumber))
-    const value=goal(row,target.valueAsNumber,left.valueAsNumber)
+    const value=goal(row,target.valueAsNumber,left.valueAsNumber,+weight.value)
     output.replaceChildren()
     if (!value) {output.textContent='Укажи цель до '+scale.value+' и от 1 до 100 работ.';return}
     output.append(node('strong',value.possible?'Нужно набрать '+fmt(value.sum)+' из '+fmt(left.valueAsNumber*Number(row.scale)):'Цель недостижима'),
@@ -78,7 +98,7 @@ export function calculator({show,node,back,series,title}) {
   form.oninput=draw
   form.onsubmit=e=>e.preventDefault()
   scale.onchange()
-  page.append(node('h3',title),form,node('small','Прогноз для равноценных работ одной шкалы. Итоги, зачёты и свободные записи исключены. Решение об автомате принимает преподаватель.'))
+  page.append(node('h3',title),form,node('small','Для прогноза у всех будущих работ одной шкалы одинаковый вес. Итоги, зачёты и свободные записи исключены. Решение об автомате принимает преподаватель.'))
 }
 
 export function editBands({show,node,action,group,save,back}) {

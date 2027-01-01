@@ -98,7 +98,7 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
           {id:'plan-reading',subject:'История',format:'independent',subgroup:'',unit:'hours',amount:14,source:'Задание преподавателя'}
         ]},automaticRules:[{id:'sample-rule',subject:'Линейная алгебра',
           criteria:'Сдать самостоятельные работы и набрать не менее 8 из 10 за итоговую контрольную.',
-          source:'Условия преподавателя'}],grades:[
+          source:'Условия преподавателя',requirements:{average:8,scale:'10',attendance:80}}],grades:[
           grade('sample1','Линейная алгебра','Контрольная № 1','9','10',-6,
             {history:[{at:Date.parse(date(-5)),from:'8',to:'9'}]}),
           grade('sample1','Линейная алгебра','Самостоятельная № 2','8','10',-3),
@@ -112,6 +112,11 @@ export function createDemoGroup(today,timeZone,now=Date.now()) {
         ]}
     ]
   }
+  for(let n=0;n<6;n++){
+    const past=date(-45+n)
+    if(new Date(past).getUTCDay()!==0)items.push({id:'prior-'+n,kind:'lesson',title:subjects[n%3],date:past,time:'09:00',endTime:'10:30'})
+  }
+  for(const term of group.study)term.createdAt=Date.parse(date(term.id==='sample-current'?-30:term.id==='sample-term'?-180:-360))
   const finished=items.filter(item=>item.kind==='lesson' && item.date<today && !item.cancelled)
   group.demoAttendance=Object.fromEntries(finished.map((item,index)=>[item.id,{
     open:false,polled:true,answer:{status:index===0?'late':'yes'},

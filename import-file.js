@@ -1,13 +1,29 @@
 const pdfBase='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/'
 const ocrBase='https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/'
 
-async function createReader(progress) {
+async function createReader(progress){
+  let expired=false,timer
+  try{
+    const pending=loadReader(progress).then(async reader=>{
+      if(!expired)return reader
+      await reader.terminate()
+    })
+    return await Promise.race([pending,new Promise((_,reject)=>{
+      timer=setTimeout(()=>{
+        expired=true
+        reject(new RangeError('Не удалось загрузить распознавание за минуту. Проверь интернет, повтори попытку или вставь текст вручную.'))
+      },60000)
+    })])
+  }finally{clearTimeout(timer)}
+}
+async function loadReader(progress) {
   const {default:Tesseract}=await import(ocrBase+'tesseract.esm.min.js')
   return Tesseract.createWorker('rus+eng',1,{
     workerPath:ocrBase+'worker.min.js',
     corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0',
     langPath:'https://tessdata.projectnaptha.com/4.0.0',
     logger:entry=>{
+      if(entry.status==='loading language traineddata')progress('Загружаем языки · '+Math.round(entry.progress*100)+'%')
       if (entry.status==='recognizing text') progress('Распознаём текст · '+Math.round(entry.progress*100)+'%')
     }
   })
@@ -38,25 +54,58 @@ export function pdfLines(content) {
       current.right=left+token.width
     }
   }
-  // Column anchors retain blank group cells in PDFs and positioned OCR output.
-  let columns
-  return rows.map(row=>{
-    const tokens=row.tokens
-    if(/^(время|день|дата|пара)$/iu.test(tokens[0].str.trim()) && tokens.length>=3 &&
-      tokens.slice(1).every(t=>/^[а-яёa-z]{1,10}[- ]?\d{1,4}[а-яёa-z]?$/iu.test(t.str.trim()))) {
-      columns=tokens.map(t=>t.transform[4])
-      return tokens.map(t=>t.str.trim()).join('\t')
+  // A wrapped cell can straddle the baseline of its time, especially in centred tables.
+  const output=[]
+  let header,block=[]
+  const middle=t=>t.transform[4]+(t.width || 0)/2
+  function flush(){
+    if(!block.length)return
+    const times=block.filter(r=>hasClock(r.cells[header.time].join(' ')))
+    if(!times.length)throw new RangeError('Не видно времени пар. Выдели заголовки групп и строки со временем.')
+    const result=new Map(times.map(t=>[t,header.keys.map(()=>[])]))
+    for(const row of block){
+      const closest=times.reduce((a,b)=>Math.abs(a.top-row.top)<=Math.abs(b.top-row.top)?a:b)
+      if(row!==closest && row.cells[header.time].length)
+        throw new RangeError('Строка без понятного времени. Проверь подписи на полях или обрежь фото до таблицы.')
+      const target=result.get(closest)
+      row.cells.forEach((parts,i)=>target[i].push(...parts))
     }
-    if(columns && hasClock(tokens[0].str)) {
-      const cells=columns.map(()=>[])
-      for(const token of tokens) {
-        const index=columns.findLastIndex(left=>left<=token.transform[4]+8)
-        cells[Math.max(0,index)].push(token.str.trim())
-      }
-      return cells.map(c=>c.join(' ')).join('\t')
+    for(const cells of result.values())output.push(cells.map(c=>c.join(' ')).join('\t'))
+    block=[]
+  }
+  for(const row of rows){
+    const labels=row.tokens.map(t=>t.str.trim())
+    const time=labels.findIndex(k=>/^(время|начало|пара)$/iu.test(k))
+    if(time>=0 && time<=1 && labels.length>=time+3 && labels.slice(time+1).every(k=>groupCode.test(k))){
+      flush()
+      header={time,keys:labels,centres:row.tokens.map(middle)}
+      output.push(labels.join('\t'))
+      continue
     }
-    return row.parts.join('')
-  }).join('\n')
+    const line=labels.join(' ')
+    if(header && /^(?:время|дата|день|начало)$/iu.test(labels[0]))
+      throw new RangeError('Не удалось сверить заголовки второй таблицы. Загрузи её отдельно.')
+    if(!header || dayHeading.test(line) || /^(?:замен[аы]|изменения|расписание)(?:\s|$)/iu.test(line)){
+      flush()
+      output.push(header?line:row.parts.join(''))
+      continue
+    }
+    const cells=header.keys.map(()=>[])
+    for(const token of row.tokens){
+      const x=middle(token)
+      const index=header.centres.findIndex((c,i,all)=>i===all.length-1 || x<(c+all[i+1])/2)
+      cells[index].push(token.str.trim())
+    }
+    block.push({top:row.top,cells})
+  }
+  flush()
+  return output.join('\n')
+}
+
+const groupCode=/^(?:группа\s+)?[а-яёa-z]{1,10}[-–— ]?\d{1,4}[а-яёa-z]?$/iu
+const dayHeading=/^(?:понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|числитель|знаменатель|пн|вт|ср|чт|пт|сб|вс|\d{1,2}\.\d{1,2}\.\d{4})[.:]?$/iu
+export function groupKey(name){
+  return name.trim().replace(/^группа\s+/iu,'').toUpperCase().replace(/[\s–—-]/g,'')
 }
 
 export function ocrTable(data) {
@@ -66,10 +115,10 @@ export function ocrTable(data) {
       const {x0,y0,x1,y1}=word.bbox
       tokens.push({str:word.text,width:x1-x0,transform:[0,0,0,0,x0,-(y0+y1)/8]})
     }
-  if(!tokens.some(t=>/^время$/iu.test(t.str))) return data.text
+  if(!tokens.some(t=>/^(время|начало|пара)$/iu.test(t.str))) return data.text
   const grid=pdfLines({items:tokens})
-  const count=s=>s.split('\n').filter(hasClock).length
-  if(count(grid)<count(data.text) || !/^время\t[^\n]+\t/imu.test(grid)) return data.text
+  if(!/^(?:[^\n\t]+\t)?(?:время|начало|пара)\t[^\n]+\t/imu.test(grid)) return data.text
+  if(!hasClock(grid))throw new RangeError('Проверь время пар на фото.')
   return grid
 }
 async function recognizeTable(reader,image) {
@@ -117,7 +166,8 @@ async function extractSheet(file) {
   const book=read(await file.arrayBuffer(),{sheetRows:250,sheets:0})
   const sheet=book.Sheets[book.SheetNames[0]]
   if (!sheet) return ''
-  return utils.sheet_to_json(sheet,{header:1,raw:false,defval:''}).map(row=>row.join('\t')).join('\n')
+  return utils.sheet_to_json(sheet,{header:1,raw:false,defval:''}).map(row=>row.map(cell=>
+    String(cell).replace(/[\r\n\t]+/g,' ').trim()).join('\t')).join('\n')
 }
 
 export async function extractFile(file,progress) {
@@ -152,7 +202,7 @@ export async function extractFile(file,progress) {
 
 export function splitGroups(text) {
   const lines=text.split(/\r?\n/)
-  const group=/^(?:группа\s+)?[а-яёa-z]{1,10}[- ]?\d{1,4}[а-яёa-z]?$/iu
+  const group=groupCode
   for(const sep of [/\t/,/;/,/,/,/\s{2,}/]){
     const table=lines.map(line=>line.split(sep).map(x=>x.trim()))
     const vertical=table.findIndex(row=>row.some(v=>/^группа$/i.test(v)) && row.some(v=>/^(предмет|дисциплина|название)$/i.test(v)))
@@ -167,15 +217,21 @@ export function splitGroups(text) {
       }
       return Array.from(groups,([name,list])=>({name,text:list.join('\n')}))
     }
-    const head=table.findIndex(row=>row.length>=3 && /время|пара|дата|день/iu.test(row[0]) && row.filter(x=>group.test(x)).length>=2)
+    const head=table.findIndex(row=>row.length>=3 && /время|начало|пара|дата|день/iu.test(row[0]) && row.filter(x=>group.test(x)).length>=2)
     if(head<0) continue
     const keys=table[head],start=keys.findIndex(x=>group.test(x))
-    if(start<1 || !keys.slice(start).every(x=>group.test(x)) || new Set(keys).size!==keys.length) continue
+    if(start<1 || !keys.slice(start).every(x=>group.test(x))) continue
+    if(new Set(keys.map(groupKey)).size!==keys.length)throw new RangeError('Повторяются названия групп. Оставь только одну колонку группы и время.')
     const body=[]
     let day=''
+    const context=table.slice(0,head).map(r=>r.join(' ').trim()).filter(s=>dayHeading.test(s) || /^(?:замен[аы]|изменения|расписание)(?:\s|$)/iu.test(s))
     for(const r of table.slice(head+1)) {
       if(!r.some(Boolean) || r.join('|')===keys.join('|')) continue
-      if(r.filter(Boolean).length===1 && /^(?:понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|числитель|знаменатель|\d{1,2}\.\d{1,2}\.\d{4})$/iu.test(r[0])) {
+      if(r.filter(Boolean).length===1 && /^(?:замен[аы]|изменения|расписание)(?:\s|$)/iu.test(r[0])){
+        body.push([...Array(start).fill(''),...keys.slice(start).map(()=>r[0])])
+        continue
+      }
+      if(r.filter(Boolean).length===1 && dayHeading.test(r[0])) {
         body.push([...Array(start).fill(''),...keys.slice(start).map(()=>r[0])])
         day=''
         continue
@@ -184,8 +240,12 @@ export function splitGroups(text) {
       body.push(r)
     }
     if(!body.length || body.some(r=>r.length!==keys.length)) continue
-    return keys.slice(start).map((name,i)=>({name,text:body.filter(r=>r[start+i]).map(r=>[...r.slice(0,start),r[start+i]].join(' ').trim()).join('\n')}))
+    if(body.some(r=>r.slice(start).filter(x=>group.test(x)).length>=2 && /^(время|дата|день|пара)$/iu.test(r[0])))
+      throw new RangeError('На другой странице изменился порядок групп. Загрузи страницы отдельно.')
+    return keys.slice(start).map((name,i)=>({name,text:[...context,...body.filter(r=>r[start+i] && !/^[-–—]+$/.test(r[start+i])).map(r=>[...r.slice(0,start),r[start+i]].join(' ').trim())].join('\n')}))
   }
+  if(lines.some(line=>/^(?:время|дата|день|начало|пара)\s/iu.test(line.trim()) && line.split(/\s+/).filter(x=>group.test(x)).length>=2 && !/[;,\t]/.test(line)))
+    throw new RangeError('Границы групп не видны. Загрузи более чёткое фото или оставь время и свою колонку.')
   const headers=[]
   lines.forEach((s,i)=>{if(/^группа\s+[^:]{1,24}:?$/iu.test(s.trim())) headers.push({name:s.trim(),i})})
   return headers.length<2?[]:headers.map(({name,i},n)=>({name,text:lines.slice(i+1,headers[n+1]?.i).join('\n')}))

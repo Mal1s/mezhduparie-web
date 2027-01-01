@@ -1,5 +1,5 @@
 import {subjectScale} from './subjects.js?v=54'
-import {gradeTone as tone,markLabel} from './grade-progress.js?v=54'
+import {gradeTone as tone,markLabel,weightLabel} from './grade-progress.js?v=92'
 
 export const scaleLabels={mixed:'Смешанная',any:'Свободная запись',5:'5 баллов',10:'10 баллов',100:'100 баллов',pass:'Зачёт / незачёт'}
 const normalize=value=>value.trim().normalize('NFKC').replace(/\s+/gu,' ').toLocaleLowerCase('ru')
@@ -112,6 +112,27 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     fields.scale.value=draft.scale
     const scaleHelp=node('small','')
     form.append(scaleHelp)
+    const weights=node('fieldset','')
+    weights.className='grade-weights'
+    weights.append(node('legend','Вес оценки'))
+    const buttons=node('div','')
+    const hint=node('small','')
+    weights.append(buttons,hint)
+    let weight=draft.weight || 1
+    function setWeight(n){
+      weight=n
+      for(const b of buttons.children)b.setAttribute('aria-pressed',String(+b.value===weight))
+      hint.textContent=n===1?'Обычная работа. Вес действует только для заполненных строк.':
+        'При расчёте среднего эта оценка учитывается '+n+' '+(n===5?'раз':'раза')+'. Только для заполненных строк.'
+    }
+    for(let n=1;n<=5;n++){
+      const b=action('×'+n,()=>setWeight(n))
+      b.type='button'
+      b.value=String(n)
+      buttons.append(b)
+    }
+    setWeight(weight)
+    if(!result)form.append(weights)
     if (works.length) {
       const label=node('label',result?'Выбрать предмет из журнала':'Заполнить существующую работу')
       const select=node('select','')
@@ -126,7 +147,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
         const work=works[Number(select.value)]
         Object.assign(draft,{subject:work.subject,title:result?'':work.title,
           scale:!result || work.kind==='result'?work.scale || 'any':initialScale(work.subject),
-          basis:work.basis || 'regular',source:''})
+          basis:work.basis || 'regular',weight:work.weight || 1,source:''})
         draft.values.clear()
         editor()
       }
@@ -139,7 +160,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     const updatePlaceholders=()=>{
       const grades=term.grades.filter(row=>normalize(row.subject)===normalize(fields.subject.value) &&
         (result?row.kind==='result':row.kind!=='result' && normalize(row.title)===normalize(fields.title.value)))
-      const old=new Map(grades.map(row=>[row.student,markLabel(row.value,row.scale)]))
+      const old=new Map(grades.map(row=>[row.student,markLabel(row.value,row.scale)+weightLabel(row.weight)]))
       inputs.forEach((input,id)=>{
         input.dataset.recorded=String(old.has(id))
         input.placeholder=old.has(id)?'Сейчас '+old.get(id):'—'
@@ -192,6 +213,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     })
     fields.scale.onchange=()=>{
       const scale=fields.scale.value
+      weights.hidden=result || !['5','10','100'].includes(scale)
       scaleHelp.textContent=scale==='any'?'Текст и числа без шкалы не входят в средний балл.':
         scale==='pass'?'Введи «зачёт» или «незачёт». Зачёты не входят в средний балл.':
         scale?'От 0 до '+scale+' баллов. Шкала применяется только к заполненным строкам.':
@@ -277,10 +299,10 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     form.onsubmit=async event=>{
       event.preventDefault()
       Object.assign(draft,{subject:fields.subject.value.trim(),title:fields.title?.value.trim() || '',
-        basis:fields.basis?.value || 'regular',scale:fields.scale.value,
+        basis:fields.basis?.value || 'regular',scale:fields.scale.value,weight:weights.hidden?1:weight,
         values:new Map([...inputs].map(([id,input])=>[id,input.value.trim()])),source:paste.value})
       const payload={term:termId,subject:draft.subject,title:draft.title,scale:draft.scale,kind,
-        ...(result?{basis:draft.basis}:{}),
+        ...(result?{basis:draft.basis}:{weight:draft.weight}),
         entries:[...draft.values].filter(([,value])=>value).map(([student,value])=>({student,value}))}
       if (!payload.entries.length) {status.textContent='Введи хотя бы одну оценку.';return}
       submit.disabled=true
@@ -296,15 +318,15 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
     const content=show(result?'Проверка итогов':'Проверка оценок',editor)
     const adds=preview.entries.filter(row=>row.previous===null)
     const replacements=preview.entries.filter(row=>row.previous!==null &&
-      (row.previous!==row.value || row.previousScale!==preview.scale || result && row.previousBasis!==preview.basis))
+      ((row.previousWeight ?? 1)!==(preview.weight ?? 1) || row.previous!==row.value || row.previousScale!==preview.scale || result && row.previousBasis!==preview.basis))
     const unchanged=preview.entries.length-adds.length-replacements.length
     content.append(node('p',preview.subject+' · '+preview.title+(preview.basis==='automatic'?' · Автомат':'')),
       node('small','Новых: '+adds.length+' · Замен: '+replacements.length+' · Без изменений: '+unchanged))
     for (const row of [...adds,...replacements]) {
       const line=node('p','')
       line.className='study-entry grade-change'
-      const before=markLabel(row.previous,row.previousScale)+(row.previousBasis==='automatic'?' · автомат':'')
-      const next=markLabel(row.value,preview.scale)+(preview.basis==='automatic'?' · автомат':'')
+      const before=markLabel(row.previous,row.previousScale)+weightLabel(row.previousWeight)+(row.previousBasis==='automatic'?' · автомат':'')
+      const next=markLabel(row.value,preview.scale)+weightLabel(preview.weight)+(preview.basis==='automatic'?' · автомат':'')
       const change=node('span','')
       change.className='grade-comparison'
       if (row.previous!==null) {
@@ -330,7 +352,7 @@ export function openGradeGrid({show,node,action,group,save,preview:inspect,notic
         const rows=checkbox.checked?[...adds,...replacements]:adds
         const result=await save('record_grades',{...payload,subject:preview.subject,title:preview.title,
           replaceExisting:checkbox.checked,
-          entries:rows.map(row=>({student:row.student,value:row.value,expected:row.previous,expectedScale:row.previousScale,expectedBasis:row.previousBasis}))})
+          entries:rows.map(row=>({student:row.student,value:row.value,expected:row.previous,expectedScale:row.previousScale,expectedWeight:row.previousWeight,expectedBasis:row.previousBasis}))})
         if (!confirmSave.isConnected || !content.closest('dialog')?.open) return
         back()
         notice('Сохранено · новых '+result.gradeResult.added+' · замен '+result.gradeResult.replaced)

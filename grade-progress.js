@@ -3,6 +3,10 @@ const decimal=new Intl.NumberFormat('ru',{maximumFractionDigits:2})
 const preciseDecimal=new Intl.NumberFormat('ru',{maximumFractionDigits:3})
 const numericMark=/^\d{1,3}(?:[.,]\d{1,2})?$/
 
+export function weightLabel(weight){
+  return weight>1?' ×'+weight:''
+}
+
 export function markLabel(value,scale) {
   return scales.includes(scale)?value+' / '+scale:value
 }
@@ -65,7 +69,8 @@ export function gradeProgress(entries) {
       continue
     }
     if (!grouped.has(entry.scale)) grouped.set(entry.scale,[])
-    grouped.get(entry.scale).push({...entry,value})
+    const weight=Number.isInteger(entry.weight) && entry.weight>=1 && entry.weight<=5?entry.weight:1
+    grouped.get(entry.scale).push({...entry,value,weight})
   }
   const byScale=scales.filter(scale=>grouped.has(scale)).map(scale=>{
     const marks=grouped.get(scale)
@@ -73,9 +78,22 @@ export function gradeProgress(entries) {
       Number.isFinite(new Date(mark.recordedAt).getTime()))
       .sort((a,b)=>a.recordedAt-b.recordedAt || a.title.localeCompare(b.title,'ru'))
     // The gradebook accepts at most two decimal places. Sum hundredths before dividing.
-    const hundredths=marks.reduce((total,row)=>total+Math.round(row.value*100),0)
-    const average=hundredths/(marks.length*100)
-    return {scale,average,total:marks.length,undated:marks.length-dated.length,dated}
+    const weightTotal=marks.reduce((total,row)=>total+(row.weight ?? 1),0)
+    const hundredths=marks.reduce((total,row)=>total+Math.round(row.value*100)*(row.weight ?? 1),0)
+    const average=hundredths/(weightTotal*100)
+    const sum=marks.reduce((total,row)=>total+Math.round(row.value*100),0)/100
+    return {scale,average,sum,weightTotal,total:marks.length,undated:marks.length-dated.length,dated}
   })
   return {byScale,other}
+}
+
+// Compare the cumulative average before and after the latest recorded batch.
+// Missing dates make the order uncertain, so never guess the last grade.
+export function gradeImpact(entries) {
+  return gradeProgress(entries).byScale.map(({scale,average,total,dated,undated})=>{
+    const latest=dated.at(-1)?.recordedAt
+    const prior=undated?[]:dated.filter(row=>row.recordedAt<latest)
+    const previous=gradeProgress(prior).byScale[0]?.average??null
+    return {scale,average,total,previous,undated,change:previous===null?null:average-previous}
+  })
 }

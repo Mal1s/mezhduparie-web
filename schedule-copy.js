@@ -105,3 +105,42 @@ export function changeText(code,lines) {
 export const describe=item=>[item.title,item.date?.split('-').reverse().join('.'),
   item.time && [item.time,item.endTime].filter(Boolean).join('–'),
   item.cancelled?'Отменена':item.room,item.cancelled?'':item.teacher].filter(Boolean).join(' · ')
+
+// Preserve marked lessons and the references needed for historical reports.
+export function resetPlan(data){
+  const held=new Set((data.terms || data.study || []).flatMap(t=>Object.keys(t.lessonPlan?.held || {})))
+  const items=data.items.filter(i=>i.kind==='lesson')
+  const removable=items.filter(i=>!held.has(i.id) &&
+    !Object.values((data.attendance || data.demoAttendance)?.[i.id]?.facts || {}).some(Boolean))
+  return {count:removable.length,kept:items.length-removable.length,removable}
+}
+
+export function resetLessons(data,now=Date.now()){
+  requireCopy(!(data.importTrash?.until>now),'Сначала восстанови предыдущий сброс или дождись окончания срока')
+  const {removable}=resetPlan(data)
+  requireCopy(removable.length,'Нет пар без отметок для сброса')
+  const ids=new Set(removable.map(i=>i.id))
+  data.importTrash={reset:true,until:now+86400000,items:removable,before:[]}
+  data.items=data.items.filter(i=>!ids.has(i.id))
+  for(const id of ids){
+    const record=(data.attendance || data.demoAttendance)?.[id]
+    if(record?.poll && !record.poll.closed) record.poll.closed='changed'
+    if(record?.open)record.open=false
+  }
+  delete data.importBatch
+  delete data.copyBatch
+  delete data.dayUndo
+}
+
+export function recoverLessons(data,now=Date.now()){
+  const trash=data.importTrash
+  requireCopy(trash?.reset && trash.until>now,'Срок восстановления истёк')
+  const draft=[...data.items]
+  for(const item of trash.items){
+    requireCopy(!item.subgroup || data.subgroups?.includes(item.subgroup),'Верни подгруппу «'+item.subgroup+'» в настройках')
+    requireCopy(!draft.some(i=>i.id===item.id) && !hasConflict(draft,item),'Сначала устрани пересечение · '+item.date+' '+item.time)
+    draft.push(item)
+  }
+  data.items=draft
+  delete data.importTrash
+}

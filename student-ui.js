@@ -179,7 +179,7 @@ export function studentPanel({show,node,action,back,read,save,attendance,travel,
   }
   function forecast(){
     const body=panel('Прогноз оценок',home)
-    const grades=read().study?.find(t=>!t.closedAt && !t.deleted)?.grades.filter(g=>g.student===read().uid)||[]
+    const grades=read().modules?.grades===false?[]:read().study?.find(t=>!t.closedAt && !t.deleted)?.grades.filter(g=>g.student===read().uid)||[]
     body.append(node('small','Только твои оценки за текущий семестр. Шкалы считаются отдельно.'))
     for(const title of new Set(grades.map(g=>g.subject))){
       const series=gradeProgress(grades.filter(g=>g.subject===title)).byScale
@@ -192,8 +192,9 @@ export function studentPanel({show,node,action,back,read,save,attendance,travel,
     const p=personal(),limit=node('input','')
     limit.type='number';limit.min=0;limit.max=100;limit.value=p.limit||0
     const status=node('small','Проверяем журнал…')
-    body.append(field('Лимит пропусков за месяц',limit),status,node('small','0 отключает контроль. Уважительные причины и опоздания исключены. Это личная цель.'))
-    void attendance().then(t=>{
+    const attendanceOn=read().modules?.attendance!==false
+    if(attendanceOn)body.append(field('Лимит пропусков за месяц',limit),status,node('small','0 отключает контроль. Уважительные причины и опоздания исключены. Это личная цель.'))
+    if(attendanceOn)void attendance().then(t=>{
       const sync=()=>{status.textContent=warningText(t.absent,Number(limit.value)) || 'За этот месяц · '+t.absent}
       limit.oninput=sync;sync()
     }).catch(()=>status.textContent='Не удалось загрузить журнал')
@@ -202,6 +203,7 @@ export function studentPanel({show,node,action,back,read,save,attendance,travel,
     for(const [key,name] of Object.entries(reminderKinds)){
       const row=node('div','')
       row.className='coach-reminder'
+      if(!attendanceOn && key==='limits')row.hidden=true
       const toggle=node('input',''),time=node('input','')
       toggle.type='checkbox';toggle.checked=!!p.reminders?.[key]
       time.type='time';time.value=p.reminders?.[key]||({bag:'20:00',tasks:'18:00',revision:'17:00',limits:'19:00'})[key]

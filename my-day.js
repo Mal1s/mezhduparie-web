@@ -90,7 +90,9 @@ export function updateHelper(personal,body) {
   if(body.action==='student_set') return studentSetting(personal,body)
   if(body.action==='layout_set') {
     const {field,value}=body
-    const valid=['dense','compact','timing','events','details'].includes(field) ? typeof value==='boolean' : field==='favorites' &&
+    const valid=field==='companion'?['spark','flare'].includes(value):['dense','compact','timing','events','details'].includes(field) ? typeof value==='boolean' : field==='pinnedCourses' ?
+      Array.isArray(value) && value.length<=5 && new Set(value).size===value.length &&
+      value.every(k=>typeof k==='string' && k.length>0 && k.length<=256 && k===k.trim()) : field==='favorites' &&
       Array.isArray(value) && value.length<=3 && new Set(value).size===value.length &&
       value.every(k=>typeof k==='string' && /^[a-zA-Z]{1,24}$/.test(k))
     if(!valid) throw new RangeError('Проверь настройки главной')
@@ -216,6 +218,7 @@ export function studentAlerts(data,now,absences) {
     const p=data.personal?.[uid]
     if(!p?.reminders || !/^u[1-9]\d*$/.test(uid)) continue
     const lines=[]
+    let includesLimits=false
     let tomorrow
     for(const kind of Object.keys(reminderKinds)) {
       const at=p.reminders[kind]
@@ -224,7 +227,7 @@ export function studentAlerts(data,now,absences) {
       const dueDay=time<at?shiftDate(day,-1):day
       if(p.sent?.[kind]===dueDay || elapsed>=10) continue
       let line=''
-      if(kind==='limits' && p.limit) line=warningText(absences(uid),p.limit)
+      if(kind==='limits' && p.limit && data.modules?.attendance!==false) line=warningText(absences(uid),p.limit)
       if(kind==='revision') {
         const plans=(p.plans || []).filter(r=>r.date>=day && r.start<=day && r.done.length<r.items.length)
         line=plans.flatMap(r=>{
@@ -238,11 +241,12 @@ export function studentAlerts(data,now,absences) {
           tomorrow.tasks.map(t=>t.title).join('\n')
       }
       if(!line) continue
+      if(kind==='limits')includesLimits=true
       lines.push(reminderKinds[kind]+'\n'+line.slice(0,800))
       p.sent ??= {}
       p.sent[kind]=dueDay
     }
-    if(lines.length) messages.push({chat_id:uid.slice(1),text:lines.join('\n\n')})
+    if(lines.length) messages.push({chat_id:uid.slice(1),text:lines.join('\n\n'),...(includesLimits?{modules:['attendance']}:{})})
   }
   return messages
 }

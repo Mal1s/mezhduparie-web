@@ -1,8 +1,27 @@
-import {calculator,editBands,editPersonal,countdown} from './study-tools.js?v=68'
-import {assessmentTypes,subjectKey,subjectSettings,subjectScale} from './subjects.js?v=54'
+import {saveFile} from './save-file.js'
+import {calculator,editBands,editPersonal,countdown} from './study-tools.js?v=92'
+import {assessmentTypes,subjectKey,subjectSettings,subjectScale,courseName,courseKey,lessonFormats} from './subjects.js?v=90'
 import {gradePdfControls} from './grade-pdf.js?v=32'
-import {openGradeGrid,scaleLabels} from './grade-grid.js?v=54'
-import {formatAverage as formatScore,markLabel,gradeProgress,gradeSummary,gradeTone as markTone,scoreTone as tone} from './grade-progress.js?v=54'
+import {openGradeGrid,scaleLabels} from './grade-grid.js?v=92'
+import {formatAverage as formatScore,markLabel,weightLabel,gradeImpact,gradeProgress,gradeSummary,gradeTone as markTone,scoreTone as tone} from './grade-progress.js?v=98'
+
+export function gradeRows(current,term){
+  return term.grades.filter(row=>current.manager || row.student===current.uid).map(row=>({...row,
+    person:current.studyMembers?.[row.student] || (row.student===current.uid?current.name:'Участник группы'),
+    title:row.title+(row.basis==='automatic'?' · Автомат':'')}))
+}
+
+export function gradesCsv(rows){
+  const cell=value=>{
+    const text=String(value ?? '')
+    return '"'+(/^[\s]*[=+@-]/.test(text)?"'":'')+text.replaceAll('"','""')+'"'
+  }
+  const lines=[['Студент','Предмет','Работа','Оценка','Шкала','Вес','Вид'],...rows.map(row=>[
+    row.person,row.subject,row.title,row.value,scaleLabels[row.scale] || 'Свободная запись',
+    row.kind!=='result' && ['5','10','100'].includes(row.scale)?row.weight ?? 1:'',
+    row.kind==='result'?'Итог':'Работа'])]
+  return '\uFEFF'+lines.map(line=>line.map(cell).join(';')).join('\r\n')
+}
 
 const date = value=>new Date(value).toLocaleDateString('ru')
 
@@ -20,7 +39,7 @@ export function personalStudy(snapshot) {
 }
 
 export function showStudy({show,node,action,group:groupData,back,save,preview,history,notice,contact,gradebookLink,
-  today,courseTitle,catalog=false,personal=false,enterGrades=false,archive=false,active:direct=false,openReport,openNewsArchive}) {
+  today,savePins,clock='00:00',isDayOff=()=>false,courseTitle,catalog=false,personal=false,enterGrades=false,archive=false,active:direct=false,openReport,openNewsArchive}) {
   const group=()=>personal?personalStudy(groupData()):groupData()
   const snapshot=group()
   const terms=snapshot.study || []
@@ -51,14 +70,37 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     return badges
   }
 
+  function pinned(current){
+    if(!savePins)return []
+    const names=[...(current.items || []).filter(i=>i.kind==='lesson' && !i.cancelled).map(i=>i.title),
+      ...(current.subjects || []).map(s=>s.title)]
+    for(const term of current.study || [])if(!term.closedAt){
+      for(const row of [...(term.grades || []),...(term.automaticRules || [])])names.push(row.subject)
+    }
+    const available=new Set(names.map(title=>courseKey(current,title)))
+    return [...new Set((current.personal?.layout?.pinnedCourses || []).map(key=>courseKey(current,key)).filter(key=>available.has(key)))]
+  }
+  function upcomingLessons(current,matches) {
+    return (current.items || []).filter(i=>i.kind==='lesson' && !i.cancelled && !isDayOff(i) && matches(i.title) &&
+      (i.date>today || i.date===today && (i.endTime || i.time)>clock) && (!i.subgroup || current.manager || i.subgroup===current.subgroup))
+      .sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))
+  }
+
   function directory(returnTo) {
     const current=group()
     const page=show('Предметы',returnTo)
     const term=current.study.find(item=>!item.closedAt)
     const names=new Map()
-    const add=title=>names.set(subjectKey(title),title)
+    const add=title=>names.set(courseKey(current,title),subjectSettings(current,title)?.title || title)
     for (const lesson of current.items || []) if (lesson.kind==='lesson' && !lesson.cancelled) add(lesson.title)
-    for (const row of term?.grades || []) add(row.subject)
+    const mine=new Map()
+    for (const row of term?.grades || []){
+      add(row.subject)
+      if(row.student!==current.uid)continue
+      const key=courseKey(current,row.subject)
+      if(!mine.has(key))mine.set(key,[])
+      mine.get(key).push(row)
+    }
     for (const row of term?.automaticRules || []) add(row.subject)
     for (const item of current.subjects || []) add(item.title)
     const here=()=>directory(returnTo)
@@ -78,27 +120,242 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       const empty=node('small','Совпадений нет')
       empty.hidden=true
       search.oninput=()=>{
-        for (const row of list.children) row.hidden=!subjectKey(row.firstChild.textContent).includes(subjectKey(search.value))
+        for (const row of list.children) row.hidden=!row.dataset.search.includes(subjectKey(search.value))
         empty.hidden=!!list.querySelector('button:not([hidden])')
       }
       page.append(search,empty)
     }
-    for (const title of [...names.values()].sort((a,b)=>a.localeCompare(b,'ru'))) {
+    if(savePins && mine.size){
+      const metrics=[]
+      for(const [key,grades] of mine){
+        const title=names.get(key)
+        for(const row of gradeImpact(grades))metrics.push({...row,title})
+      }
+      if(metrics.length){
+        const report=action('Моя динамика по предметам  →',()=>impact(metrics,here))
+        report.className='open-impact'
+        page.insertBefore(report,page.firstChild)
+      }
+    }
+    const pins=pinned(current)
+    const priority=title=>pins.includes(courseKey(current,title))?0:1
+    if(savePins && names.size && !pins.length)page.append(node('small','Открой предмет, чтобы закрепить его в начале списка.'))
+    for (const title of [...names.values()].sort((a,b)=>priority(a)-priority(b)||courseName(current,a).localeCompare(courseName(current,b),'ru'))) {
       const button=action('',()=>course(title,here))
       button.className='course-row'
-      button.append(node('strong',title),node('span','›'),subjectInfo(current,title))
+      const display=courseName(current,title)
+      const settings=subjectSettings(current,title)
+      button.dataset.search=subjectKey([display,title,...(settings?.aliases || [])].join(' '))
+      button.append(node('strong',display),node('span','›'),subjectInfo(current,title))
+      const own=mine.get(courseKey(current,title)) || []
+      const marks=node('div','')
+      marks.className='course-marks'
+      marks.append(node('small',own.length?'Мои оценки':'Оценок пока нет'))
+      for(const grade of own.slice(-5)){
+        const mark=node('b',markLabel(grade.value,grade.scale))
+        mark.className='grade-value'
+        mark.dataset.level=gradeTone(grade)
+        mark.title=grade.title
+        marks.append(mark)
+      }
+      if(own.length>5)marks.append(node('small','Всего · '+own.length))
+      button.append(marks)
+      if(!priority(title)){
+        const key=courseKey(current,title)
+        const next=upcomingLessons(current,name=>courseKey(current,name)===key)[0]
+        const when=next?.date===today?(next.time<=clock?'Сейчас':'Сегодня'):next?.date.split('-').reverse().slice(0,2).join('.')
+        const line=node('small',next?'★ '+when+' · '+next.time+(next.room?' · '+(/^\d/.test(next.room)?'Ауд. ':'')+next.room:''):'★ Закреплено · новых пар пока нет')
+        line.className='pinned-next'
+        button.dataset.pinned='true'
+        button.append(line)
+      }
       list.append(button)
     }
     page.append(list)
   }
 
+  function impact(rows,backToList,selected='all'){
+    const page=show('Моя динамика',backToList)
+    page.append(node('p','Как изменился средний балл за семестр после последних отметок. Вес работ учтён. Итоговые оценки и зачёты не входят в расчёт.'))
+    const filters=node('div','')
+    filters.className='impact-filters'
+    const list=node('div','')
+    list.className='impact-list'
+    function paint(){
+      for(const b of filters.children)b.setAttribute('aria-pressed',String(b.dataset.filter===selected))
+      list.replaceChildren()
+      for(const scale of ['5','10','100']){
+        const parts=rows.filter(r=>r.scale===scale && (selected==='all'||(r.change!==null && (selected==='up'?r.change>0:r.change<0))))
+          .sort((a,b)=>a.average-b.average)
+        if(!parts.length)continue
+        list.append(node('h3','Шкала до '+scale))
+        for(const part of parts){
+          const line=action('',()=>course(part.title,()=>impact(rows,backToList,selected)))
+          line.className='impact-row'
+          const score=node('b',formatAverage(part.average,scale)+' / '+scale)
+          score.className='grade-value'
+          score.dataset.level=scoreTone(part.average,Number(scale))
+          const bar=node('span','')
+          bar.className='score-track'
+          bar.dataset.level=score.dataset.level
+          bar.style.setProperty('--score',100*part.average/Number(scale)+'%')
+          const trend=part.change===null?(part.undated?'Нет даты у части работ':'Пока нет сравнения'):
+            part.change===0?'Без изменений':(part.change>0?'↑ Рост':'↓ Снижение')+' · было '+formatAverage(part.previous,scale)
+          line.append(node('strong',courseName(group(),part.title)),score,bar,node('small',trend+' · Работ: '+part.total),node('span','›'))
+          list.append(line)
+        }
+      }
+      if(!list.children.length)list.append(node('p',selected==='up'?'Пока нет предметов с ростом балла.':'Предметов со снижением балла нет.'))
+    }
+    for(const [id,title] of [['all','Все'],['down','Снижение'],['up','Рост']]){
+      const filter=action(title,()=>{selected=id;paint()})
+      filter.dataset.filter=id
+      filters.append(filter)
+    }
+    page.append(filters,list)
+    paint()
+  }
+
   function course(title,returnTo) {
     const current=group()
     const term=current.study.find(item=>!item.closedAt)
-    const page=show(title,returnTo)
     const settings=subjectSettings(current,title)
+    title=settings?.title || title
+    const display=courseName(current,title)
+    const page=show(display,returnTo)
     const here=()=>course(title,returnTo)
     page.append(subjectInfo(current,title))
+    if(savePins){
+      const key=courseKey(current,title)
+      const pin=action('',async()=>{
+        const list=pinned(group())
+        const next=list.includes(key)?list.filter(k=>k!==key):[...list,key]
+        if(next.length>5)return notice('Можно закрепить до пяти предметов. Сначала открепи один из них.')
+        pin.disabled=true
+        pin.textContent='Сохраняю…'
+        try{await savePins(next)}catch{ /* savePersonal reports the error. */ }
+        finally{pin.disabled=false;paint()}
+      })
+      const paint=()=>{
+        const selected=pinned(group()).includes(key)
+        pin.setAttribute('aria-pressed',String(selected))
+        pin.textContent=selected?'★  Открепить предмет':'☆  Закрепить в моих предметах'
+      }
+      pin.className='pin-course'
+      paint()
+      page.append(pin)
+    }
+    const matches=name=>courseKey(current,name)===courseKey(current,title)
+    const grades=term?.grades.filter(row=>matches(row.subject) && row.student===current.uid) || []
+    const marks=node('div','')
+    marks.className='course-marks'
+    marks.append(node('strong','Мои оценки'))
+    if(!grades.length)marks.append(node('small','Пока нет'))
+    for(const g of grades.slice(-5)){
+      const mark=node('b',markLabel(g.value,g.scale))
+      mark.className='grade-value'
+      mark.dataset.level=gradeTone(g)
+      mark.title=g.title
+      marks.append(mark)
+    }
+    page.append(marks)
+    for(const part of gradeProgress(grades).byScale){
+      const summary=node('section','')
+      summary.className='grade-insight'
+      const score=node('b',formatAverage(part.average,part.scale)+' / '+part.scale)
+      score.dataset.level=scoreTone(part.average,Number(part.scale))
+      score.className='grade-value'
+      const copy=node('div','')
+      copy.append(node('strong',part.weightTotal===part.total?'Средний балл':'Средний с учётом веса'),
+        node('small','Работ · '+part.total+(part.weightTotal===part.total?'':'  ·  Сумма весов · '+part.weightTotal)))
+      summary.append(score,copy)
+      const track=node('div','')
+      track.className='score-track'
+      track.dataset.level=score.dataset.level
+      track.style.setProperty('--score',100*part.average/Number(part.scale)+'%')
+      summary.append(track)
+      {
+        const info=node('details','')
+        info.append(node('summary','Как считается балл'))
+        const rows=grades.filter(g=>g.kind!=='result' && g.scale===part.scale && gradeTone(g)!=='unknown')
+        info.append(node('p','Баллы без весов · '+part.sum.toLocaleString('ru')+' из '+(part.total*Number(part.scale))),
+          node('small','('+rows.map(g=>g.value+weightLabel(g.weight)).join(' + ')+') ÷ '+part.weightTotal+' ≈ '+formatAverage(part.average,part.scale)))
+        if(part.total!==part.weightTotal)info.append(node('small','Делим на сумму весов. Работа ×3 влияет на среднее как три обычные.'))
+        summary.append(info)
+      }
+      page.append(summary)
+    }
+    if(openReport && current.items?.some(i=>i.kind==='lesson' && !i.cancelled && !isDayOff(i) && matches(i.title) && (!i.subgroup || i.subgroup===current.subgroup))){
+      const attendance=action('Моя посещаемость по предмету →',()=>openReport({subject:display,courseOrigin:true,period:'month',personal:true},here))
+      attendance.className='course-roll-link'
+      page.append(attendance)
+    }
+    const upcoming=upcomingLessons(current,matches)
+    const classes=(settings?.classes || []).filter(r=>current.manager || !r.subgroup || r.subgroup===current.subgroup)
+    const seen=new Set()
+    const timetable=node('section','')
+    timetable.className='course-schedule'
+    for(const row of [...classes,...upcoming]){
+      const key=[row.subgroup,row.format].join('|')
+      if(seen.has(key))continue
+      seen.add(key)
+      const lesson=row.date?row:upcoming.find(i=>i.format===row.format && i.subgroup===row.subgroup)
+      const line=node('div','')
+      const when=lesson?[lesson.date.split('-').reverse().join('.'),lesson.time].join(' · '):''
+      line.append(node('strong',[lessonFormats[row.format] || 'Занятия',row.subgroup].filter(Boolean).join(' · ')))
+      const who=[row.teacher,row.building,row.room].filter(Boolean).join(' · ')
+      if(who)line.append(node('span',who))
+      if(when)line.append(node('small','Ближайшая пара · '+when+(lesson!==row && lesson.room && lesson.room!==row.room?' · '+lesson.room:'')))
+      timetable.append(line)
+    }
+    if(timetable.childElementCount){
+      if(timetable.childElementCount>2){
+        const more=node('details','')
+        more.className='series-fields'
+        more.append(node('summary','Другие занятия · '+(timetable.childElementCount-1)))
+        const rest=node('section','')
+        rest.className='course-schedule'
+        while(timetable.children.length>1)rest.append(timetable.children[1])
+        more.append(rest)
+        page.append(timetable,more)
+      }else page.append(timetable)
+    }
+    if(current.manager){
+      const edit=action('Настроить предмет',()=>editSubject(title,here))
+      edit.className='primary'
+      page.append(edit)
+    }
+    if(current.manager && term){
+      const roster=action('Вся группа · '+Object.keys(current.studyMembers).length,()=>{
+        const screen=show('Ведомость группы',here)
+        screen.append(node('h3',display+' · '+term.name))
+        const rosterMarks=new Map()
+        for(const grade of term.grades){
+          if(!matches(grade.subject))continue
+          if(!rosterMarks.has(grade.student))rosterMarks.set(grade.student,[])
+          rosterMarks.get(grade.student).push(grade)
+        }
+        for(const [id,name] of Object.entries(current.studyMembers).sort((a,b)=>a[1].localeCompare(b[1],'ru'))){
+          const line=node('section','')
+          line.className='grade-line'
+          line.append(node('span',name))
+          const marks=rosterMarks.get(id) || []
+          if(!marks.length)line.append(node('small','Нет оценок'))
+          for(const grade of marks){
+            const mark=node('b',markLabel(grade.value,grade.scale))
+            mark.className='grade-value'
+            mark.dataset.level=gradeTone(grade)
+            mark.textContent+=weightLabel(grade.weight)
+            mark.title=grade.title
+            line.append(mark)
+          }
+          screen.append(line)
+        }
+        screen.append(action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,subject:title,termId:term.id,back:here})))
+      })
+      roster.className='directory-link'
+      page.append(roster)
+    }
     const facts=node('dl','')
     facts.className='course-facts'
     for (const [key,label] of [['teacher','Преподаватель'],['room','Аудитория'],['examDate','Сдача'],['retakeDate','Пересдача'],['consultation','Консультация']]) {
@@ -108,6 +365,11 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       row.className=key
       row.append(node('dt',label),node('dd',key.endsWith('Date')?value.split('-').reverse().join('.')+' · '+countdown(value,today):value))
       facts.append(row)
+    }
+    for(const assessment of [...(settings?.assessments || [])].sort((a,b)=>a.date.localeCompare(b.date))){
+      const line=node('div','')
+      line.append(node('dt',assessment.name),node('dd',assessment.date.split('-').reverse().join('.')+' · '+countdown(assessment.date,today)))
+      facts.append(line)
     }
     if (facts.childElementCount) page.append(facts)
     if (settings?.materials?.startsWith('https://')) {
@@ -123,10 +385,8 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       note.className='course-note'
       page.append(node('h3','От старосты'),note)
     }
-    const matches=name=>subjectKey(name)===subjectKey(title)
     const rule=term?.automaticRules?.find(row=>matches(row.subject))
     if (rule) page.append(ruleCard(term,rule,false))
-    const grades=term?.grades.filter(row=>matches(row.subject) && row.student===current.uid) || []
     const individual=term?.individual?.find(row=>row.student===current.uid && matches(row.subject))
     if (individual) page.append(node('h3','Мои условия автомата'),node('p',individual.criteria))
     const series=gradeProgress(grades).byScale
@@ -140,30 +400,26 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       if (hasScores) links.append(action('Динамика оценок',()=>showProgress(term.id,title,true,here,grades)))
       page.append(links)
     }
-    page.append(node('h3','Мои оценки'))
-    if (!grades.length) page.append(node('small','За этот семестр оценок пока нет.'))
+    if(grades.length)page.append(node('h3','Оценки по работам'))
     for (const grade of grades) {
       const line=node('div','')
       line.className='grade-line'
       const mark=node('strong',markLabel(grade.value,grade.scale))
       mark.className='grade-value'
       mark.dataset.level=gradeTone(grade)
-      line.append(node('span',grade.title),mark)
+      line.append(node('span',grade.title+(grade.weight>1?' · вес ×'+grade.weight:'')),mark)
       page.append(line)
     }
     if (current.manager) {
       if (term) page.append(action('Внести оценки',()=>openGradeGrid({show,node,action,group,save,preview,notice,subject:title,termId:term.id,back:here})))
       if (term) page.append(action('Индивидуальный автомат',()=>editPersonal({show,node,group:current,term,title,save,back:here})))
-      const settingsButton=action('Настроить предмет',()=>editSubject(title,here))
-      settingsButton.className='primary'
-      page.append(settingsButton)
     }
   }
 
   function editSubject(title,returnTo) {
     const current=group()
     const existing=subjectSettings(current,title)
-    const page=show(title || 'Новый предмет',returnTo)
+    const page=show(title?courseName(current,title):'Новый предмет',returnTo)
     const form=node('form','')
     form.innerHTML='<label>Предмет<input name="title" maxlength="80" required></label>'+
       '<label>Форма сдачи<select name="assessment"></select></label>'+
@@ -177,7 +433,78 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     dates.innerHTML='<summary>Сдача и пересдача</summary><label>Дата сдачи<input type="date" name="examDate"></label><label>Дата пересдачи<input type="date" name="retakeDate"></label>'
     const resources=node('details','')
     resources.innerHTML='<summary>Консультация и материалы</summary><label>Когда и где проходит консультация<textarea name="consultation" rows="2" maxlength="300"></textarea></label><label>Ссылка на материалы<input type="url" name="materials" maxlength="500" placeholder="https://"></label>'
+    const options=node('details','')
+    options.append(node('summary','Название в каталоге и дубли'))
+    const aliasChoices=[]
+    const display=node('input','')
+    display.maxLength=80
+    display.value=existing?.displayName || ''
+    display.placeholder=title
+    const displayLabel=node('label','Название в каталоге')
+    displayLabel.append(display)
+    options.append(displayLabel,node('small','Старые названия останутся в журнале. Отметь варианты этого предмета, чтобы видеть их оценки в одной карточке.'))
+    const candidates=new Map()
+    const candidate=name=>{
+      const match=subjectSettings(current,name)
+      if(!name || subjectKey(name)===subjectKey(existing?.displayName || '') || subjectKey(name)===subjectKey(title) || (match && match!==existing))return
+      candidates.set(subjectKey(name),name)
+    }
+    for(const i of current.items || [])if(i.kind==='lesson')candidate(i.title)
+    for(const g of current.study?.find(t=>!t.closedAt)?.grades || [])candidate(g.subject)
+    for(const name of existing?.aliases || [])candidate(name)
+    for(const name of candidates.values()){
+      const check=node('input','')
+      check.type='checkbox'
+      check.value=name
+      check.checked=existing?.aliases?.some(a=>subjectKey(a)===subjectKey(name)) || false
+      const label=node('label','')
+      label.className='course-alias'
+      label.append(check,node('span',name))
+      aliasChoices.push(check)
+      options.append(label)
+    }
+    const canName=title && current.owner
+    if(canName)form.append(options)
+    function addRows(container,key,label,fields,max){
+      const list=node('section','')
+      const add=action(label,()=>append({}))
+      add.type='button'
+      add.className='course-add'
+      function append(initial){
+        const line=node('fieldset','')
+        line.className='course-extra'
+        for(const [id,caption,type] of fields){
+          const field=node('label',caption)
+          const control=node(Array.isArray(type)?'select':'input','')
+          if(Array.isArray(type))for(const [value,name] of type)control.add(new Option(name,value))
+          else if(type==='date')control.type='date'
+          else control.maxLength=type
+          control.dataset.field=id
+          control.value=initial[id] || ''
+          control.oninvalid=()=>{container.open=true}
+          field.append(control)
+          line.append(field)
+        }
+        const remove=action('Убрать строку',()=>{line.remove();add.disabled=false})
+        remove.type='button'
+        line.append(remove)
+        list.append(line)
+        add.disabled=list.childElementCount>=max
+        if(!Object.keys(initial).length)line.querySelector('input,select').focus()
+      }
+      container.append(list,add)
+      for(const row of existing?.[key] || [])append(row)
+      return ()=>Array.from(list.children,line=>Object.fromEntries(Array.from(line.querySelectorAll('[data-field]'),field=>[field.dataset.field,field.value.trim()])))
+    }
+    details.querySelector('summary').textContent='Преподаватели, аудитории и подгруппы'
+    const classes=addRows(details,'classes','＋ Добавить формат или подгруппу',[
+      ['format','Формат',[['','Все форматы'],...Object.entries(lessonFormats)]],
+      ['subgroup','Подгруппа',[['','Вся группа'],...(current.subgroups || []).map(s=>[s,s])]],
+      ['teacher','Преподаватель',80],['building','Корпус',35],['room','Аудитория',60]],24)
+    dates.querySelector('summary').textContent='Сдача, пересдача и другие работы'
+    const assessments=addRows(dates,'assessments','＋ Добавить работу',[['name','Название работы',80],['date','Дата','date']],20)
     form.append(details,dates,resources)
+    form.addEventListener('invalid',e=>{const box=e.target.closest('details');if(box)box.open=true},true)
     const fields=form.elements
     for (const key of extra) fields[key].value=existing?.[key] || ''
     fields.title.value=title
@@ -201,7 +528,8 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       if (!title && subjectSettings(current,name)) {error.textContent='Предмет уже есть. Открой его в списке.';return}
       submit.disabled=true
       try {
-        await save('subject_save',{...Object.fromEntries(new FormData(form)),title:name})
+        await save('subject_save',{...Object.fromEntries(new FormData(form)),title:name,
+          classes:classes(),assessments:assessments(),...(canName?{displayName:display.value.trim(),aliases:aliasChoices.filter(c=>c.checked).map(c=>c.value)}:{})})
         if (form.isConnected && form.closest('dialog')?.open) returnTo()
       } catch (reason) {error.textContent=reason.message;submit.disabled=false}
     }
@@ -219,7 +547,8 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     if (archive && openNewsArchive) {
       const shortcuts=node('div','')
       shortcuts.className='archive-shortcuts'
-      shortcuts.append(action('Объявления',openNewsArchive),action('Посещаемость',()=>openReport({},goBack)))
+      shortcuts.append(action('Объявления',openNewsArchive))
+      if(openReport)shortcuts.append(action('Посещаемость',()=>openReport({},goBack)))
       content.append(shortcuts,node('h3','Завершённые семестры'))
     }
     if (!terms.length && !archive) content.append(node('p','Семестров с оценками пока нет.'))
@@ -295,8 +624,17 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       exports.append(gradePdfControls({action,notice,label:'Подготовить PDF с оценками',
         isAvailable:()=>!term.deleteAt || term.deleteAt>Date.now(),
         input:()=>({group:current.code,term:term.name,
-          rows:term.grades.map(row=>({...row,value:markLabel(row.value,row.scale),title:row.title+(row.basis==='automatic'?' · Автомат':''),
-            person:current.studyMembers?.[row.student] || current.name}))})}))
+          rows:gradeRows(current,term).map(row=>({...row,value:markLabel(row.value,row.scale)+weightLabel(row.weight)}))})}))
+      const csv=action('Скачать оценки · CSV',async()=>{
+        if(term.deleteAt && term.deleteAt<=Date.now())return notice('Срок хранения архива истёк')
+        csv.disabled=true
+        try{
+          const file=new File([gradesCsv(gradeRows(current,term))],'grades.csv',{type:'text/csv;charset=utf-8'})
+          await saveFile(file,'Оценки')
+        }catch{notice('Не удалось сохранить CSV. Попробуй ещё раз.')}
+        finally{csv.disabled=false}
+      })
+      exports.append(csv)
     }
     if (!term.grades.length) panel.append(node('p','Оценок в этом семестре пока нет.'))
     const list=node('div','')
@@ -435,7 +773,7 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
           for (const entry of ordered) {
             const item=node('div','')
             item.className='grade-line'+(entry.kind==='result'?' grade-final':'')
-            const mark=node('strong',markLabel(entry.value,entry.scale))
+            const mark=node('strong',markLabel(entry.value,entry.scale)+weightLabel(entry.weight))
             mark.className='badge grade-value'
             mark.dataset.level=gradeTone(entry)
             const description=node('div','')
@@ -659,6 +997,9 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     const card=node('details','')
     card.className='automatic-rule'
     card.append(node('summary','Условия автомата'))
+    const limits=rule.requirements
+    if(limits?.average)card.append(node('p','Средний балл от '+limits.average+' из '+limits.scale))
+    if(limits?.attendance)card.append(node('p','Посещаемость от '+limits.attendance+'%'))
     const criteria=node('p',rule.criteria)
     criteria.className='automatic-criteria'
     card.append(criteria,node('small','Источник — '+rule.source))
@@ -679,6 +1020,10 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
     const editor=form(rule?'Изменить условия автомата':'Условия автомата',
       '<label>Предмет *<input name="subject" required maxlength="80" list="automaticSubjects"></label><datalist id="automaticSubjects"></datalist>'+
       '<label>Условия *<textarea name="criteria" required maxlength="1600" placeholder="Например, сдать все работы до 20 мая"></textarea></label>'+
+      '<details class="rule-limits"><summary>Пороги для прогноза · по желанию</summary><small>Указывай только требования ко всему семестру. Балл за отдельную работу оставь в тексте условий.</small>'+
+      '<label>Шкала<select name="ruleScale"><option>5</option><option>10</option><option>100</option></select></label>'+
+      '<label>Минимальный средний балл<input type="number" step="0.01" min="0.01" max="100" name="minAverage"></label>'+
+      '<label>Минимум посещений, %<input type="number" min="1" max="100" name="minAttendance"></label></details>'+
       '<label>Источник *<input name="source" required maxlength="160" placeholder="Например, преподаватель на занятии 5 марта"></label>'+
       '<label>Ссылка на источник<input name="link" type="url" maxlength="500" placeholder="https://"></label>'+
       '<p class="form-note">Условия видит вся группа. Подтверждённый автомат выставляется через «Выставить итоги».</p>',
@@ -688,6 +1033,13 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       .filter(item=>item.kind==='lesson').map(item=>item.title)])
     for (const subject of subjects) editor.querySelector('datalist').append(new Option(subject))
     for (const field of ['subject','criteria','source','link']) editor.elements[field].value=rule?.[field] || ''
+    const {minAverage,minAttendance,ruleScale}=editor.elements
+    ruleScale.value=rule?.requirements?.scale || '5'
+    minAverage.value=rule?.requirements?.average ?? ''
+    minAttendance.value=rule?.requirements?.attendance ?? ''
+    if(rule?.requirements)editor.querySelector('.rule-limits').open=true
+    ruleScale.onchange=()=>{minAverage.max=ruleScale.value}
+    ruleScale.onchange()
     if (rule) editor.after(action('Убрать условия',()=>{
       const confirmation=form('Убрать условия автомата',
         '<p>Условия исчезнут из карточки предмета. Опубликованные оценки и итоги сохранятся.</p>',
@@ -714,8 +1066,8 @@ export function showStudy({show,node,action,group:groupData,back,save,preview,hi
       for (const entry of entries) {
         const item=node('article','')
         item.className='study-entry'
-        const before=(entry.from===null?'Нет оценки':markLabel(entry.from,entry.fromScale))+(entry.fromBasis==='automatic'?' · автомат':'')
-        const after=markLabel(entry.to,entry.toScale)+(entry.toBasis==='automatic'?' · автомат':'')
+        const before=(entry.from===null?'Нет оценки':markLabel(entry.from,entry.fromScale)+weightLabel(entry.fromWeight))+(entry.fromBasis==='automatic'?' · автомат':'')
+        const after=markLabel(entry.to,entry.toScale)+weightLabel(entry.toWeight)+(entry.toBasis==='automatic'?' · автомат':'')
         item.append(node('strong',entry.student),node('p',entry.subject+' · '+entry.title),
           node('p',before+' → '+after),node('small',entry.actor+' · '+dateTime.format(entry.at)))
         list.append(item)

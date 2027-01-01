@@ -1,7 +1,8 @@
+import {modeCopy} from './group-mode.js?v=84'
 const labels=Object.fromEntries(`Язык|Language
 Как начнём?|How would you like to start?
 Привет! Это Междупарье|Welcome to Mezhduparie
-Здесь видно, где следующая пара, что задали и когда сдавать. Староста обновляет расписание, а бот сообщает группе о заменах.|Find your next class, homework and deadlines. Your group leader updates the timetable and the bot sends changes.
+Расписание, задания и события твоей группы. Если пару перенесут, бот сообщит об этом в Telegram.|Your timetable, assignments and group events. Get notified in Telegram when a class moves.
 Вступить в группу|Join a group
 По приглашению старосты|With your leader’s invitation
 Создать группу|Create a group
@@ -53,6 +54,7 @@ const labels=Object.fromEntries(`Язык|Language
 ＋ Добавить пару|＋ Add class
 Ближайшие события|Upcoming events
 Календарь|Calendar
+Новости|News
 Расписание|Timetable
 Объявления|News
 Уведомления|Notifications
@@ -85,6 +87,7 @@ const labels=Object.fromEntries(`Язык|Language
 Проверь поля ФИО.|Check your name.
 Укажи одну часть ФИО буквами. Можно использовать дефис или апостроф.|Use letters, hyphens or apostrophes for each name.
 ФИО должно быть не длиннее 80 символов.|Your full name must be at most 80 characters.`.split('\n').map(line=>line.split('|')))
+Object.assign(labels,modeCopy)
 export const resolveLanguage=(choice,telegram)=>choice==='en'||choice==='ru'?choice:/^en(-|$)/i.test(telegram||'')?'en':'ru'
 export function languageUI(tg){
   const key='mp-language-'+(tg?.initDataUnsafe?.user?.id||'guest')
@@ -95,17 +98,18 @@ export function languageUI(tg){
   const originals=new WeakMap()
   function apply(){
     document.documentElement.lang=english()?'en':'ru'
-    for(const root of document.querySelectorAll('#welcomeIntro,#registrationBack,#welcomeGuide,#endRegistrationDemo,#registrationExample,#registration,#pending,#sections,.group-actions,.agenda-tools,#leaveDemo,#supportLink,.menu-label,#homeNav,#sectionNav,#groupIntro')){
+    for(const root of document.querySelectorAll('#welcomeIntro,#registrationBack,#welcomeGuide,#endRegistrationDemo,#registrationExample,#registration,#pending,#sections,.group-actions,.agenda-tools,#leaveDemo,#supportLink,.menu-label,#sectionNav,#groupIntro')){
       const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT)
       while(walker.nextNode()){
         const n=walker.currentNode
-        if(n.parentElement.closest('option,#waiting,textarea'))continue
+        if(n.parentElement.closest('#waiting,textarea') || (n.parentElement.closest('option') && !n.parentElement.closest('.group-mode')))continue
         const src=originals.get(n)
         const ru=src && n.data===labels[src]?src:n.data
         if(Object.hasOwn(labels,ru)){originals.set(n,ru);n.data=t(ru)}
       }
     }
     for(const [id,name] of [['menu','Меню'],['profileShortcut','Мой профиль'],['startDemo','Открыть демо']])document.getElementById(id).setAttribute('aria-label',t(name))
+    document.querySelector('#registration .group-mode legend button')?.setAttribute('aria-label',t('Чем отличаются режимы?'))
     for(const s of document.querySelectorAll('.locale-choice')){
       s.querySelector('span').textContent=t('Язык')
       s.querySelector('select').value=choice
