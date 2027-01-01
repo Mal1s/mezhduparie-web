@@ -11,7 +11,8 @@ import {studentPanel} from './student-ui.js?v=79'
 import {personalDay,updateHelper,tomorrowPlan,dayAction,departure} from './my-day.js'
 import {dayRhythm,validateRhythm,noticeCurrent,localStamp,scheduledDates,bellLabel,bellTemplate,protectJournal} from './rhythm.js?v=87'
 import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=74'
-import {greeting,dayBackup,restoreDay,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
+import {holidayScene} from './holidays.js'
+import {dayBackup,restoreDay,changeDay,blocked,datesOn,nextHolidays} from './holidays.js'
 import {quickAccess} from './quick-access.js?v=77'
 import {planner,dailyPanel} from './daily-ui.js?v=94'
 import {gradeProgress,formatAverage} from './grade-progress.js?v=98'
@@ -615,16 +616,26 @@ function render() {
     holidayStrip.append(row)
   }
   const resting=special.some(r=>r.off)
-  const wishes=selected===today && greeting(group,today)
-  if(wishes) holidayStrip.append(node('p',wishes))
   for(const entry of special) {
-    const card=action('',()=>holidaySettings(()=>el('modal').close()))
+    const details=()=>{
+      const page=show(entry.title,()=>el('modal').close())
+      const detail=node('article','')
+      detail.className='holiday-row'
+      detail.append(node('strong',entry.off?'День без пар':resting?'День отдыха':'По расписанию'),
+        node('span',entry.from===entry.to?dateLabel(selected):dateLabel(entry.from)+' — '+dateLabel(entry.to)))
+      decorateHoliday(detail,entry)
+      const wish=selected===today && (entry.annual || entry.from===today) && holidayScene(entry).wish
+      if(wish)detail.append(node('p',wish))
+      if(entry.note)detail.append(node('p',entry.note))
+      page.append(detail,action(group.owner?'Настроить праздники':'Все праздники',()=>holidaySettings(details)))
+    }
+    const card=action('',details)
     card.className='holiday-row'
     card.dataset.state=entry.off?'rest':'study'
     card.append(node('small',entry.off?'День без пар':resting?'Праздник в день отдыха':'Обычное расписание'),node('strong',entry.title))
     if(entry.from!==entry.to) card.append(node('span',dateLabel(entry.from)+' — '+dateLabel(entry.to)))
     if(entry.note) card.append(node('p',entry.note))
-    decorateHoliday(card,entry)
+    card.append(node('span','Подробнее ›'))
     holidayStrip.append(card)
   }
   if (view==='calendar' && !items.length && !special.length && !periods.length) list.append(node('p','На этот день нет событий.'))
@@ -778,7 +789,18 @@ function renderNextUp() {
     }
     if (kind==='deadline' && item.urgent) tag.append(node('span',' · Срочно'))
     const room=kind==='lesson'?item.room || 'Аудитория уточняется':''
-    const meta=node('small',[day,period(item),room,item.teacher,item.subgroup].filter(Boolean).join(' · '))
+    const meta=node('small',[day,period(item)].filter(Boolean).join(' · '))
+    const place=[room,item.subgroup].filter(Boolean).join(' · ')
+    if(place)meta.append(node('span',place))
+    if(item.teacher)meta.append(node('span',item.teacher))
+    if(kind==='lesson'){
+      const image=document.createElement('img')
+      image.alt=''
+      image.className='class-photo'
+      image.onerror=()=>image.remove()
+      image.src='./auditorium.jpg'
+      button.append(image)
+    }
     const arrow=node('span','›')
     arrow.className='next-up-arrow'
     arrow.setAttribute('aria-hidden','true')
@@ -818,25 +840,38 @@ function freeDayCard(state) {
 function itemDetails(item,linked,editable,canPublish,returnTo=()=>el('modal').close()) {
   const content=show(item.title,returnTo)
   const back=()=>itemDetails(item,linked,editable,canPublish,returnTo)
-  content.append(node('p',dateLabel(item.date)+' · '+period(item)),
+  const lesson=item.kind==='lesson'
+  const controls=lesson?node('div',''):content
+  if(lesson){
+    const header=node('section','')
+    header.className='lesson-brief'
+    header.append(node('small',[dateLabel(item.date),formats[item.format],item.subgroup].filter(Boolean).join(' · ')),
+      node('strong',period(item)),node('b',item.room || 'Аудитория уточняется'))
+    if(item.teacher)header.append(node('span',item.teacher))
+    if(item.cancelled)header.prepend(node('strong','Пара отменена'))
+    content.append(header)
+    controls.className='pair-buttons'
+  }else content.append(node('p',dateLabel(item.date)+' · '+period(item)),
     node('small',[formats[item.format],item.room,item.teacher,item.subgroup,item.cancelled && 'Отменено'].filter(Boolean).join(' · ')))
   if (item.description) content.append(node('p',item.description))
   if(item.kind==='lesson') {
     const saved=group.personal.notes?.find(n=>n.subject===item.title)
-    const note=action(saved?'Моя заметка · изменить':'＋ Заметка к предмету',()=>subjectNotes(back,item.title))
+    const note=action(saved?'Моя заметка · изменить':'＋ Моя заметка',()=>subjectNotes(back,item.title))
     if(saved) note.append(node('small',saved.note))
-    content.append(note)
+    if(saved)note.className='wide'
+    controls.append(note)
   }
   if (editable && item.kind==='lesson') {
     const quick=action(item.cancelled?'Восстановить пару':'Быстрая замена или отмена',()=>quickLessonChange(item,back))
-    quick.className='primary'
-    content.append(quick)
+    quick.className='primary wide'
+    controls.prepend(quick)
   }
-  if (editable && (item.newsType!=='homework' || group.manager)) content.append(action('Изменить запись',()=>editor(item,back)))
-  if (item.kind==='lesson' && canPublish) content.append(action('Добавить задание',
+  if (editable && (item.newsType!=='homework' || group.manager)) controls.append(action('Изменить запись',()=>editor(item,back)))
+  if (item.kind==='lesson' && canPublish) controls.append(action('Добавить задание',
     ()=>newsEditor(item,back)))
   if (enabled('attendance') && item.kind==='lesson' && (group.manager || !item.subgroup || item.subgroup===group.subgroup))
-    content.append(action('Посещаемость',()=>openAttendance().pair(item,back)))
+    controls.append(action('Посещаемость',()=>openAttendance().pair(item,back)))
+  if(lesson)content.append(controls)
   for (const news of linked) content.append(newsCard(news))
 }
 function homeworkOptions(form,item,read){
