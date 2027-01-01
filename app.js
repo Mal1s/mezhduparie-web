@@ -301,10 +301,12 @@ function studyLinks(){
   const allowed=id=>enabled(id) && (!focusMode?.simple() || !group.shortcuts || group.shortcuts.includes(id))
   const links=[]
   if(allowed('tasks')) links.push(['Мои задачи','Задания и личные планы',()=>openPlanner(here)])
-  if(allowed('grades')){
+  if(enabled('grades') && (!focusMode?.simple() || (group.menuSections?group.menuSections.includes('subjects'):allowed('grades')))){
     links.unshift(['Предметы','Мои оценки, преподаватели и зачёты',()=>openStudy({catalog:true,back:here})])
-    if(group.manager)links.push(['Ведомость группы','Оценки всех студентов',()=>openStudy({active:true,back:here})])
   }
+  if(allowed('grades') && group.manager)links.push(['Ведомость группы','Оценки всех студентов',()=>openStudy({active:true,back:here})])
+  if(allowed('grades') && group.menuSections && !group.menuSections.includes('subjects') && focusMode?.simple())
+    links.push(['Оценки','Текущий семестр',()=>openStudy({personal:true,back:here})])
   if(allowed('attendance')) links.push(['Посещаемость','Отметки и журнал',()=>openAttendance(here).list()])
   if(allowed('grades')) links.push(['Архив','Завершённые семестры',()=>openStudy({archive:true,back:here})])
   return links
@@ -1379,7 +1381,7 @@ function scheduleSettings(back=manage) {
   }
 }
 function settingsSignature(g){
-  return JSON.stringify([g.code,g.institution,g.timeZone,g.invitesOpen,g.groupMode,g.shortcuts,
+  return JSON.stringify([g.code,g.institution,g.timeZone,g.invitesOpen,g.groupMode,g.shortcuts,g.menuSections,
     g.modules?.grades!==false,g.modules?.attendance!==false])
 }
 function settings() {
@@ -1420,7 +1422,7 @@ function settings() {
       }
       if(source.groupMode!==fresh.groupMode)changed.push(t('Режим','Mode')+' · '+(fresh.groupMode==='simple'?t('Обычный','Standard'):'PRO'))
       if(source.invitesOpen!==fresh.invitesOpen)changed.push(fresh.invitesOpen?t('Приём заявок открыт','Applications open'):t('Приём заявок закрыт','Applications closed'))
-      if(JSON.stringify(source.shortcuts)!==JSON.stringify(fresh.shortcuts))changed.push(t('Изменены быстрые разделы','Shortcuts changed'))
+      if(JSON.stringify([source.shortcuts,source.menuSections])!==JSON.stringify([fresh.shortcuts,fresh.menuSections]))changed.push(t('Изменены быстрые разделы','Shortcuts changed'))
       differences.replaceChildren(...changed.map(line=>node('li',line)))
     }
     conflict.hidden=false
@@ -1432,6 +1434,14 @@ function settings() {
   saveButton.before(conflict)
   saveButton.classList.add('mode-save')
   form.before(action('Настроить расписание',()=>scheduleWork(settings)))
+  if(enabled('attendance') && group.owner){
+    const configure=action(t('Опросы и журнал · режим и время','Polls and register · mode and timing'),()=>{
+      if(form.dataset.edited)return notice(t('Сначала сохрани настройки группы.','Save group settings first.'))
+      openAttendance(settings).configure()
+    })
+    form.addEventListener('input',()=>{form.dataset.edited='true'})
+    content.append(configure)
+  }
   content.append(action('Праздники и каникулы',()=>holidaySettings(settings)))
   form.elements.code.value=group.code
   form.elements.institution.value=group.institution || ''
@@ -2519,6 +2529,26 @@ function accessMenu(back=mainMenu,customize=false,query='',initialCount=15) {
     recent:recentSections(sections),clearRecent:()=>preference(accountKey()+':recent',''),
     favorites:favoriteIds(sections),store:ids=>{preference(accountKey()+':favorites',ids.join(','));void syncLayout('favorites',ids);paintFastBar()}})
 }
+function groupSections(){
+  const keys=new Set([...(group.shortcuts||['tasks','grades','attendance']),...(group.menuSections||[])])
+  const sections=[]
+  const add=(key,ru,en,open)=>{if(keys.has(key))sections.push([t(ru,en),open])}
+  add('calendar','Календарь','Calendar',()=>openGuideBoard('calendar'))
+  add('news','Объявления','News',()=>openGuideBoard('news'))
+  add('holidays','Праздники и каникулы','Holidays and breaks',()=>holidaySettings(mainMenu))
+  add('homework','Домашние задания','Homework',()=>openPlanner(mainMenu,{homeworkOnly:true}))
+  add('tasks','Мои задачи','My tasks',()=>openPlanner(mainMenu))
+  if(enabled('grades')){
+    add('subjects','Предметы','Subjects',()=>openStudy({catalog:true,back:mainMenu}))
+    add('grades','Оценки и архив','Grades and archive',()=>openStudy({active:true,back:mainMenu}))
+  }
+  if(enabled('attendance')){
+    add('attendance','Посещаемость','Attendance',()=>openAttendance(mainMenu).list())
+    if(group.attendanceMode!=='journal')add('polls','Опросы по парам','Class polls',()=>openAttendance(mainMenu).list(true))
+  }
+  add('week','Моя неделя','My week',()=>weekReview(0,mainMenu))
+  return sections
+}
 function mainMenu(full=false) {
   const restore=el('modal').open && !el('modal').classList.contains('section-drawer')?menuPosition:null
   menuPosition=null
@@ -2553,6 +2583,19 @@ function mainMenu(full=false) {
   quick.append(search,action('Быстрые действия',()=>accessMenu(mainMenu,true)))
   content.append(quick)
   if(group.owner && !focusMode?.simple())content.append(action(t('Режим и настройки группы','Group mode and settings'),settings))
+  if(group.menuSections && focusMode?.current()==='pro'){
+    const links=groupSections()
+    if(links.length){
+      const pinned=node('details','')
+      pinned.className='pinned-sections'
+      pinned.append(node('summary',t('Быстрые разделы','Shortcuts')+' · '+links.length))
+      const list=node('div','')
+      list.className='menu-links'
+      for(const [label,open] of links)list.append(action(label,open))
+      pinned.append(list)
+      content.append(pinned)
+    }
+  }
   if(enabled('grades') && focusMode?.current()==='pro')content.append(action('Мои цели',()=>semesterGoals(mainMenu)))
   const updates=action(preference(accountKey()+':release')==='80'?'Что нового':'Что нового · 80',()=>releaseCenter(mainMenu))
   updates.className='release-entry'
@@ -3617,7 +3660,7 @@ function notificationTest(back) {
 function openAttendance(back=mainMenu) {
   if(!enabled('attendance')){
     const warn=()=>moduleWarning('attendance')
-    return {list:warn,pair:warn,report:warn}
+    return {list:warn,pair:warn,report:warn,configure:warn}
   }
   return attendanceScreen({show:academicScreen('attendance'),node,action,notice,dateLabel,mainMenu:back,demo,contact:openLeaderMail,
     async request(command,fields) {
@@ -4055,7 +4098,7 @@ const previewEnabled=!hasTelegram && (document.documentElement.hasAttribute('dat
         if(last)openAttendance(back).pair(last,back,null,true)
         else openAttendance(back).list()
       },
-      profile:openProfile,search:accessMenu,support:supportLink}})
+      profile:openProfile,search:accessMenu,support:supportLink,sections:groupSections}})
   demo=previewEnabled && document.documentElement.dataset.preview82!=='welcome'
 }
 // Remember only the fact that this Telegram user was waiting. Never store an invite or a name.

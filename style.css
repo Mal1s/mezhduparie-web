@@ -2178,3 +2178,13 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .local-export button{width:100%;margin-bottom:10px}
 .local-pages{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
 #content .local-pages.enlarged img{width:850px;max-width:none}
+.group-mode .menu-picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,146px),1fr));gap:7px;margin:12px 0}
+.group-mode .menu-picks label{scroll-margin-block:85px}
+.group-mode .menu-picks label:has(input){margin:0;padding:9px 10px;border-radius:12px;border:1px solid var(--border);line-height:1.28;font-size:.92rem;font-weight:550;overflow-wrap:anywhere}
+.group-mode .menu-picks label:has(input:checked:not(:disabled)){color:var(--accent-strong);background:var(--accent-soft);border-color:var(--accent)}
+.group-mode .menu-picks label:has(input:disabled){opacity:.65;cursor:not-allowed}
+.group-mode .menu-picks input[type=checkbox]{width:19px;height:19px;flex-shrink:0;accent-color:var(--accent);margin:0}
+.menu-preview{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.menu-preview strong{width:100%;font-size:.87rem}
+.menu-preview span{background:var(--accent-soft);color:var(--accent-strong);padding:4px 8px;border-radius:8px;font-size:.82rem;font-weight:600}
+.pinned-sections summary{padding:13px;font-weight:650;cursor:pointer;border:1px solid var(--border);border-radius:14px;background:var(--accent-soft);color:var(--accent-strong)}

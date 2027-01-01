@@ -2,7 +2,7 @@ export function planner({initial,draft,show,node,action,group,save,back,news,dat
   let lastChange
   let completed=!!initial?.done
   let query=initial?.title || ''
-  let homeworkOnly=false
+  let homeworkOnly=!!initial?.homeworkOnly
   const here=()=>{
     const page=show('Мои задачи',back)
     const personal=group().personal

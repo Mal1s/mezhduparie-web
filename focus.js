@@ -72,7 +72,7 @@ export function focusPreview({el,action,node,t,group,render,choose,close,menu,al
     const work=action(primary[0],()=>primary[1](close))
     work.className='primary'
     shortcuts.replaceChildren(work)
-    if(g.modules?.grades!==false && shortcutsOn.includes('grades'))shortcuts.append(action(t('Предметы','Subjects'),()=>tools.subjects(close)))
+    if(g.modules?.grades!==false && (g.menuSections?g.menuSections.includes('subjects'):shortcutsOn.includes('grades')))shortcuts.append(action(t('Предметы','Subjects'),()=>tools.subjects(close)))
     shortcuts.append(action(t('Ещё','More'),menu))
   }
   function drawer(content){
@@ -91,9 +91,7 @@ export function focusPreview({el,action,node,t,group,render,choose,close,menu,al
     if(g.manager && selected.includes('attendance'))row(t('Журнал последней пары','Last class register'),()=>tools.journal(menu))
     if(g.canEdit)row(t('Рабочий стол','Workspace'),()=>tools.workspace(menu))
     row(t('Мой день','My day'),()=>tools.day(menu))
-    if(selected.includes('tasks'))row(t('Мои задачи','My tasks'),()=>tools.tasks(menu))
-    if(selected.includes('grades'))row(t('Оценки и архив','Grades and archive'),()=>tools.grades(menu))
-    if(selected.includes('attendance'))row(t('Посещаемость','Attendance'),()=>tools.attendance(menu))
+    for(const [label,open] of tools.sections())row(label,open)
     row(t('Моя группа','My group'),()=>tools.group(menu))
     row(t('Профиль и настройки','Profile and settings'),()=>tools.profile(menu))
     const more=action(t('Открыть полное меню','Open full menu'),all)

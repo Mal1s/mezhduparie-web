@@ -65,8 +65,9 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
     }
   }
 
-  function list() {
-    return load('Посещаемость',mainMenu,'attendance_get',{},(content,value)=>{
+  function list(pollsOnly=false) {
+    pollsOnly=pollsOnly===true
+    return load(pollsOnly?'Опросы по парам':'Посещаемость',mainMenu,'attendance_get',{},(content,value)=>{
 
       const routes=node('section','')
       routes.className='academic-section'
@@ -84,12 +85,13 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       route('◉',mode==='polls'?'Архив отметок':'Моя посещаемость','Процент, предметы и история',()=>report({personal:true}))
       if (value.manager) route('▥',mode==='polls'?'Архив группы':'Сводка по группе','Общий процент, фильтры и CSV',()=>report())
       if (value.automatic?.canEdit) route('◷','Режим посещаемости',modeNames[mode],()=>settings(value.automatic))
-      content.append(routes,node('h3',mode==='polls'?'Опросы по парам':mode==='journal'?'Журнал по парам':'Пары и отметки'))
+      if(pollsOnly && mode==='journal')return content.append(node('p','Опросы отключены. Группа ведёт только журнал.'))
+      if(!pollsOnly)content.append(routes,node('h3',mode==='polls'?'Опросы по парам':mode==='journal'?'Журнал по парам':'Пары и отметки'))
       if (!value.lessons.length) content.append(node('small','Опросов и отметок пока нет.'))
       const lessons=[...value.lessons].sort((a,b)=>Number(b.open)-Number(a.open) || b.date.localeCompare(a.date) || a.time.localeCompare(b.time))
       for (const lesson of lessons) {
         const status=lesson.open?'Опрос открыт':factLabels[lesson.fact] || (mode!=='journal' && answerLabels[lesson.answer])
-        const button=action('',()=>pair(lesson,list))
+        const button=action('',()=>pair(lesson,()=>list(pollsOnly)))
         button.className='academic-route'
         const copy=node('span','')
         copy.append(node('strong',lesson.title),node('small',dateOf(lesson)+(lesson.endTime?'–'+lesson.endTime:'')))
@@ -100,8 +102,14 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
     })
   }
 
-  function settings(automatic) {
-    const content=show('Режим посещаемости',list)
+  function configure(){
+    return load('Режим посещаемости',mainMenu,'attendance_get',{},(content,value)=>{
+      if(value.automatic?.canEdit)settings(value.automatic,mainMenu)
+      else content.append(node('p','Только староста может выбрать режим посещаемости.'))
+    })
+  }
+  function settings(automatic,returnTo=list) {
+    const content=show('Режим посещаемости',returnTo)
     const mode=node('select','')
     mode.name='attendanceMode'
     for(const [id,title] of Object.entries(modeNames))mode.add(new Option(title,id))
@@ -121,7 +129,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
       try {
         const {attendance}=await request('attendance_auto_settings',{lead:mode.value==='journal'?0:Number(select.value),mode:mode.value})
         if (save.isConnected) {
-          list()
+          returnTo()
           notice('Настройка сохранена')
         }
       } catch(error) {notice(error.message)}
@@ -945,7 +953,7 @@ export function attendanceScreen({show,node,action,request,notice,dateLabel,main
     }
   }
 
-  return {list,pair,report}
+  return {list,pair,report,configure}
 }
 
 export function demoAttendance(action,fields,group,today) {

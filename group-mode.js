@@ -1,4 +1,11 @@
 const modeCopy={
+  'Календарь':'Calendar','Объявления':'News','Праздники и каникулы':'Holidays and breaks',
+  'Предметы':'Subjects','Домашние задания':'Homework','Опросы по парам':'Class polls','Моя неделя':'My week',
+  'Расписание и новости':'Schedule and news',
+  'Быстрый доступ':'Quick access',
+  'Расписание':'Schedule',
+  'Быстрые кнопки не меняют права, подписки и доступ к полному меню.':'Shortcuts do not change permissions, subscriptions or full menu access.',
+  'Настройте режим опросов в разделе посещаемости.':'Set the poll mode in Attendance.',
   'Модули группы':'Group modules',
   'Вкл.':'On',
   'Выкл.':'Off',
@@ -71,7 +78,6 @@ export function modeSelector(initial={},t=x=>x){
     radio.name='groupMode'
     radio.value=key
     radio.checked=key===(initial.groupMode||'simple')
-    radio.onchange=()=>{extra.hidden=key==='pro'}
     const title=text('strong',name)
     if(key==='simple')title.append(text('span','Рекомендуем'))
     const price=text('span','Бесплатно')
@@ -79,43 +85,54 @@ export function modeSelector(initial={},t=x=>x){
     row.append(radio,title,text('small',hint),price)
     box.append(row)
   }
-  extra.hidden=initial.groupMode==='pro'
+  extra.className='section-picker'
   const summary=text('summary','Быстрые разделы')
   const active=document.createElement('span')
   summary.append(active)
   const preset=document.createElement('select')
   const selectLabel=text('label','Набор разделов')
   selectLabel.append(preset)
-  const sets=[[],['tasks','grades'],['tasks','grades','attendance']]
-  for(const name of ['Только расписание','Учебная группа','Полный журнал','Свой вариант']){
+  const basic=['tasks','grades','attendance']
+  const sectionNames={calendar:'Календарь',news:'Объявления',holidays:'Праздники и каникулы',homework:'Домашние задания',
+    tasks:'Мои задачи',subjects:'Предметы',grades:'Оценки и архив',attendance:'Посещаемость',polls:'Опросы по парам',week:'Моя неделя'}
+  const sets=[[],['tasks','grades','subjects','homework'],Object.keys(sectionNames),['calendar','news','holidays']]
+  for(const name of ['Только расписание','Учебная группа','Полный журнал','Расписание и новости','Свой вариант']){
     const option=text('option',name)
     option.value=String(preset.length)
     preset.append(option)
   }
   extra.append(summary,selectLabel)
-  const showPreset=()=>active.textContent=preset.selectedOptions[0].textContent
-  const inputs=['tasks','grades','attendance'].map((key,i)=>{
-    const row=text('label',['Мои задачи','Оценки и архив','Посещаемость'][i])
+  const preview=text('div','')
+  preview.className='menu-preview'
+  preview.setAttribute('aria-live','polite')
+  extra.append(preview,text('small','Быстрые кнопки не меняют права, подписки и доступ к полному меню.'))
+  const grid=document.createElement('div')
+  grid.className='menu-picks'
+  extra.append(grid)
+  const original=initial.shortcuts??['tasks','grades']
+  const additional=initial.menuSections??[...(original.includes('grades')?['subjects']:[]),...(!initial.id?['homework']:[])]
+  let custom=initial.menuSections!==undefined || !initial.id
+  const inputs=Object.entries(sectionNames).map(([key,title])=>{
+    const row=text('label',title)
     const check=document.createElement('input')
-    check.name='shortcuts'
+    check.name=basic.includes(key)?'shortcuts':'menuSections'
     check.value=key
     check.type='checkbox'
-    check.checked=(initial.shortcuts??sets[1]).includes(key)
-    check.onchange=()=>{preset.value='3';showPreset()}
+    check.checked=original.includes(key)||additional.includes(key)
+    check.onchange=()=>{custom=true;sync()}
     row.prepend(check)
-    extra.append(row)
+    grid.append(row)
     return check
   })
   const values=()=>inputs.filter(x=>x.checked).map(x=>x.value)
-  const match=sets.findIndex(set=>set.join()===values().join())
-  preset.value=String(match<0?3:match)
-  showPreset()
   preset.onchange=()=>{
-    showPreset()
     const set=sets[preset.value]
-    if(set)for(const check of inputs)check.checked=set.includes(check.value)
+    if(!set)return
+    custom=true
+    for(const check of inputs)check.checked=set.includes(check.value)
+    sync()
   }
-  extra.append(text('small','Скрытые здесь разделы остаются в полном меню.'))
+  if(initial.attendanceMode==='journal')extra.append(text('small','Настройте режим опросов в разделе посещаемости.'))
   const modules=document.createElement('details')
   const heading=text('summary','Модули группы')
   const status=document.createElement('span')
@@ -130,7 +147,21 @@ export function modeSelector(initial={},t=x=>x){
     status.textContent=label(grades.checked?(attendance.checked?'Оценки и посещаемость включены':'Только оценки'):(attendance.checked?'Только посещаемость':'Оценки и посещаемость выключены'))
     for(const input of Object.values(switches))input.parentElement.querySelector('span').textContent=label(input.checked?'Вкл.':'Выкл.')
     limited.hidden=grades.checked && attendance.checked
-    for(const input of inputs)input.parentElement.hidden=switches[input.value]?.checked===false
+    const selected=values()
+    const match=sets.findIndex(set=>set.length===selected.length && set.every(key=>selected.includes(key)))
+    preset.value=String(match<0?sets.length:match)
+    preview.replaceChildren(text('strong','Быстрый доступ'),text('span','Расписание'))
+    let count=0
+    for(const input of inputs){
+      const key=input.value
+      input.disabled=(!grades.checked && ['grades','subjects'].includes(key)) ||
+        (!attendance.checked && ['attendance','polls'].includes(key)) || (key==='polls' && initial.attendanceMode==='journal')
+      if(input.checked && !input.disabled){
+        preview.append(text('span',sectionNames[key]))
+        count++
+      }
+    }
+    active.textContent=(count===selected.length?preset.selectedOptions[0].textContent:label('Свой вариант'))+' · '+(count+1)
   }
   for(const [key,name,hint] of [
     ['grades','Оценки и предметы','Без этого модуля скрыты предметы, оценки, архив, долги и план занятий. Уведомления об оценках остановятся.'],
@@ -155,7 +186,9 @@ export function modeSelector(initial={},t=x=>x){
   }
   sync()
   box.append(extra,modules,text('small','Староста может сменить режим для всей группы без потери данных.'))
-  box.read=()=>({groupMode:box.querySelector(':checked[type=radio]').value,shortcuts:values(),modules:{grades:switches.grades.checked,attendance:switches.attendance.checked}})
+  box.read=()=>({groupMode:box.querySelector(':checked[type=radio]').value,shortcuts:values().filter(k=>basic.includes(k)),
+    ...(custom?{menuSections:values().filter(k=>!basic.includes(k))}:{}),
+    modules:{grades:switches.grades.checked,attendance:switches.attendance.checked}})
   return box
 }
 export {modeCopy}
