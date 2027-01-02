@@ -108,6 +108,7 @@ export function focusPreview({el,action,node,t,group,render,choose,close,menu,al
       section()
       rows.classList.add('leader-links')
       if(g.owner)row(t('Режим и настройки группы','Group mode and settings'),tools.settings,'settings')
+      if(g.manager && !selected.includes('attendance'))row(t('Пульт на сегодня','Overview'),()=>tools.daily(menu),'tasks')
       if(g.manager && selected.includes('attendance'))row(t('Журнал последней пары','Last class register'),()=>tools.journal(menu),'tasks')
       if(g.canEdit)row(t('Рабочий стол','Workspace'),()=>tools.workspace(menu),'workspace')
     }

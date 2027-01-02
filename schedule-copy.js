@@ -94,9 +94,10 @@ export function lessonClashes(items,entry) {
 }
 
 // Callers pass only the group's active, visible rows. Count each pair of lessons once.
-export function reviewSchedule(items,start,bellEnds={}){
+export function reviewSchedule(items,start,bellEnds={},lunch=null){
+  const minute=t=>Number(t.slice(0,2))*60+Number(t.slice(3))
   const days=Array.from({length:7},(_,i)=>({
-    date:new Date(Date.parse(start)+i*86400000).toISOString().slice(0,10),lessons:[],issues:[]
+    date:new Date(Date.parse(start)+i*86400000).toISOString().slice(0,10),lessons:[],issues:[],hints:[]
   }))
   const byDate=new Map(days.map(d=>[d.date,d]))
   for(const item of items){
@@ -110,6 +111,16 @@ export function reviewSchedule(items,start,bellEnds={}){
     for(const lesson of day.lessons){
       const endTime=lesson.endTime || bellEnds[lesson.time]
       const entry={...lesson,endTime}
+      const planned=bellEnds[lesson.time]
+      if(planned && lesson.endTime && lesson.endTime>lesson.time && planned!==lesson.endTime){
+        day.hints.push({lesson,reason:'По звонкам до '+planned+', в расписании до '+lesson.endTime})
+      }
+      const prev=earlier.findLast(i=>i.endTime && i.endTime<=lesson.time && (!i.subgroup || !lesson.subgroup || i.subgroup===lesson.subgroup))
+      if(prev && !(lunch && prev.endTime<=lunch.start && lesson.time>=lunch.end)){
+        const gap=minute(lesson.time)-minute(prev.endTime)
+        if(gap>=0 && gap<5 && (!bellEnds[lesson.time] || bellEnds[prev.time]!==prev.endTime))
+          day.hints.push({lesson,reason:'Перерыв после «'+prev.title+'» · '+gap+' мин'})
+      }
       if(!endTime || endTime<=lesson.time)day.issues.push({lesson,reason:'Не указано корректное окончание'})
       for(const clash of lessonClashes(earlier,entry)){
         day.issues.push({lesson,other:clash.other,reason:clash.reason})

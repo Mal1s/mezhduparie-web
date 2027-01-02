@@ -12,7 +12,7 @@ const modeCopy={
   'Оценки и предметы':'Grades and subjects',
   'Посещаемость и опросы':'Attendance and polls',
   'Без этого модуля скрыты предметы, оценки, архив, долги и план занятий. Уведомления об оценках остановятся.':'Turning this off hides subjects, grades, archives, follow-ups and lesson plans. Grade alerts stop.',
-  'Без этого модуля недоступны журнал, опросы, пульт дня и отчёты. Автоопросы и напоминания о пропусках остановятся.':'Turning this off stops the register, polls, daily overview, reports and absence alerts.',
+  'Отключатся журнал, опросы, отчёты и напоминания о пропусках. Пульт дня останется доступен.':'Disables the register, polls, reports and absence alerts. The daily overview stays available.',
   'Для всей группы, включая старосту. Отключение не удаляет записи. Сроки хранения остаются прежними.':'Applies to everyone, including the leader. Turning a module off keeps existing records under the usual retention policy.',
   'Включены оба':'Both enabled',
   'Только оценки':'Grades only',
@@ -165,7 +165,7 @@ export function modeSelector(initial={},t=x=>x){
   }
   for(const [key,name,hint] of [
     ['grades','Оценки и предметы','Без этого модуля скрыты предметы, оценки, архив, долги и план занятий. Уведомления об оценках остановятся.'],
-    ['attendance','Посещаемость и опросы','Без этого модуля недоступны журнал, опросы, пульт дня и отчёты. Автоопросы и напоминания о пропусках остановятся.']
+    ['attendance','Посещаемость и опросы','Отключатся журнал, опросы, отчёты и напоминания о пропусках. Пульт дня останется доступен.']
   ]){
     const row=text('label',name)
     const control=document.createElement('input')

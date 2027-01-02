@@ -484,7 +484,7 @@ function render() {
   for(const [key,selector] of [['grades','[data-page="grades"],[data-page="archive"],#deskStudy,#deskArchive'],['attendance','[data-page="attendance"],#deskAttendance']]){
     for(const button of document.querySelectorAll(selector))button.hidden=!enabled(key)
   }
-  el('daily').hidden=!group.manager || !enabled('attendance')
+  el('daily').hidden=!group.manager
   el('items').classList.toggle('dense-agenda',view==='schedule' && preference(accountKey()+':dense')==='on')
   el('myDay').onclick=()=>openMyDay()
   el('studentCoach').onclick=()=>openCoach(()=>el('modal').close())
@@ -1029,10 +1029,17 @@ function quickLessonChange(item,back,onSaved=openScheduleItem) {
         const label=next.cancelled?'Пара отменена':previous.cancelled?'Пара восстановлена':'Замена сохранена'
         notice(deliveryStatus(label,isDemo?null:group.delivery))
       }
-    } catch (error) {status.textContent=error.message}
+    } catch (error) {
+      preview()
+      status.textContent=error.message
+      if(/изменил|обновит/i.test(error.message)){
+        save.disabled=true
+        form.oninput=null
+        status.after(action('Проверить расписание',()=>group.manager?openDaily():el('modal').close()))
+      }
+    }
     finally {
       controls.forEach(control=>control.disabled=false)
-      preview()
     }
   }
   content.append(title,form)
@@ -2449,7 +2456,7 @@ function workScreen(title,back) {
   return content
 }
 function groupReview(){
-  return reviewSchedule(group.items.filter(i=>!blocked(group,i)),localDate(group.timeZone || deviceTimeZone),group.bellEnds)
+  return reviewSchedule(group.items.filter(i=>!blocked(group,i)),localDate(group.timeZone || deviceTimeZone),group.bellEnds,group.lunch)
 }
 function reviewWeek(back){
   if(!group.canEdit)return
@@ -2461,6 +2468,14 @@ function reviewWeek(back){
   summary.append(node('small',dateLabel(days[0].date)+' — '+dateLabel(days[6].date)),
     node('strong','Пар · '+count),node('span',issues?'Нужно проверить · '+issues:count?'Пересечений не найдено':'На эти дни пары не добавлены'))
   page.append(summary)
+  const hints=days.flatMap(day=>day.hints)
+  if(hints.length){
+    const details=node('details','')
+    details.className='week-check'
+    details.append(node('summary','Отклонения от звонков и короткие перерывы · '+hints.length))
+    for(const {lesson,reason} of hints)details.append(action(dateLabel(lesson.date)+' · '+lesson.time+' · '+lesson.title+' · '+reason,()=>edit(lesson)))
+    page.append(details)
+  }
   const chart=node('div','')
   chart.className='week-load'
   const peak=Math.max(1,...days.map(d=>d.lessons.length))
@@ -2562,7 +2577,7 @@ function workspacePanel(back=mainMenu) {
     ['Добавить пару','Выбранный день · '+dateLabel(selected),()=>{view='schedule';editor({},here)}],
     ['Импорт и копирование','Загрузить файл или повторить расписание',()=>scheduleWork(here)]
   ]
-  if (enabled('attendance') && group.manager) quick.unshift(['Пульт на сегодня','Опросы, журнал, заявки и письма',()=>openDaily(here)])
+  if (group.manager) quick.unshift(['Пульт на сегодня',group.owner?'Пары, заявки и письма':'Пары и заявки',()=>openDaily(here)])
   if (group.manager) quick.push(['Объявление','Сообщить группе или поставить срок',()=>newsEditor(null,here)])
   taskGroup(content,'Быстрые действия',quick)
   if (group.manager) {
@@ -2680,7 +2695,7 @@ function shortcuts() {
   if(group.owner) links.push(['bells','Пары, обед и окна',back=>scheduleSettings(back),'настройки звонки перерыв подгруппы'])
   if(canReviewApplications()) links.push(['applications','Заявки на вступление',back=>applicationInbox(back),'принять отклонить'])
   return links.filter(([id])=>!(['marks','archive','subjects'].includes(id) && !enabled('grades')) &&
-    !(['roll','daily'].includes(id) && !enabled('attendance'))).map(([id,title,open,keywords])=>({id,title,open:back=>{trackShortcut(id);open(back)},keywords,section:true}))
+    !(id==='roll' && !enabled('attendance'))).map(([id,title,open,keywords])=>({id,title,open:back=>{trackShortcut(id);open(back)},keywords,section:true}))
 }
 function favoriteIds(links) {
   const ids=(preference(accountKey()+':favorites') ?? (group.canEdit?'subjects,import':'subjects,day')).split(',')
@@ -2948,10 +2963,9 @@ function rememberRead(ids) {
 function openPlanner(back=mainMenu,initial) {
   planner({initial,draft:attachDraft,show:academicScreen('profile'),node,action,group:()=>group,save:savePersonal,back,news:visibleBoardNews,dateLabel,today})
 }
-function openDaily(back=mainMenu) {
-  if(!enabled('attendance'))return moduleWarning('attendance')
-  if (!group.manager) return
-  dailyPanel({show:moduleScreen('attendance',workScreen),node,action,back,applications:applicationInbox,letters:here=>openLeaderMail(undefined,here),
+function openDaily(back=mainMenu,reloaded=false) {
+  if (!group?.manager) return
+  dailyPanel({show:moduleScreen('daily',workScreen),node,action,back,applications:applicationInbox,letters:here=>openLeaderMail(undefined,here),
     openLesson:(lesson,here,journal)=>openAttendance(here).pair(lesson,here,null,journal),
     replace:(lesson,here)=>{
       const item=group.items.find(row=>row.id===lesson.id)
@@ -2963,7 +2977,7 @@ function openDaily(back=mainMenu) {
     tools:[
       ['Массовая замена',bulkLessonEdit],
       ...(group.owner && enabled('grades')?[['Помощь по предметам',here=>openFollowups(here,true)]]:[]),
-      ['По предметам',here=>openAttendance(here).report({courses:true,period:'month'},here)],
+      ...(enabled('attendance')?[['По предметам',here=>openAttendance(here).report({courses:true,period:'month'},here)]]:[]),
       ['История действий',openActivity],
       [group.owner?'Участники и роли':'Состав группы',group.owner?manage:directoryScreen],
       ...(group.owner && !demo?[['Передача группы',accountSettings]]:[])
@@ -2972,14 +2986,37 @@ function openDaily(back=mainMenu) {
     async load() {
       const exams=enabled('grades')?examEvents(group,today).filter(e=>e.date>=today && e.date<=offset(today,7)):[]
       const review=groupReview()
-      if (!demo) return {...(await request('daily_panel')).panel,exams,review}
+      if (!demo) {
+        const current=group
+        const result=await request('daily_panel')
+        if(group!==current)throw new Error('Группа обновилась. Открой пульт заново.')
+        if(result.version!==undefined && result.version!==current.version){
+          if(reloaded){reloaded=false;throw new Error('В группе снова появились изменения. Обнови пульт.')}
+          const fresh=await request('load')
+          if(group!==current || fresh?.id!==current.id || !fresh.manager)throw new Error('Доступ изменился. Вернись на главную.')
+          group=fresh
+          render()
+          if(el('modal').open && el('modal').dataset.module==='daily')openDaily(back,true)
+          return
+        }
+        reloaded=false
+        return {...result.panel,exams,review}
+      }
       const lessons=visibleBoardItems().filter(i=>i.kind==='lesson' && i.date===today && !i.cancelled)
         .sort((a,b)=>a.time.localeCompare(b.time)).map(item=>{
+          if(!enabled('attendance'))return item
           const report=demoAttendance('attendance_get',{lessonId:item.id},group,today).attendance
           return {...item,canOpen:report.canOpen,canRecord:report.canRecord,reminded:report.reminded,polled:report.polled,open:report.open,missing:report.students.filter(s=>!s.answer).map(s=>s.name),
             unmarked:report.students.filter(s=>!s.fact).length}
         })
-      const panel={lessons,requests:Object.keys(group.requests).length,mode:group.attendanceMode || 'both',exams,review}
+      const panel={lessons,requests:Object.keys(group.requests).length,mode:enabled('attendance')?group.attendanceMode || 'both':'off',exams,review}
+      if(['journal','both'].includes(panel.mode)){
+        panel.previous=visibleBoardItems().filter(i=>i.kind==='lesson' && i.date===offset(today,-1) && !i.cancelled)
+          .map(item=>{
+            const report=demoAttendance('attendance_get',{lessonId:item.id},group,today).attendance
+            return {...item,unmarked:report.canRecord?report.students.filter(s=>!s.fact).length:0}
+          }).filter(i=>i.unmarked)
+      }
       if(group.owner && enabled('grades'))panel.debts=(group.demoFollowups || []).filter(r=>!r.resolved && group.studyMembers[r.student]).length
       if (group.owner) panel.letters=group.demoMail.filter(m=>!m.readAt && !m.reply).length
       return panel
@@ -4242,6 +4279,13 @@ async function start() {
         if (launchScreen==='prepare') prepareTomorrow(mainMenu)
         if (launchScreen==='coach') openCoach(mainMenu)
         if (launchScreen==='bags') openCoach(mainMenu,'bags')
+        if(launchScreen==='editlesson' && group.manager){
+          const args=new URLSearchParams(location.search)
+          const lesson=group.id===args.get('group') && group.items.find(i=>i.kind==='lesson' && i.id===args.get('lesson') && !i.cancelled && !blocked(group,i))
+          const returnToDay=()=>openDaily(mainMenu)
+          if(lesson)quickLessonChange(lesson,returnToDay,returnToDay)
+          else {returnToDay();notice('Пара недоступна. Выбери актуальную запись в расписании.')}
+        }
         if (launchScreen==='pair' && group.manager) {
           const id=new URLSearchParams(location.search).get('lesson')
           const lesson=visibleBoardItems().find(l=>l.id===id && l.kind==='lesson' && !l.cancelled)
@@ -4441,6 +4485,12 @@ async function refreshGroup() {
       const changed=!lostAccess && settingsSignature(latest)!==settingsSignature(current)
       const section=modal.dataset.module
       const revoked=section && latest?.modules?.[section]===false
+      if(!lostAccess && section==='daily' && currentPage===el('content').firstElementChild && !el('content').querySelector('form') && changed){
+        group=latest
+        render()
+        openDaily()
+        return
+      }
       if(!lostAccess && form?.isConnected && form.markStale){
         if(changed && !form.querySelector('button.primary').disabled)form.markStale(latest)
         return
@@ -5299,7 +5349,7 @@ function releaseCenter(back) {
     action('Собраться на завтра',()=>prepareTomorrow(here)),node('h3','76 · Настрой под себя'),node('p','Меняй порядок трёх любимых кнопок. В поиске появились недавние разделы и личные заметки.'),
     action('Расставить кнопки',()=>accessMenu(here,true)),action('Выбрать вид расписания',()=>layoutSettings(here)),
     action('Настроить тихие часы',()=>quietHours(here)))
-  if(enabled('attendance') && group.manager) page.append(node('p','Пульт показывает, где пора заполнить журнал или проверить ответы.'),action('Открыть пульт дня',()=>openDaily(here)))
+  if(group.manager) page.append(node('p','В пульте можно проверить заявки и изменить расписание.'),action('Открыть пульт дня',()=>openDaily(here)))
   page.append(node('h3','Мой день'),node('p','Посмотри ближайшую пару и узнай, когда выходить из дома.'),action('Открыть мой день',()=>openMyDay(here)))
 }
 function quietHours(back) {

@@ -147,14 +147,14 @@ export async function dailyPanel(options) {
   const here=()=>dailyPanel({...options,active})
   try {
     const panel=await load()
-    if(!status.isConnected) return
-    const polls=panel.mode!=='journal',journalOn=panel.mode!=='polls'
+    if(!status.isConnected || !panel) return
+    const polls=panel.mode!=='off' && panel.mode!=='journal',journalOn=panel.mode!=='off' && panel.mode!=='polls'
     const top=node('div','')
     top.className='leader-next'
     const ready=panel.lessons.filter(l=>journalOn && l.canRecord)
     const next=ready.find(l=>l.unmarked)
     const steps=pendingSteps(panel).filter(s=>s.kind!=='journal' || s.lesson!==next)
-    if(steps.length || !next)top.append(node('h3',steps.length?'Что сделать · '+steps.length:'На сейчас всё готово'))
+    if(steps.length || !next)top.append(node('h3',steps.length?'Что сделать':'На сейчас всё готово'))
     const limit=globalThis.matchMedia?.("(min-width:740px)").matches?4:3
     const extra=node('details','')
     if(steps.length>limit) extra.append(node('summary','Ещё действий · '+(steps.length-limit)))
@@ -207,7 +207,7 @@ export async function dailyPanel(options) {
       meter.setAttribute('aria-label','Заполнено журналов')
       const filters=node('div','')
       filters.className='center-tabs inbox-tabs'
-      const groups=[['Все',()=>true],['Без отметок',l=>journalOn && l.canRecord && l.unmarked>0],['Ждём ответ',l=>polls && l.open && l.missing.length],['Можно опросить',l=>polls && l.canOpen && !l.polled]]
+      const groups=[['Все',()=>true],['Неполные журналы',l=>journalOn && l.canRecord && l.unmarked>0],['Ждём ответ',l=>polls && l.open && l.missing.length],['Можно опросить',l=>polls && l.canOpen && !l.polled]]
       if(!groups.some(([label,test])=>label===active && panel.lessons.some(test)))active='Все'
       for(const [label,test] of groups){
         const count=panel.lessons.filter(test).length
@@ -223,8 +223,8 @@ export async function dailyPanel(options) {
       if(ready.length){
         const progress=next?action('',()=>openLesson(next,here,true)):node('section','')
         progress.className='journal-progress'
-        progress.append(node('strong','Заполнено журналов · '+completed+' из '+ready.length),meter)
-        if(next)progress.append(node('span','Открыть журнал · '+next.time+' · '+next.title+' ›'))
+        progress.append(node('strong',next?'Осталось заполнить '+journals(ready.length-completed):'Все журналы заполнены'),meter)
+        if(next)progress.append(node('span',next.time+' · '+next.title+' · '+unmarked(next.unmarked)+' ›'))
         top.before(progress)
       }
       if(filters.childElementCount>1)page.append(filters)
@@ -237,15 +237,17 @@ export async function dailyPanel(options) {
       heading.className='daily-heading'
       heading.append(node('small',[lesson.time,lesson.endTime].filter(Boolean).join('–')),node('strong',lesson.title))
       card.append(heading)
-      if (lesson.subgroup) card.append(node('small',lesson.subgroup))
+      const room=lesson.room && (/^[0-9]/.test(lesson.room)?'Ауд. '+lesson.room:lesson.room)
+      const details=[lesson.subgroup,room,lesson.teacher].filter(Boolean)
+      if(details.length)card.append(node('small',details.join(' · ')))
       const status=lesson.polled?(lesson.open?'Опрос открыт':'Опрос завершён'):'Опрос не запускали'
       const facts=node('div','')
       facts.className='daily-status'
-      const journal=node('span',!lesson.canRecord?'Журнал после пары':lesson.unmarked?'Без отметки · '+lesson.unmarked:'Журнал заполнен')
+      const journal=node('span',!lesson.canRecord?'Журнал после пары':lesson.unmarked?unmarked(lesson.unmarked):'Журнал заполнен')
       journal.className=!lesson.canRecord?'':lesson.unmarked?'pending':'complete'
       if(polls)facts.append(node('span',status))
       if(journalOn)facts.append(journal)
-      card.append(facts)
+      if(facts.childElementCount)card.append(facts)
       if (polls && lesson.open && lesson.missing.length) {
         const list=node('details','')
         list.append(node('summary','Без ответа · '+lesson.missing.length))
@@ -260,7 +262,7 @@ export async function dailyPanel(options) {
         button.className='primary'
         controls.append(button)
       }
-      if(replace)controls.append(action('Заменить пару',()=>replace(lesson,here)))
+      if(replace)controls.append(action('Изменить пару',()=>replace(lesson,here)))
       card.append(controls)
       list.append(card)
     }
@@ -272,14 +274,23 @@ export async function dailyPanel(options) {
   }
 }
 
+function counted(n,one,few,many){
+  return n+' '+(n%100>=11 && n%100<=14?many:n%10===1?one:n%10>=2 && n%10<=4?few:many)
+}
+const journals=n=>counted(n,'журнал','журнала','журналов')
+const unmarked=n=>counted(n,'студент','студента','студентов')+' без отметки'
 export function pendingSteps(panel) {
   const steps=[]
   if(panel.requests) steps.push({kind:'requests',title:'Проверить заявки · '+panel.requests})
   if(panel.letters) steps.push({kind:'letters',title:'Прочитать письма · '+panel.letters})
   for(const lesson of panel.lessons) {
-    if(panel.mode!=='polls' && lesson.canRecord && lesson.unmarked) steps.push({kind:'journal',lesson,title:'Заполнить журнал · '+lesson.unmarked})
+    if(panel.mode==='off')break
+    if(panel.mode!=='polls' && lesson.canRecord && lesson.unmarked) steps.push({kind:'journal',lesson,title:unmarked(lesson.unmarked)})
     else if(panel.mode!=='journal' && lesson.open && lesson.missing.length && !lesson.reminded) steps.push({kind:'answers',lesson,title:'Проверить ответы · ждём '+lesson.missing.length})
     else if(panel.mode!=='journal' && lesson.canOpen && !lesson.polled) steps.push({kind:'poll',lesson,title:'Открыть опрос'})
+  }
+  if(['both','journal'].includes(panel.mode))for(const lesson of panel.previous || []){
+    if(lesson.unmarked)steps.push({kind:'journal',lesson,title:'Вчера · '+unmarked(lesson.unmarked)})
   }
   if(panel.debts)steps.push({kind:'debts',title:'Открытые долги · '+panel.debts})
   return steps
