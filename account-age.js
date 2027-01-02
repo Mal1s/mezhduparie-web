@@ -13,7 +13,7 @@ export function accountAge(first,now=new Date(),en=false){
   const years=Math.floor(months/12)
   const days=(day(now)-anniversary(months))/86400000
   const units=en?['year','month','day']:[['год','года','лет'],['месяц','месяца','месяцев'],['день','дня','дней']]
-  const parts=[years,months%12,years?0:days].flatMap((n,i)=>{
+  const parts=[years,months%12,years && years<6?0:days].flatMap((n,i)=>{
     if(!n)return []
     const word=en?units[i]+(n===1?'':'s'):units[i][n%100>=11&&n%100<=14?2:n%10===1?0:n%10>=2&&n%10<=4?1:2]
     return [n+' '+word]

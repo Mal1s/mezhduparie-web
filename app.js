@@ -9,7 +9,7 @@ import {modeSelector} from './group-mode.js?v=84'
 import {monthScreen} from './month-ui.js?v=91'
 import {periodsOn,periodLabel} from './holidays.js'
 import {studentPanel} from './student-ui.js?v=79'
-import {personalDay,updateHelper,tomorrowPlan,dayAction,departure} from './my-day.js'
+import {personalDay,updateHelper,tomorrowPlan,dayAction,departure,dayCue,cueText} from './my-day.js'
 import {dayRhythm,validateRhythm,noticeCurrent,localStamp,scheduledDates,bellLabel,bellTemplate,protectJournal} from './rhythm.js?v=87'
 import {calendarPanel,initialCalendar,decorateHoliday} from './calendar-ui.js?v=74'
 import {holidayScene} from './holidays.js'
@@ -749,13 +749,25 @@ function renderNextUp() {
   const plan=showLesson && timing && !inProgress?myPlan():null
   const pause=plan?.pause
   if(later)later.hidden=!compact || !showDeadline
-  section.hidden=!showLesson && (!showDeadline || compact)
-  const key=JSON.stringify([accountKey(),today,lesson,inProgress,deadline,timing,showDeadline,showLesson,compact,pause])
+  const cue=!inProgress && !pause && preference(accountKey()+':timing')!=='off'
+    ?dayCue({...group,news:visibleBoardNews()},group.personal,group.subgroup):null
+  section.hidden=!cue && !showLesson && (!showDeadline || compact)
+  const key=JSON.stringify([accountKey(),today,lesson,inProgress,deadline,timing,showDeadline,showLesson,compact,pause,cue,plan?.time])
   if (key===nextUpKey) return
   nextUpKey=key
   later?.replaceChildren()
   const focused=document.activeElement?.dataset.nextUp
   cards.replaceChildren()
+  if(cue){
+    const prepare=cue.kind==='prepare'
+    const back=()=>el('modal').close()
+    const shortcut=action('',()=>prepare?prepareTomorrow(back):travelSettings(back))
+    shortcut.className='day-cue'
+    shortcut.dataset.nextUp=cue.kind
+    shortcut.append(symbol(prepare?'tasks':'schedule'),node('strong',prepare?t('На завтра','Tomorrow'):t('Дорога','Commute')),node('span',cueText(cue,t('ru','en')==='en')),node('b','›'))
+    cards.append(shortcut)
+    if(focused===cue.kind)shortcut.focus({preventScroll:true})
+  }
   if(pause){
     const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5))
     const button=action('',()=>breakPlan(()=>el('modal').close()))

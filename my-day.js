@@ -140,6 +140,35 @@ export function tomorrowPlan(data,personal={},subgroup='',now=new Date()) {
     wake:personal.travel && personal.prep?departure(lessons[0],personal.travel+personal.prep):null}
 }
 
+// One private shortcut shared by the timetable and the bot. Times use the group clock.
+export function dayCue(data,personal={},subgroup='',now=new Date()){
+  const [date,time]=localStamp(data.timeZone,now).split(' ')
+  const today=(data.items || []).filter(i=>i.kind==='lesson' && i.date===date && !i.cancelled && visible(i,subgroup) && !blocked(data,i)).sort(order)
+  const first=today[0]
+  if(first && time<first.time){
+    const leave=departure(first,personal.travel)
+    if(!leave)return null
+    return {kind:'travel',at:leave.time,day:leave.date,remaining:(leave.date===date?0:-1440)+mins(leave.time)-mins(time)}
+  }
+  if(today.some(i=>time<i.time || time<(i.endTime || data.bellEnds?.[i.time] || i.time)))return null
+  if(!first && time<'18:00')return null
+  const plan=tomorrowPlan(data,personal,subgroup,now)
+  if(!plan.lessons.length && !plan.tasks.length && !plan.events.length)return null
+  return {kind:'prepare',first:plan.lessons[0]?.time,lessons:plan.lessons.length,tasks:plan.tasks.length,events:plan.events.length}
+}
+
+export function cueText(cue,en=false){
+  if(!cue)return ''
+  if(cue.kind==='travel'){
+    if(cue.remaining<=0)return en?'Time to leave':'Пора выходить'
+    const left=cue.remaining<60?cue.remaining+(en?' min':' мин'):Math.floor(cue.remaining/60)+(en?' h':' ч')+(cue.remaining%60?' '+cue.remaining%60+(en?' min':' мин'):'')
+    return (en?'Leave at ':'Выход в ')+cue.at+(en?' · in ':' · через ')+left
+  }
+  return [cue.first && (en?'First class at ':'Первая пара в ')+cue.first,
+    cue.tasks && (en?'Tasks · ':'Заданий · ')+cue.tasks,
+    cue.events && (en?'Events · ':'Событий · ')+cue.events].filter(Boolean).join('  ·  ')
+}
+
 export function dayAction(plan,poll) {
   if(poll && poll.date===plan.date && !plan.current && !plan.pause) return 'poll'
   if(plan.pause) return 'break'
