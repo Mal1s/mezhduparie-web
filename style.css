@@ -2344,3 +2344,8 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .week-load [data-warning=true] span{background:var(--warning-fg)}
 .week-load small{text-transform:uppercase;font-size:.75rem}
 .week-check{scroll-margin-top:12px}
+
+button.access-cancel {width:100%;min-height:46px;color:var(--danger-fg,currentColor);border:1px solid #d34f6066;background:rgba(207,53,72,.07);font-weight:600}
+#withdrawRequest {margin-top:12px}
+button.access-cancel:active {background:rgba(207,53,72,.18)}
+button.access-cancel:disabled {opacity:.55}

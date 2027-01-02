@@ -95,7 +95,7 @@ let loadAttempt=0
 let loadIssue=''
 let loading=false
 let applicationClosed=false
-let pendingRefresh
+let pendingRefresh, withdrawing=false
 let groupRefresh
 let launchScreen=new URLSearchParams(location.search).get('screen')
 let nextUpKey=''
@@ -449,6 +449,8 @@ function render() {
   el('registrationExample').hidden=!registrationDemo
   if(!group||registrationDemo)locale.apply()
   if (group?.pending) {
+    el('withdrawRequest').hidden=demo || !group.id || group.version==null
+    el('withdrawRequest').textContent=t('Отменить заявку','Withdraw request')
     pendingFlag(true)
     el('waiting').textContent=t('Группа '+group.code+'. Как только староста или зам одобрит заявку, здесь откроется расписание.',group.code+' · Your timetable will open once the leader or deputy approves your request.')
     el('info').textContent=''
@@ -1899,6 +1901,40 @@ function invitation(back) {
   }
   const status=node('small','')
   status.setAttribute('role','status')
+  const issuedFor=group.id
+  function revokeButton(read,onSuccess){
+    const revoke=action(t('Отозвать ссылку','Revoke link'),async()=>{
+      if(demo || group?.id!==issuedFor)return
+      let parsed
+      try {parsed=inviteFields(read())}
+      catch(error){status.textContent=error.message;return}
+      if(parsed.groupId!==issuedFor){
+        status.textContent=t('Это ссылка другой группы.','This link belongs to another group.')
+        return
+      }
+      if(!confirm(t('Отключить эту ссылку и код? Уже поданные заявки сохранятся.','Disable this link and code? Existing requests will remain.')))return
+      revoke.disabled=true
+      status.textContent=t('Отзываем ссылку…','Revoking link…')
+      try {
+        const updated=await request('revoke_invite',{code:parsed.code,confirmed:true})
+        if(group?.id===issuedFor && updated.version>=group.version)group=updated
+        onSuccess()
+        status.textContent=t('Ссылка и код больше не действуют.','Link and code revoked.')
+      } catch(error) {status.textContent=error.message}
+      finally {revoke.disabled=false}
+    })
+    revoke.className='access-cancel'
+    return revoke
+  }
+  const prior=node('details','')
+  prior.className='invite-code'
+  const label=node('label',t('Ссылка или код','Link or code'))
+  const pasted=node('input','')
+  pasted.autocomplete='off'
+  pasted.spellcheck=false
+  label.append(pasted)
+  prior.append(node('summary',t('Отозвать отправленную ссылку','Revoke a sent link')),label,
+    revokeButton(()=>pasted.value,()=>{pasted.value='';prior.open=false}))
   let link
   const generate=action('Создать одноразовую ссылку',async()=>{
     generate.disabled=true
@@ -1935,13 +1971,15 @@ function invitation(back) {
       const handoff=node('div','')
       handoff.className='invite-handoff'
       copy.className='primary'
-      handoff.append(field,copy,code)
+      const revoke=revokeButton(()=>raw,()=>{handoff.replaceWith(generate);prior.hidden=false})
+      prior.hidden=true
+      handoff.append(field,copy,code,revoke)
       generate.replaceWith(handoff)
     } catch (error) {status.textContent=error.message}
     finally {generate.disabled=false}
   })
   content.append(node('p','Ссылка действует 24 часа и подходит для одной заявки. Передай её в личке. Доступ появится после одобрения заявки.'),
-    generate,status)
+    generate,prior,status)
 }
 
 function canReviewApplications() {
@@ -3692,6 +3730,8 @@ async function register(event) {
     const result=await request(command,{...values,language:locale.choice()})
     if (attempt===loadAttempt) {
       group=result
+      clearTimeout(timer)
+      el('status').hidden=true
       registrationOpen=false
       registration.reset()
       registration.elements.invite.value=''
@@ -4282,7 +4322,37 @@ function approvalWelcome(){
   }
 }
 start()
+el('withdrawRequest').onclick=async()=>{
+  if(demo || !group?.pending || withdrawing || !confirm(t('Отменить заявку в «'+group.code+'»? Для повторного входа понадобится новая ссылка.','Withdraw your request to '+group.code+'? You will need a new link.')))return
+  const current=group
+  const status=el('applicationStatus')
+  withdrawing=true
+  el('withdrawRequest').disabled=el('reload').disabled=true
+  status.hidden=false
+  status.textContent=t('Отменяем заявку…','Withdrawing request…')
+  let failed=false
+  try {
+    const result=await request('withdraw_request',{confirmed:true})
+    if(group!==current)return
+    if(!result.withdrawn)throw new Error(t('Проверь статус заявки.','Check your request status.'))
+    group=null
+    pendingFlag(false)
+    registration.elements.invite.value=''
+    applicationClosed=false
+    status.hidden=true
+    render()
+    notice(t('Заявка отменена. Для входа нужна новая ссылка.','Request withdrawn. Use a new invitation to join.'))
+  } catch(error) {
+    failed=true
+    status.textContent=error.message
+  } finally {
+    withdrawing=false
+    el('withdrawRequest').disabled=el('reload').disabled=false
+  }
+  if(failed && current===group)await refreshApplication()
+}
 async function refreshApplication(manual=false) {
+  if(withdrawing)return
   if (demo || !group?.pending || document.hidden && !manual) return
   const current=group
   const status=el('applicationStatus')
@@ -4294,8 +4364,10 @@ async function refreshApplication(manual=false) {
   pendingRefresh ??= request('load',{includeProfile:true,deviceZone:deviceTimeZone}).finally(()=>pendingRefresh=undefined)
   try {
     const result=await pendingRefresh
-    if (demo || group!==current) return
+    if (demo || withdrawing || group!==current) return
     if (result.group?.pending) {
+      if(result.group.id!==current.id){group=result.group;render()}
+      else current.version=result.group.version
       if (manual) status.textContent='Заявка ещё на рассмотрении.'
       return
     }
