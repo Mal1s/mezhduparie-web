@@ -7,8 +7,8 @@
 <meta name="description" content="Расписание пар, замены и дедлайны студенческой группы в Telegram.">
 <meta name="theme-color" content="#f4f2e7">
 <script>try { const theme=localStorage.getItem('mezhduparie-theme'); if (theme==='light'||theme==='dark') document.documentElement.dataset.theme=theme } catch {}</script>
-<link rel="icon" href="./mp-book.png"><link rel="stylesheet" href="./style.css?v=109">
-<link rel="modulepreload" href="./bundle.js?v=fldnETenuE">
+<link rel="icon" href="./mp-book.png"><link rel="stylesheet" href="./style.css?v=110">
+<link rel="modulepreload" href="./bundle.js?v=alP8jvofMOY">
 <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -81,6 +81,7 @@
 <button id="withdrawRequest" class="access-cancel" hidden>Отменить заявку</button>
 <p id="applicationStatus" class="form-note" role="status" hidden></p>
 </section>
+<aside id="connection" hidden><span id="connectionText" role="status"></span><button id="syncRetry" type="button">Обновить</button></aside>
 <section id="board" hidden>
 <aside class="section-rail">
 <nav id="sections" aria-label="Разделы"><button id="scheduleTab"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-7H9v7H3Z"/></svg>Сегодня</button><button id="calendarTab"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 15h3"/></svg>Календарь</button><button id="studyTab"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1ZM12 6v14"/></svg>Учёба</button><button id="groupTab"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 20a7 7 0 0 1 14 0M9 4a4 4 0 1 0 .01 0M16 5a4 4 0 0 1 0 7m2 2q4 1 4 6"/></svg>Группа</button><button id="newsTab"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 16V10a7 7 0 0 1 14 0v6l2 2H3ZM10 21h4"/></svg>Новости</button></nav>
@@ -125,5 +126,5 @@
 </main>
 <dialog id="modal" aria-labelledby="dialogTitle"><div class="line dialog-header"><button id="back" aria-label="Назад" hidden>←</button><h2 id="dialogTitle" tabindex="-1"></h2><button id="sectionMenu" aria-label="Меню" hidden><span class="menu-icon" aria-hidden="true"></span></button><button id="close" aria-label="Закрыть">×</button></div><div id="content"></div><nav id="sectionNav" class="academic-nav" aria-label="Основные разделы" hidden></nav></dialog>
 <p id="status" role="status" hidden></p>
-<script type="module" src="./bundle.js?v=fldnETenuE"></script>
+<script type="module" src="./bundle.js?v=alP8jvofMOY"></script>
 </body></html>

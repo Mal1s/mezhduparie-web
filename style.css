@@ -2349,3 +2349,10 @@ button.access-cancel {width:100%;min-height:46px;color:var(--danger-fg,currentCo
 #withdrawRequest {margin-top:12px}
 button.access-cancel:active {background:rgba(207,53,72,.18)}
 button.access-cancel:disabled {opacity:.55}
+
+#connection:not([hidden]){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 14px;margin:12px 0;border-radius:16px;background:var(--warning-bg);color:var(--warning-fg)}
+#connectionText{flex:1 1 155px;font-size:14px;line-height:1.45}
+#syncRetry{min-height:44px;background:transparent;color:inherit;border:1px solid currentColor}
+button[aria-busy=true]{cursor:progress;opacity:.7}
+
+.revision-warning{display:grid;gap:6px;grid-column:1/-1;padding:13px;border-radius:14px;background:var(--warning-bg);color:var(--warning-fg);overflow-wrap:anywhere}

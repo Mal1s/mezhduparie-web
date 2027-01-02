@@ -1,3 +1,4 @@
+import {bindAction,draftMatches,sameOrOlder} from './reliability.js'
 import {symbol} from './symbols.js'
 import {choiceBar} from './touch.js'
 import {goalsHub} from './goals.js'
@@ -96,7 +97,7 @@ let loadIssue=''
 let loading=false
 let applicationClosed=false
 let pendingRefresh, withdrawing=false
-let groupRefresh
+let groupRefresh, syncIssue=false, refreshAfterClose=false
 let launchScreen=new URLSearchParams(location.search).get('screen')
 let nextUpKey=''
 const dismissedGuides=new Set()
@@ -171,8 +172,9 @@ function notice(text) {
 }
 async function request(action,fields={},expectedVersion=group?.version) {
   let response,result
+  if(navigator.onLine===false)throw new Error(t('Нет сети. Проверь подключение и повтори действие.','Offline. Reconnect and try again.'))
   // Bound reads only. An interrupted write may have committed on the server.
-  const controller=action==='load' && typeof AbortController==='function'?new AbortController():null
+  const controller=['load','invite_preview'].includes(action) && typeof AbortController==='function'?new AbortController():null
   const deadline=controller?setTimeout(()=>controller.abort(),15000):null
   try {
     response=await fetch(api,{method:'POST',signal:controller?.signal,headers:{'Content-Type':'application/json'},
@@ -180,6 +182,7 @@ async function request(action,fields={},expectedVersion=group?.version) {
     result=await response.json()
   } catch {
     if(controller?.signal.aborted)throw new Error(t('Сервер долго не отвечает. Проверь интернет и нажми «Повторить».','The server is taking too long. Check your connection and tap Retry.'))
+    if(!controller && action!=='load')throw new Error(t('Ответ не получен. Проверь, сохранились ли изменения, прежде чем повторять.','No response. Check whether changes were saved before trying again.'))
     throw new Error(response?'Сервис временно недоступен. Попробуй ещё раз.':'Не удалось связаться с сервером. Проверь интернет и попробуй ещё раз.')
   } finally {if(deadline!==null)clearTimeout(deadline)}
   if (!response.ok) throw Object.assign(new Error(result.error || 'Сервис временно недоступен'),{code:result.code})
@@ -189,7 +192,7 @@ async function request(action,fields={},expectedVersion=group?.version) {
 }
 function action(label,handler) {
   const button=node('button',t(label))
-  button.onclick=handler
+  bindAction(button,handler)
   return button
 }
 function badge(text,style='') {
@@ -400,6 +403,7 @@ function renderAlerts() {
   tab.setAttribute('aria-label',urgent.length?'Объявления, новых срочных: '+urgent.length:'Объявления')
 }
 function render() {
+  connectionState()
   newsClock=localStamp(group?.timeZone || deviceTimeZone)
   el('startup')?.remove()
   const date=localDate(group?.timeZone || deviceTimeZone)
@@ -1070,7 +1074,7 @@ el('upcoming').onclick=()=>{
   }
 }
 const temporaryDrafts=new Map()
-function attachDraft(form,kind,names,restored=()=>{}) {
+function attachDraft(form,kind,names,restored=()=>{},base) {
   const key=accountKey()+':draft:'+kind
   const memory=demo
   function read(){
@@ -1090,11 +1094,11 @@ function attachDraft(form,kind,names,restored=()=>{}) {
     if(box.isConnected) return
     const fields=values()
     if(JSON.stringify(fields)===start) return clear()
-    const value=JSON.stringify({fields,at:Date.now()})
+    const value=JSON.stringify({fields,at:Date.now(),base})
     if(memory) temporaryDrafts.set(key,value)
     else try {sessionStorage.setItem(key,value)} catch {}
   }
-  if(saved?.fields && Date.now()-saved.at<86400000) {
+  if(draftMatches(saved,base)) {
     const tools=form.previousElementSibling?.classList.contains('work-grid')?form.previousElementSibling:null
     if(tools) tools.hidden=true
     const resume=action('Продолжить',()=>{
@@ -1208,6 +1212,7 @@ function editor(item={},back,onSaved) {
   content.innerHTML='<form><p class="form-note">Поля со звёздочкой обязательны.</p><label>Тип записи<select name="kind"><option value="lesson">Пара</option><option value="event">Событие</option></select></label><label>Название *<input name="title" maxlength="80" required></label><label>Дата *<input type="date" name="date" required></label><div class="time-fields"><label>Начало *<input type="time" name="time" required></label><label><span id="end-label">Окончание *</span><input type="time" name="endTime"></label></div><details><summary>Дополнительно</summary><label>Аудитория или место<input name="room" maxlength="100"></label><label>Описание<textarea name="description" maxlength="1000" placeholder="Например, что взять с собой"></textarea></label><div id="lesson-fields"><label>Формат<select name="format"><option value="">Не указан</option><option value="lecture">Лекция</option><option value="practice">Практика</option><option value="lab">Лабораторная</option><option value="seminar">Семинар</option><option value="other">Другое</option></select></label><label>Преподаватель<input name="teacher" maxlength="80"></label></div></details><label><span><input name="cancelled" type="checkbox"> Отменено</span></label><button class="primary">Сохранить</button></form>'
   const form=content.firstChild
   form.className='lesson-editor'
+  if(item.id)form.dataset.editing=item.id
   const fields=form.elements
   form.querySelector('details').before(fields.room.closest('label'))
   form.querySelector('summary').textContent='Преподаватель, формат и описание'
@@ -1294,7 +1299,7 @@ function editor(item={},back,onSaved) {
     }
   }
   const preview=schedulePreview(form,item.id)
-  const clearDraft=item.id?()=>{}:attachDraft(form,'schedule-'+defaults.kind,
+  const clearDraft=attachDraft(form,item.id?'edit-'+item.id:'schedule-'+defaults.kind,
     ['kind','title','date','time','endTime','teacher','room','description','format','subgroup','dates','repeat','until','skippedDates'],()=>{
       manual.add('teacher')
       manual.add('room')
@@ -1302,10 +1307,11 @@ function editor(item={},back,onSaved) {
       preview.restore()
       if(fields.repeat){fields.repeat.onchange();if(fields.repeat.value || fields.dates.value)fields.repeat.closest('details').open=true}
       preview.update()
-    })
+    },item.id?JSON.stringify(item):undefined)
   const choices=homeworkOptions(form,item,()=>({...item,...Object.fromEntries(new FormData(form)),cancelled:fields.cancelled.checked}))
   form.onsubmit=async event=>{
     event.preventDefault()
+    if(form.dataset.outdated || event.submitter?.disabled)return
     const value={...Object.fromEntries(new FormData(form)),id:item.id,cancelled:form.elements.cancelled.checked,
       notify:form.elements.notify?.checked===true}
     event.submitter.disabled=true
@@ -1337,7 +1343,7 @@ function editor(item={},back,onSaved) {
       if (onSaved) onSaved()
       if (group.delivery) notice('Сохранено. Telegram: '+group.delivery.delivered+' из '+group.delivery.total+' уведомлений')
     } catch (error) { notice(error.message) }
-    finally { event.submitter.disabled=false }
+    finally { event.submitter.disabled=!!form.dataset.outdated }
   }
 }
 function scheduleSettings(back=manage) {
@@ -3886,7 +3892,10 @@ el('modal').addEventListener('cancel',event=>{
 })
 el('close').onclick=()=>el('modal').close()
 el('modal').addEventListener('close',()=>{
-  if(!el('modal').open)el('content').querySelector('.local-export')?.remove()
+  if(!el('modal').open){
+    el('content').querySelector('.local-export')?.remove()
+    if(refreshAfterClose){refreshAfterClose=false;void refreshGroup()}
+  }
 })
 if (hasTelegram && bridge.supports('6.1') && tg.BackButton) {
   bridge.back('onClick',()=>{
@@ -4353,6 +4362,10 @@ el('withdrawRequest').onclick=async()=>{
 }
 async function refreshApplication(manual=false) {
   if(withdrawing)return
+  if(navigator.onLine===false){
+    if(manual)notice(t('Нет сети. Проверим заявку при подключении.','Offline. We will check when you reconnect.'))
+    return
+  }
   if (demo || !group?.pending || document.hidden && !manual) return
   const current=group
   const status=el('applicationStatus')
@@ -4362,8 +4375,10 @@ async function refreshApplication(manual=false) {
     el('reload').disabled=true
   }
   pendingRefresh ??= request('load',{includeProfile:true,deviceZone:deviceTimeZone}).finally(()=>pendingRefresh=undefined)
+  connectionState()
   try {
     const result=await pendingRefresh
+    syncIssue=false
     if (demo || withdrawing || group!==current) return
     if (result.group?.pending) {
       if(result.group.id!==current.id){group=result.group;render()}
@@ -4380,21 +4395,47 @@ async function refreshApplication(manual=false) {
     pendingFlag(false)
     approvalWelcome()
   } catch (error) {
+    if(group===current)syncIssue=true
     if (manual && group===current) status.textContent=error.message
-  } finally {if (manual) el('reload').disabled=false}
+  } finally {if (manual) el('reload').disabled=false;connectionState()}
 }
+function connectionState(){
+  const offline=navigator.onLine===false
+  el('connection').hidden=demo || !hasTelegram || !group || (!offline && !syncIssue)
+  if(el('connection').hidden)return
+  el('connectionText').textContent=offline
+    ?t('Нет сети. Данные могут устареть. При подключении проверим их снова.','Offline. Data may be outdated. We will check when you reconnect.')
+    :t('Не удалось проверить обновления. Показаны последние данные.','Could not check for updates. Showing the last known data.')
+  el('syncRetry').hidden=offline
+  el('syncRetry').disabled=!!(groupRefresh || pendingRefresh)
+  el('syncRetry').textContent=t('Обновить','Refresh')
+}
+function reconnect(){
+  connectionState()
+  if(demo || !hasTelegram || document.hidden || navigator.onLine===false)return
+  if(loadIssue && !loading)return start()
+  if(group?.pending)return refreshApplication(true)
+  return refreshGroup()
+}
+el('syncRetry').onclick=reconnect
+window.addEventListener('offline',connectionState)
+window.addEventListener('online',reconnect)
+window.addEventListener('pageshow',event=>{if(event.persisted)reconnect()})
 async function refreshGroup() {
   const modal=el('modal')
   const opened=modal.open && activeCenter?.list.isConnected ? activeCenter : null
-  if (demo || document.hidden || !group || group.pending || groupRefresh) return
-  const form=modal.querySelector('form:has(.group-mode)')
-  if(modal.open && !opened && !modal.dataset.module && !modal.classList.contains('section-drawer') && !form)return
+  if (demo || document.hidden || !group || group.pending || groupRefresh || navigator.onLine===false) return
+  const form=modal.open && modal.querySelector('.group-mode')?.closest('form')
   const currentPage=el('content').firstElementChild
   const current=group
   groupRefresh=request('load')
+  connectionState()
   try {
     const latest=await groupRefresh
-    if (demo || group!==current || (latest?.id===current.id && latest.version<=current.version && latest.servicePost?.created_at===current.servicePost?.created_at)) return
+    if (demo || group!==current)return
+    syncIssue=false
+    if(sameOrOlder(current,latest))return
+    if(modal.open)refreshAfterClose=true
     if(modal.open){
       const lostAccess=latest?.id!==current.id || latest?.role!==current.role
       const changed=!lostAccess && settingsSignature(latest)!==settingsSignature(current)
@@ -4411,14 +4452,34 @@ async function refreshGroup() {
         render()
         return notice(lostAccess?'Права доступа изменились.':'Староста изменил доступные разделы. Меню обновлено.')
       }
+      const editing=modal.querySelector('.lesson-editor[data-editing]')
+      if(editing && !editing.dataset.outdated){
+        const id=editing.dataset.editing
+        const remote=latest.items.find(i=>i.id===id)
+        const original=current.items.find(i=>i.id===id)
+        if(!remote || JSON.stringify(remote)!==JSON.stringify(original)){
+          editing.dataset.outdated='true'
+          const save=editing.querySelector('button.primary')
+          save.disabled=true
+          const note=node('div','')
+          note.className='revision-warning'
+          note.setAttribute('role','alert')
+          const message=remote
+            ?t('Запись изменили. Сейчас в расписании','Entry updated. Current timetable')+' · '+[remote.title,remote.date,period(remote),remote.room].filter(Boolean).join(' · ')
+            :t('Эту запись уже удалили.','This entry has been deleted.')
+          note.append(node('strong',message),node('span',t('Скопируй нужные правки и закрой окно, чтобы обновить расписание.','Copy any edits you need and close this window to refresh.')))
+          save.before(note)
+        }
+      }
       if(!opened || !opened.list.isConnected || currentPage!==el('content').firstElementChild)return
     }
+    refreshAfterClose=false
     group=latest
     if (modal.open && (!group || group.pending)) modal.close()
     render()
     if (modal.open && opened) opened.refresh()
-  } catch { /* Leave the current schedule visible while offline. */ }
-  finally {groupRefresh=undefined}
+  } catch {if(group===current && !demo)syncIssue=true}
+  finally {groupRefresh=undefined;connectionState()}
 }
 document.addEventListener('click',event=>{
   if(!event.target.closest('.roll-choices button,.score-chart button,.roll-scroll button') || !group || preference(accountKey()+':vibration')!=='on') return
@@ -4427,7 +4488,7 @@ document.addEventListener('click',event=>{
 function refreshVisible() {
   const panel=el('content').querySelector('.my-day,.break-plan')
   if(panel && !document.hidden && el('modal').open) panel.tick?.()
-  if(group && !document.hidden && !el('modal').open && newsClock!==localStamp(group.timeZone || deviceTimeZone)) render()
+  if(group && !group.pending && !document.hidden && !el('modal').open && newsClock!==localStamp(group.timeZone || deviceTimeZone)) render()
   if(demo && group?.noticeQueue?.some(n=>n.at<=Date.now()) && !el('modal').open) render()
   refreshNextUp()
   void refreshApplication()

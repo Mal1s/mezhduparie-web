@@ -22,7 +22,9 @@ const paths={
   archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
   focus:'M12 3a9 9 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0'
 }
+const templates=new Map()
 export function symbol(key){
+  if(templates.has(key))return templates.get(key).cloneNode(true)
   const ns='http://www.w3.org/2000/svg'
   const svg=document.createElementNS(ns,'svg')
   const path=document.createElementNS(ns,'path')
@@ -32,5 +34,6 @@ export function symbol(key){
   svg.setAttribute('focusable','false')
   path.setAttribute('d',paths[key]||paths.workspace)
   svg.append(path)
+  if(Object.hasOwn(paths,key))templates.set(key,svg.cloneNode(true))
   return svg
 }
