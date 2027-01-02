@@ -30,7 +30,7 @@ import {showLeaderMail} from './leader-mail-ui.js?v=80'
 import {showLessonPlan} from './lesson-plan-ui.js?v=25'
 import {changeLessonPlan,lessonPlan} from './lesson-plan.js?v=25'
 import {nextUp,lessonTiming} from './next-up.js?v=86'
-import {describe,changeText,lessonClashes,hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
+import {describe,changeText,lessonClashes,reviewSchedule,hasConflict,copyLimits,previewDayCopy,previewWeekCopy,copyRecovery,recordScheduleCopy,
   restoreScheduleCopy,undoScheduleCopy,resetPlan,resetLessons,recoverLessons} from './schedule-copy.js?v=88'
 import {guideRole,guideRoles,guideSteps,welcomeGuideKey} from './first-run.js?v=54'
 import {timeZoneOffset,timeZoneOptions} from './time-zones.js?v=39'
@@ -2404,6 +2404,66 @@ function workScreen(title,back) {
   el('modal').classList.add('work-dialog')
   return content
 }
+function groupReview(){
+  return reviewSchedule(group.items.filter(i=>!blocked(group,i)),localDate(group.timeZone || deviceTimeZone),group.bellEnds)
+}
+function reviewWeek(back){
+  if(!group.canEdit)return
+  const page=workScreen('Проверка недели',back)
+  const here=()=>reviewWeek(back)
+  const {days,count,issues}=groupReview()
+  const summary=node('section','')
+  summary.className='lesson-brief'
+  summary.append(node('small',dateLabel(days[0].date)+' — '+dateLabel(days[6].date)),
+    node('strong','Пар · '+count),node('span',issues?'Нужно проверить · '+issues:count?'Пересечений не найдено':'На эти дни пары не добавлены'))
+  page.append(summary)
+  const chart=node('div','')
+  chart.className='week-load'
+  const peak=Math.max(1,...days.map(d=>d.lessons.length))
+  const dayBoxes=new Map()
+  for(const day of days){
+    const name=new Intl.DateTimeFormat('ru-RU',{weekday:'short',timeZone:'UTC'}).format(new Date(day.date))
+    const column=action('',()=>{
+      const box=dayBoxes.get(day.date)
+      if(!box)return
+      box.open=true
+      box.querySelector('summary').focus({preventScroll:true})
+      box.scrollIntoView({block:'start'})
+    })
+    column.disabled=!day.lessons.length
+    column.setAttribute('aria-label',dateLabel(day.date)+' · пар '+day.lessons.length+' · проверить '+day.issues.length)
+    column.dataset.warning=String(!!day.issues.length)
+    const bar=node('span','')
+    bar.style.height=Math.round(day.lessons.length/peak*42)+'px'
+    column.append(node('b',String(day.lessons.length)),bar,node('small',name))
+    chart.append(column)
+  }
+  if(count)page.append(chart)
+  const edit=item=>{
+    const live=group.items.find(i=>i.id===item.id)
+    if(!live || live.cancelled || !group.canEdit)return notice('Пара изменилась. Открой проверку заново.')
+    quickLessonChange(live,here,here)
+  }
+  const label=i=>[i.time,i.title,i.subgroup].filter(Boolean).join(' · ')
+  for(const day of days){
+    if(!day.lessons.length)continue
+    const box=node('details','')
+    box.className='week-check'
+    dayBoxes.set(day.date,box)
+    box.open=!!day.issues.length
+    box.append(node('summary',dateLabel(day.date)+' · пар '+day.lessons.length+(day.issues.length?' · проверить '+day.issues.length:'')))
+    for(const {lesson,other,reason} of day.issues){
+      const alert=node('section','')
+      alert.append(node('strong',other?'Совпадение · '+reason:reason))
+      for(const item of [other,lesson].filter(Boolean))alert.append(action(label(item)+' ›',()=>edit(item)))
+      box.append(alert)
+    }
+    const flagged=new Set(day.issues.flatMap(i=>[i.lesson.id,i.other?.id]))
+    for(const item of day.lessons.filter(i=>!flagged.has(i.id)))box.append(action(label(item)+' ›',()=>edit(item)))
+    page.append(box)
+  }
+  if(group.manager && count)page.append(action('Массовая замена',()=>bulkLessonEdit(here)))
+}
 function scheduleWork(back=workspacePanel) {
   if (!group.canEdit) return
   const content=workScreen('Инструменты расписания',back)
@@ -2415,6 +2475,8 @@ function scheduleWork(back=workspacePanel) {
   source.append(node('h3','Импорт расписания'),node('p','Фото, скриншот, PDF, Excel или текст. Сначала проверь черновик. Существующие пары останутся, пока ты не заменишь их или не сбросишь расписание.'),upload,
     action('Добавить пару вручную',()=>{view='schedule';editor({kind:'lesson'},here)}))
   content.append(source)
+  const audit=groupReview()
+  content.append(action('Проверка недели'+(audit.issues?' · '+audit.issues:''),()=>reviewWeek(here)))
   if(group.owner)taskGroup(content,'Настройки',[
     ['Пары, обед и окна','Звонки, смены, подгруппы и первая неделя',()=>scheduleSettings(here)],
     ['Праздники и каникулы','Когда группа отдыхает',()=>holidaySettings(here)]
@@ -2684,7 +2746,7 @@ function mainMenu(full=false) {
     }
   }
   if(enabled('grades') && focusMode?.current()==='pro')content.append(tool('Мои цели','focus',()=>semesterGoals(mainMenu)))
-  const updates=action(preference(accountKey()+':release')==='103'?'Что нового':'Что нового · Меню и профиль',()=>releaseCenter(mainMenu))
+  const updates=action(preference(accountKey()+':release')==='108'?'Что нового':'Что нового · Мой день и расписание',()=>releaseCenter(mainMenu))
   updates.className='release-entry'
   if(!demo || !focusMode)content.append(updates)
   const study=node('div','')
@@ -2853,7 +2915,10 @@ function openDaily(back=mainMenu) {
       quickLessonChange(item,here,()=>here())
     },
     debts:group.owner && enabled('grades')?openFollowups:null,
+    review:reviewWeek,
     tools:[
+      ['Массовая замена',bulkLessonEdit],
+      ...(group.owner && enabled('grades')?[['Помощь по предметам',here=>openFollowups(here,true)]]:[]),
       ['По предметам',here=>openAttendance(here).report({courses:true,period:'month'},here)],
       ['История действий',openActivity],
       [group.owner?'Участники и роли':'Состав группы',group.owner?manage:directoryScreen],
@@ -2862,14 +2927,15 @@ function openDaily(back=mainMenu) {
     openDate:date=>openCalendarDay(date),
     async load() {
       const exams=enabled('grades')?examEvents(group,today).filter(e=>e.date>=today && e.date<=offset(today,7)):[]
-      if (!demo) return {...(await request('daily_panel')).panel,exams}
+      const review=groupReview()
+      if (!demo) return {...(await request('daily_panel')).panel,exams,review}
       const lessons=visibleBoardItems().filter(i=>i.kind==='lesson' && i.date===today && !i.cancelled)
         .sort((a,b)=>a.time.localeCompare(b.time)).map(item=>{
           const report=demoAttendance('attendance_get',{lessonId:item.id},group,today).attendance
           return {...item,canOpen:report.canOpen,canRecord:report.canRecord,reminded:report.reminded,polled:report.polled,open:report.open,missing:report.students.filter(s=>!s.answer).map(s=>s.name),
             unmarked:report.students.filter(s=>!s.fact).length}
         })
-      const panel={lessons,requests:Object.keys(group.requests).length,mode:group.attendanceMode || 'both',exams}
+      const panel={lessons,requests:Object.keys(group.requests).length,mode:group.attendanceMode || 'both',exams,review}
       if(group.owner && enabled('grades'))panel.debts=(group.demoFollowups || []).filter(r=>!r.resolved && group.studyMembers[r.student]).length
       if (group.owner) panel.letters=group.demoMail.filter(m=>!m.readAt && !m.reply).length
       return panel
@@ -3223,9 +3289,9 @@ function openLessonPlan(back=mainMenu) {
       return {plan:lessonPlan(data,group.uid,owner)}
     }})
 }
-function openFollowups(back=mainMenu) {
+function openFollowups(back=mainMenu,showHelp=false) {
   if(!enabled('grades'))return moduleWarning('grades')
-  return showStudyFollowups({demo,show:moduleScreen('grades',workScreen),node,action,notice,back:typeof back==='function'?back:mainMenu,openStudy,
+  return showStudyFollowups({demo,showHelp,show:moduleScreen('grades',workScreen),node,action,notice,back:typeof back==='function'?back:mainMenu,openStudy,
     async request(command,fields) {
       if (!demo) return privateGroupAction(command,fields)
       const rows=group.demoFollowups ??= []
@@ -4121,6 +4187,7 @@ async function start() {
         if (launchScreen==='changes') showEdits()
         if (launchScreen==='holidays') holidaySettings(mainMenu)
         if (launchScreen==='daily' && group.manager) openDaily(mainMenu)
+        if (launchScreen==='weekcheck' && group.canEdit) reviewWeek(mainMenu)
         if (launchScreen==='planner') openPlanner(mainMenu)
         if (launchScreen==='myday') openMyDay()
         if (launchScreen==='prepare') prepareTomorrow(mainMenu)
@@ -5084,8 +5151,10 @@ function layoutSettings(back) {
 }
 function releaseCenter(back) {
   const page=workScreen('Что нового',back)
-  preference(accountKey()+':release','103')
+  preference(accountKey()+':release','108')
   const here=()=>releaseCenter(back)
+  if(group.canEdit)page.append(node('h3','Проверка недели'),node('p','Посмотри нагрузку на семь дней и совпадения по времени, преподавателю и аудитории.'),action('Проверить расписание',()=>reviewWeek(here)))
+  page.append(node('h3','Мой день'),node('p','Перед первой парой появится время выхода, если указать дорогу. После занятий можно посмотреть задания на завтра.'),action('Настроить время в пути',()=>travelSettings(here)))
   page.append(node('h3','Меню и профиль'),node('p','В профиле нажми на карточку стажа, чтобы увидеть все 16 этапов. В уведомлениях замены, которые нужно подтвердить, выделены жёлтым, срочные сообщения — красным.'),
     action('Открыть профиль',()=>openProfile(here)),action('Центр уведомлений',()=>center(here)))
   if(group.owner)page.append(node('p','В настройках группы можно выбрать готовый набор быстрых кнопок или собрать свой.'),action('Режим и настройки группы',settings))

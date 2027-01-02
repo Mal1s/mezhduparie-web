@@ -88,9 +88,38 @@ export function lessonClashes(items,entry) {
     if(time) reasons.push('время')
     if(room && room===resourceKey(other.room).replace(/^(аудитория|ауд)\.?\s*/,'')) reasons.push('аудитория')
     if(resourceKey(entry.teacher) && resourceKey(entry.teacher)===resourceKey(other.teacher)) reasons.push('преподаватель')
-    if(reasons.length) result.push({time,other,text:other.time+' · '+other.title+' — '+reasons.join(', ')})
+    if(reasons.length) result.push({time,other,reason:reasons.join(', '),text:other.time+' · '+other.title+' — '+reasons.join(', ')})
   }
   return result
+}
+
+// Callers pass only the group's active, visible rows. Count each pair of lessons once.
+export function reviewSchedule(items,start,bellEnds={}){
+  const days=Array.from({length:7},(_,i)=>({
+    date:new Date(Date.parse(start)+i*86400000).toISOString().slice(0,10),lessons:[],issues:[]
+  }))
+  const byDate=new Map(days.map(d=>[d.date,d]))
+  for(const item of items){
+    const day=byDate.get(item.date)
+    if(day && item.kind==='lesson' && !item.cancelled)day.lessons.push(item)
+  }
+  let count=0,issues=0
+  for(const day of days){
+    day.lessons.sort((a,b)=>a.time.localeCompare(b.time))
+    const earlier=[]
+    for(const lesson of day.lessons){
+      const endTime=lesson.endTime || bellEnds[lesson.time]
+      const entry={...lesson,endTime}
+      if(!endTime || endTime<=lesson.time)day.issues.push({lesson,reason:'Не указано корректное окончание'})
+      for(const clash of lessonClashes(earlier,entry)){
+        day.issues.push({lesson,other:clash.other,reason:clash.reason})
+      }
+      earlier.push(entry)
+    }
+    count+=day.lessons.length
+    issues+=day.issues.length
+  }
+  return {days,count,issues}
 }
 
 export function changeText(code,lines) {

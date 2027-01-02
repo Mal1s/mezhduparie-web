@@ -2329,3 +2329,18 @@ button.academic-subject-open {display:grid;grid-template-columns:minmax(0,1fr) a
 .day-cue .ui-symbol{grid-row:1/3}
 .day-cue span{grid-column:2;font-weight:500;line-height:1.35;overflow-wrap:anywhere}
 .day-cue b{grid-column:3;grid-row:1/3;font-size:1.3rem}
+
+#content .week-link{display:flex;align-items:center;gap:10px;padding:12px 14px;min-height:50px;text-align:left;background:var(--accent-soft);color:var(--accent-strong)}
+.week-link span{margin-left:auto}
+.week-link b{font-size:1.3rem}
+#content .week-link[data-warning=true],#content .week-check section{background:var(--warning-bg);color:var(--warning-fg)}
+#content .week-check{padding:0 12px}
+#content .week-check summary{min-height:48px;line-height:1.35;padding:14px 0}
+#content .week-check section{display:grid;gap:6px;border-radius:12px;padding:10px;margin-bottom:8px}
+#content .week-check button{width:100%;text-align:left;overflow-wrap:anywhere;min-height:46px;margin:0 0 6px}
+.week-load{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+#content .week-load button{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;min-width:0;padding:8px 0;border-radius:12px;background:var(--field);color:var(--ink)}
+.week-load span{display:block;width:45%;border-radius:5px;background:var(--accent)}
+.week-load [data-warning=true] span{background:var(--warning-fg)}
+.week-load small{text-transform:uppercase;font-size:.75rem}
+.week-check{scroll-margin-top:12px}

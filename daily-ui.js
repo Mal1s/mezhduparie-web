@@ -174,6 +174,15 @@ export async function dailyPanel(options) {
     routes.className='leader-routes'
     for(const [label,go] of tools)routes.append(action(label,()=>go(here)))
     page.replaceChildren(top)
+    if(options.review && panel.review){
+      const {count,issues}=panel.review
+      const check=action('',()=>options.review(here))
+      check.className='week-link'
+      check.dataset.warning=String(issues>0)
+      check.append(node('strong','Проверка недели'),node('span',issues?'Проверить · '+issues:'Пар · '+count),node('b','›'))
+      if(issues)page.prepend(check)
+      else page.append(check)
+    }
     if(panel.exams?.length){
       const exams=node('details','')
       exams.className='leader-exams'

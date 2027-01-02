@@ -1,4 +1,4 @@
-export async function showStudyFollowups({demo,show,node,action,request,notice,back,openStudy}) {
+export async function showStudyFollowups({demo,show,node,action,request,notice,back,openStudy,showHelp=false}) {
   const content=show('Учебные долги',back)
   let subject=''
   const status=node('p','Загружаем список…')
@@ -36,6 +36,7 @@ export async function showStudyFollowups({demo,show,node,action,request,notice,b
     for (const row of open) content.append(card(value,row))
     if (suggested.length) {
       const suggestions=node('details','')
+      suggestions.open=showHelp && !draft
       suggestions.append(node('summary','Кому нужна помощь · '+suggested.length),
         node('p','Низкие оценки и незачёты. Запись станет долгом только после твоего подтверждения.'))
       for (const item of suggested)
